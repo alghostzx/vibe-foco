@@ -1,0 +1,308 @@
+import React from 'react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { ClientRoomSnapshot } from '@vibe-foco/shared';
+import { HostLobbyControls } from './play/HostLobbyControls.js';
+import { MobileReviewHost } from './play/MobileReviewHost.js';
+import { MobileReviewPlayer } from './play/MobileReviewPlayer.js';
+import { TvGameOver } from './tv/TvGameOver.js';
+import { TvLobby } from './tv/TvLobby.js';
+import { TvPlaying } from './tv/TvPlaying.js';
+import { TvScoring } from './tv/TvScoring.js';
+
+function baseSnapshot(overrides: Partial<ClientRoomSnapshot> = {}): ClientRoomSnapshot {
+  return {
+    code: 'A7K9M2',
+    phase: 'LOBBY',
+    viewerRole: 'TV',
+    selfDeviceId: null,
+    tvConnected: true,
+    hostDeviceId: 'dev_1',
+    teams: {
+      A: { id: 'A', name: 'Equipe Turquesa', colorId: 'teal', score: 3 },
+      B: { id: 'B', name: 'Equipe Tangerina', colorId: 'tangerine', score: 2 },
+    },
+    devices: [
+      {
+        id: 'dev_1',
+        iconId: 'fox',
+        playerNames: ['Alice', 'Ana'],
+        teamId: 'A',
+        connected: true,
+        joinedAt: 1,
+        lastSeenAt: 1,
+      },
+      {
+        id: 'dev_2',
+        iconId: 'robot',
+        playerNames: ['Bruno'],
+        teamId: 'B',
+        connected: true,
+        joinedAt: 2,
+        lastSeenAt: 2,
+      },
+    ],
+    settings: {
+      roundDurationSeconds: 120,
+      selectedImageIds: ['img-1', 'img-2'],
+      showRulesReminder: true,
+    },
+    availableImages: [
+      { id: 'img-1', filename: '01.png', label: 'Cozinha', url: '/api/images/img-1' },
+      { id: 'img-2', filename: '02.png', label: 'Praia', url: '/api/images/img-2' },
+    ],
+    usedLetters: [],
+    usedImageIds: [],
+    remainingImagesCount: 2,
+    currentRound: null,
+    lastRoundSummary: null,
+    mvpStats: null,
+    serverNow: Date.now(),
+    ...overrides,
+  };
+}
+
+describe('TV Screens', () => {
+  it('renders TvLobby with 6-char code, individual names with shared device icon, and rules cheat-sheet', () => {
+    render(<TvLobby snapshot={baseSnapshot()} />);
+    expect(screen.getByTestId('tv-room-code')).toHaveTextContent('A7K9M2');
+    expect(screen.getByText('Alice')).toBeInTheDocument();
+    expect(screen.getByText('Ana')).toBeInTheDocument();
+    expect(screen.getByText('Bruno')).toBeInTheDocument();
+    expect(screen.getByText(/2 pessoas/i)).toBeInTheDocument();
+    expect(screen.getByText(/Combinado da Sala/i)).toBeInTheDocument();
+  });
+
+  it('renders TvPlaying 4:3 image, hides image on PAUSED, and shows grace banner on GRACE_PERIOD', () => {
+    const round = {
+      roundNumber: 1,
+      letter: 'B',
+      imageId: 'img-1',
+      imageUrl: '/api/images/img-1',
+      durationMs: 120_000,
+      remainingMs: 90_000,
+      phaseEndsAt: Date.now() + 90_000,
+      wordCountA: 3,
+      wordCountB: 2,
+      wordsA: [],
+      wordsB: [],
+      graceSubmittedDeviceIds: [],
+      reviewCursor: null,
+      scoring: null,
+      letterRollNonce: 1,
+      imageRollNonce: 1,
+    };
+
+    const { rerender } = render(
+      <TvPlaying snapshot={baseSnapshot({ phase: 'PLAYING', currentRound: round })} />,
+    );
+    expect(screen.getByTestId('tv-round-image')).toBeInTheDocument();
+    expect(screen.getByTestId('tv-active-letter')).toHaveTextContent('B');
+
+    rerender(
+      <TvPlaying
+        snapshot={baseSnapshot({
+          phase: 'PAUSED',
+          currentRound: { ...round, imageId: null, imageUrl: null },
+        })}
+      />,
+    );
+    expect(screen.getByTestId('tv-paused-overlay')).toBeInTheDocument();
+    expect(screen.queryByTestId('tv-round-image')).not.toBeInTheDocument();
+
+    rerender(
+      <TvPlaying
+        snapshot={baseSnapshot({
+          phase: 'GRACE_PERIOD',
+          currentRound: { ...round, imageId: null, imageUrl: null },
+        })}
+      />,
+    );
+    expect(screen.getByTestId('tv-grace-banner')).toBeInTheDocument();
+  });
+
+  it('renders TvScoring antimatter pairs and TvGameOver MVP cards', () => {
+    const wordA = {
+      id: 'w1',
+      teamId: 'A' as const,
+      deviceId: 'dev_1',
+      originalText: 'bola',
+      displayText: 'bola',
+      normalizedKey: 'bola',
+      status: 'APPROVED' as const,
+      submittedAt: 1,
+      typingDurationMs: 500,
+      charCount: 4,
+      annihilated: true,
+    };
+    const wordB = { ...wordA, id: 'w2', teamId: 'B' as const, deviceId: 'dev_2' };
+
+    render(
+      <TvScoring
+        snapshot={baseSnapshot({
+          phase: 'SCORING',
+          currentRound: {
+            roundNumber: 1,
+            letter: 'B',
+            imageId: 'img-1',
+            imageUrl: '/api/images/img-1',
+            durationMs: 60_000,
+            remainingMs: 0,
+            phaseEndsAt: null,
+            wordCountA: 1,
+            wordCountB: 1,
+            wordsA: [wordA],
+            wordsB: [wordB],
+            graceSubmittedDeviceIds: [],
+            reviewCursor: null,
+            scoring: {
+              annihilatedPairs: [{ normalizedKey: 'bola', wordA, wordB }],
+              uniqueWordsA: [],
+              uniqueWordsB: [],
+              roundPointsA: 0,
+              roundPointsB: 0,
+              roundMvpA: null,
+              roundMvpB: null,
+            },
+            letterRollNonce: 1,
+            imageRollNonce: 1,
+          },
+        })}
+      />,
+    );
+    expect(screen.getByTestId('tv-scoring-screen')).toBeInTheDocument();
+    expect(screen.getByText(/Anuladas por antimatéria: bola/i)).toBeInTheDocument();
+
+    render(
+      <TvGameOver
+        snapshot={baseSnapshot({
+          phase: 'GAME_OVER',
+          mvpStats: {
+            mostTyped: [
+              {
+                deviceId: 'dev_1',
+                teamId: 'A',
+                iconId: 'fox',
+                playerNames: ['Alice', 'Ana'],
+                totalTyped: 6,
+                totalScored: 4,
+                avgCps: 8.2,
+              },
+            ],
+            mostScored: [],
+            fastestTypist: [],
+            slowestTypist: [],
+            allDevices: [],
+          },
+        })}
+      />,
+    );
+    expect(screen.getByTestId('tv-game-over')).toBeInTheDocument();
+    expect(screen.getByText('Alice & Ana')).toBeInTheDocument();
+  });
+});
+
+describe('Mobile Host & Review Controls', () => {
+  it('enables Start Match in HostLobbyControls only when both teams have players and >=1 image', () => {
+    const onStartMatch = vi.fn();
+    const { rerender } = render(
+      <HostLobbyControls
+        snapshot={baseSnapshot({ viewerRole: 'HOST', selfDeviceId: 'dev_1' })}
+        onUpdateTeam={vi.fn()}
+        onUpdateSettings={vi.fn()}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={onStartMatch}
+      />,
+    );
+
+    const startBtn = screen.getByTestId('btn-host-start-match');
+    expect(startBtn).not.toBeDisabled();
+    fireEvent.click(startBtn);
+    expect(onStartMatch).toHaveBeenCalledTimes(1);
+
+    // Disable if 0 images selected
+    rerender(
+      <HostLobbyControls
+        snapshot={baseSnapshot({
+          viewerRole: 'HOST',
+          selfDeviceId: 'dev_1',
+          settings: { roundDurationSeconds: 120, selectedImageIds: [], showRulesReminder: true },
+        })}
+        onUpdateTeam={vi.fn()}
+        onUpdateSettings={vi.fn()}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={onStartMatch}
+      />,
+    );
+    expect(screen.getByTestId('btn-host-start-match')).toBeDisabled();
+  });
+
+  it('supports word correction validation in MobileReviewHost and emotes in MobileReviewPlayer', async () => {
+    const onDecision = vi.fn(async () => ({ removedAsDuplicate: false }));
+    const snap = baseSnapshot({
+      phase: 'REVIEW',
+      viewerRole: 'HOST',
+      selfDeviceId: 'dev_1',
+      currentRound: {
+        roundNumber: 1,
+        letter: 'A',
+        imageId: 'img-1',
+        imageUrl: '/api/images/img-1',
+        durationMs: 60_000,
+        remainingMs: 0,
+        phaseEndsAt: null,
+        wordCountA: 1,
+        wordCountB: 0,
+        wordsA: [
+          {
+            id: 'w1',
+            teamId: 'A',
+            deviceId: 'dev_1',
+            originalText: 'arvr',
+            displayText: 'arvr',
+            normalizedKey: 'arvr',
+            status: 'PENDING',
+            submittedAt: 1,
+            typingDurationMs: 600,
+            charCount: 4,
+          },
+        ],
+        wordsB: [],
+        graceSubmittedDeviceIds: [],
+        reviewCursor: { teamOrder: ['A', 'B'], teamIndex: 0, wordIndex: 0 },
+        scoring: null,
+        letterRollNonce: 1,
+        imageRollNonce: 1,
+      },
+    });
+
+    render(
+      <MobileReviewHost
+        snapshot={snap}
+        onReviewDecision={onDecision}
+        onStartScoring={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('btn-review-correct'));
+    const input = screen.getByTestId('input-correction');
+    // Invalid starting letter blocked client-side
+    fireEvent.change(input, { target: { value: 'banana' } });
+    fireEvent.click(screen.getByTestId('btn-confirm-correction'));
+    expect(onDecision).not.toHaveBeenCalled();
+    expect(screen.getByTestId('review-notice')).toHaveTextContent(/começar com a letra/i);
+
+    // Valid correction calls callback
+    fireEvent.change(input, { target: { value: 'árvore' } });
+    fireEvent.click(screen.getByTestId('btn-confirm-correction'));
+    await waitFor(() => expect(onDecision).toHaveBeenCalledWith('review', 'w1', 'correct', 'árvore'));
+
+    // Non-host player can fire emotes
+    const onSendEmote = vi.fn();
+    render(<MobileReviewPlayer snapshot={snap} onSendEmote={onSendEmote} />);
+    fireEvent.click(screen.getByTestId('btn-emote-laugh'));
+    expect(onSendEmote).toHaveBeenCalledWith('laugh');
+  });
+});

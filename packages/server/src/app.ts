@@ -1,0 +1,103 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import cookie from '@fastify/cookie';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
+import Fastify, { type FastifyInstance } from 'fastify';
+import type { ServerConfig } from './config.js';
+import { registerAdminRoutes } from './http/adminRoutes.js';
+import { registerPublicRoutes } from './http/routes.js';
+import { ImageCatalog } from './services/imageCatalog.js';
+import { RoomManager } from './services/roomManager.js';
+import { attachSocketGateway } from './socket/gateway.js';
+import { SqliteRoomStore } from './storage/sqliteStore.js';
+
+export interface AppInstance {
+  fastify: FastifyInstance;
+  io: ReturnType<typeof attachSocketGateway>;
+  roomManager: RoomManager;
+  imageCatalog: ImageCatalog;
+  store: SqliteRoomStore;
+  close: () => Promise<void>;
+}
+
+export async function buildApp(config: ServerConfig): Promise<AppInstance> {
+  const fastify = Fastify({
+    logger: config.nodeEnv !== 'test',
+    trustProxy:
+      config.trustProxy > 0
+        ? (_address: string, hop: number) => hop <= config.trustProxy
+        : false,
+    bodyLimit: 32 * 1024, // 32 KB strict body limit
+  });
+
+  await fastify.register(cookie);
+
+  await fastify.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        mediaSrc: ["'self'", 'blob:'],
+        connectSrc: ["'self'", 'ws:', 'wss:'],
+        fontSrc: ["'self'", 'data:'],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+    crossOriginResourcePolicy: { policy: 'same-origin' },
+  });
+
+  await fastify.register(cors, {
+    origin: config.nodeEnv === 'development' || config.nodeEnv === 'test' ? true : config.appOrigins,
+    credentials: true,
+  });
+
+  await fastify.register(rateLimit, {
+    global: false,
+  });
+
+  const store = new SqliteRoomStore(config.dbPath);
+  const imageCatalog = new ImageCatalog(config.imagesDir);
+  const roomManager = new RoomManager(config, store, imageCatalog);
+  roomManager.startTtlSweep(5 * 60_000);
+
+  registerPublicRoutes(fastify, roomManager, imageCatalog);
+  registerAdminRoutes(fastify, config, roomManager, imageCatalog);
+
+  // Serve compiled Vite SPA when present
+  if (fs.existsSync(config.clientDistDir)) {
+    await fastify.register(fastifyStatic, {
+      root: config.clientDistDir,
+      prefix: '/',
+      wildcard: false,
+    });
+
+    fastify.setNotFoundHandler((req, reply) => {
+      if (req.url.startsWith('/api/') || req.url.startsWith('/admin/api/') || req.url.startsWith('/socket.io')) {
+        return reply.code(404).send({ error: 'NOT_FOUND', message: 'Endpoint não encontrado.' });
+      }
+      const indexHtml = path.join(config.clientDistDir, 'index.html');
+      if (fs.existsSync(indexHtml)) {
+        return reply.type('text/html; charset=utf-8').send(fs.createReadStream(indexHtml));
+      }
+      return reply.code(404).send({ error: 'NOT_FOUND' });
+    });
+  }
+
+  await fastify.ready();
+  const io = attachSocketGateway(fastify.server, config, roomManager, imageCatalog);
+
+  const close = async () => {
+    roomManager.shutdown();
+    await io.close();
+    await fastify.close();
+    store.close();
+  };
+
+  return { fastify, io, roomManager, imageCatalog, store, close };
+}

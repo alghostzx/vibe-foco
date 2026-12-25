@@ -1,0 +1,407 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { io as ioc, type Socket } from 'socket.io-client';
+import { afterEach, describe, expect, it } from 'vitest';
+import type {
+  ClientRoomSnapshot,
+  ClientToServerEvents,
+  EmoteBurstEvent,
+  ServerToClientEvents,
+} from '@vibe-foco/shared';
+import { buildApp, type AppInstance } from './app.js';
+import { loadConfig } from './config.js';
+
+type ClientSock = Socket<ServerToClientEvents, ClientToServerEvents>;
+
+const cleanups: Array<() => Promise<void>> = [];
+
+async function startTestServer(extraEnv: Record<string, string> = {}): Promise<{
+  app: AppInstance;
+  url: string;
+  dataDir: string;
+  imagesDir: string;
+}> {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vibe-foco-int-'));
+  const imagesDir = path.join(tempRoot, 'images');
+  fs.mkdirSync(imagesDir, { recursive: true });
+  fs.writeFileSync(path.join(imagesDir, '01-cozinha.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  fs.writeFileSync(path.join(imagesDir, '02-praia.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+  const config = loadConfig({
+    NODE_ENV: 'test',
+    PORT: '0',
+    HOST: '127.0.0.1',
+    DATA_DIR: tempRoot,
+    IMAGES_DIR: imagesDir,
+    COUNTDOWN_MS: '120',
+    GRACE_TIME_MS: '250',
+    ...extraEnv,
+  });
+
+  const app = await buildApp(config);
+  const address = await app.fastify.listen({ port: 0, host: '127.0.0.1' });
+
+  cleanups.push(async () => {
+    await app.close();
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  return { app, url: address, dataDir: tempRoot, imagesDir };
+}
+
+function connectSocket(url: string): Promise<ClientSock> {
+  return new Promise((resolve, reject) => {
+    const s: ClientSock = ioc(url, {
+      transports: ['websocket'],
+      forceNew: true,
+    });
+    cleanups.push(async () => {
+      s.disconnect();
+    });
+    s.once('connect', () => resolve(s));
+    s.once('connect_error', reject);
+  });
+}
+
+function waitForSnapshot(
+  socket: ClientSock,
+  predicate: (snap: ClientRoomSnapshot) => boolean,
+  timeoutMs = 5000,
+): Promise<ClientRoomSnapshot> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.off('room:state', onState);
+      reject(new Error('Timed out waiting for room:state snapshot'));
+    }, timeoutMs);
+    const onState = (snap: ClientRoomSnapshot) => {
+      if (predicate(snap)) {
+        clearTimeout(timer);
+        socket.off('room:state', onState);
+        resolve(snap);
+      }
+    };
+    socket.on('room:state', onState);
+  });
+}
+
+afterEach(async () => {
+  while (cleanups.length > 0) {
+    const fn = cleanups.pop()!;
+    await fn();
+  }
+});
+
+describe('Integration: Full Multi-Client Match, Pause Security, Emotes & Adoption', () => {
+  it('runs a full match over Socket.IO verifying dedupe, pause hiding, grace period, emotes, scoring, MVPs, and restart', async () => {
+    const { app, url } = await startTestServer();
+
+    // 1. TV creates room via HTTP and attaches via Socket.IO
+    const createRes = await app.fastify.inject({ method: 'POST', url: '/api/rooms' });
+    expect(createRes.statusCode).toBe(201);
+    const { code, tvToken } = createRes.json() as { code: string; tvToken: string };
+
+    const tv = await connectSocket(url);
+    const tvAttach = await tv.emitWithAck('tv:attach', { code, tvToken });
+    expect(tvAttach.ok).toBe(true);
+
+    // 2. Host joins Team A, Player B joins Team B
+    const host = await connectSocket(url);
+    const hostJoin = await host.emitWithAck('player:join', {
+      code,
+      iconId: 'fox',
+      playerNames: ['Alice'],
+      teamId: 'A',
+    });
+    expect(hostJoin.ok).toBe(true);
+
+    const pB = await connectSocket(url);
+    const pBJoin = await pB.emitWithAck('player:join', {
+      code,
+      iconId: 'robot',
+      playerNames: ['Bruno'],
+      teamId: 'B',
+    });
+    expect(pBJoin.ok).toBe(true);
+
+    // 3. Host sets letter A and starts countdown -> PLAYING
+    const prepPromise = waitForSnapshot(tv, (s) => s.phase === 'ROUND_PREP');
+    expect((await host.emitWithAck('host:startMatch')).ok).toBe(true);
+    await prepPromise;
+
+    expect((await host.emitWithAck('host:pickLetter', { mode: 'manual', letter: 'A' })).ok).toBe(
+      true,
+    );
+
+    const playingPromise = waitForSnapshot(tv, (s) => s.phase === 'PLAYING');
+    expect((await host.emitWithAck('host:startCountdown')).ok).toBe(true);
+    const tvPlayingSnap = await playingPromise;
+    expect(tvPlayingSnap.currentRound?.imageUrl).toContain('/api/images/');
+
+    // 4. Submit words + simultaneous duplicate race test on same team
+    const [r1, r2] = await Promise.all([
+      host.emitWithAck('word:submit', { text: 'Água', typingDurationMs: 500 }),
+      host.emitWithAck('word:submit', { text: 'agua', typingDurationMs: 500 }),
+    ]);
+    expect([r1.ok, r2.ok].filter(Boolean)).toHaveLength(1);
+    const wA2 = await host.emitWithAck('word:submit', { text: 'abacaxi', typingDurationMs: 700 });
+    expect(wA2.ok).toBe(true);
+
+    const wB1 = await pB.emitWithAck('word:submit', { text: 'agua', typingDurationMs: 1200 });
+    expect(wB1.ok).toBe(true);
+
+    // 5. Pause round -> verify LIVE WS payload hides words even from Host AND hides image from TV!
+    const hostPausedPromise = waitForSnapshot(host, (s) => s.phase === 'PAUSED');
+    const tvPausedPromise = waitForSnapshot(tv, (s) => s.phase === 'PAUSED');
+    expect((await host.emitWithAck('host:pauseRound')).ok).toBe(true);
+    const [hostPaused, tvPaused] = await Promise.all([hostPausedPromise, tvPausedPromise]);
+    expect(hostPaused.currentRound?.wordsA).toHaveLength(0);
+    expect(hostPaused.currentRound?.wordsB).toHaveLength(0);
+    expect(tvPaused.currentRound?.imageUrl).toBeNull();
+
+    // Resume round
+    const resumedPromise = waitForSnapshot(tv, (s) => s.phase === 'PLAYING');
+    expect((await host.emitWithAck('host:resumeRound')).ok).toBe(true);
+    await resumedPromise;
+
+    // 6. Trigger grace period directly via room clock manipulation so test stays fast
+    const internalRoom = app.roomManager.getRoom(code)!;
+    internalRoom.currentRound!.phaseEndsAt = Date.now() + 30;
+    app.roomManager.scheduleRoundEnd(internalRoom);
+
+    await waitForSnapshot(host, (s) => s.phase === 'GRACE_PERIOD');
+    // Grace period allows 1 word and blocks 2nd
+    const g1 = await pB.emitWithAck('word:submit', { text: 'anel', typingDurationMs: 900 });
+    expect(g1.ok).toBe(true);
+    const g2 = await pB.emitWithAck('word:submit', { text: 'amora', typingDurationMs: 900 });
+    expect(g2.ok).toBe(false);
+
+    // 7. Auto-transitions to REVIEW after grace ends
+    const reviewSnap = await waitForSnapshot(host, (s) => s.phase === 'REVIEW');
+    expect(reviewSnap.currentRound?.wordsA).toHaveLength(2);
+    expect(reviewSnap.currentRound?.wordsB).toHaveLength(2);
+
+    // Emotes: non-host succeeds and TV receives emoteBurst; host is rejected
+    const emoteReceived = new Promise<EmoteBurstEvent>((resolve) =>
+      tv.once('review:emoteBurst', resolve),
+    );
+    expect((await host.emitWithAck('review:emote', { emoteId: 'laugh' })).ok).toBe(false);
+    expect((await pB.emitWithAck('review:emote', { emoteId: 'fire' })).ok).toBe(true);
+    const burst = await emoteReceived;
+    expect(burst.emoteId).toBe('fire');
+
+    // Approve all 4 words -> FINAL_TOUCHES
+    for (const w of [...reviewSnap.currentRound!.wordsA, ...reviewSnap.currentRound!.wordsB]) {
+      expect(
+        (await host.emitWithAck('host:reviewWord', { wordId: w.id, action: 'approve' })).ok,
+      ).toBe(true);
+    }
+
+    // Scoring -> antimatter cancels 'agua', Team A gets +1 (abacaxi), Team B gets +1 (anel)
+    const scoringPromise = waitForSnapshot(tv, (s) => s.phase === 'SCORING');
+    expect((await host.emitWithAck('host:startScoring')).ok).toBe(true);
+    const scoringSnap = await scoringPromise;
+    expect(scoringSnap.currentRound?.scoring?.annihilatedPairs).toHaveLength(1);
+    expect(scoringSnap.teams.A.score).toBe(1);
+    expect(scoringSnap.teams.B.score).toBe(1);
+
+    expect((await host.emitWithAck('host:finishScoring')).ok).toBe(true);
+    const gameOverPromise = waitForSnapshot(tv, (s) => s.phase === 'GAME_OVER');
+    expect((await host.emitWithAck('host:endMatch')).ok).toBe(true);
+    const gameOverSnap = await gameOverPromise;
+    expect(gameOverSnap.mvpStats).toBeTruthy();
+
+    // Restart keeps both devices logged in back in LOBBY
+    const lobbyAgainPromise = waitForSnapshot(tv, (s) => s.phase === 'LOBBY');
+    expect((await host.emitWithAck('host:restartRoom')).ok).toBe(true);
+    const lobbyAgain = await lobbyAgainPromise;
+    expect(lobbyAgain.devices).toHaveLength(2);
+    expect(lobbyAgain.teams.A.score).toBe(0);
+  });
+
+  it('kicks original socket when another phone force-adopts an online device', async () => {
+    const { app, url } = await startTestServer();
+    const createRes = await app.fastify.inject({ method: 'POST', url: '/api/rooms' });
+    const { code } = createRes.json() as { code: string };
+
+    const phone1 = await connectSocket(url);
+    const joinRes = await phone1.emitWithAck('player:join', {
+      code,
+      iconId: 'fox',
+      playerNames: ['Alice'],
+      teamId: 'A',
+    });
+    expect(joinRes.ok).toBe(true);
+    if (!joinRes.ok) return;
+
+    const replacedPromise = new Promise<{ reason: string }>((resolve) =>
+      phone1.once('session:replaced', resolve),
+    );
+
+    const phone2 = await connectSocket(url);
+    const adoptRes = await phone2.emitWithAck('player:adopt', {
+      code,
+      deviceId: joinRes.deviceId,
+      force: true,
+    });
+    expect(adoptRes.ok).toBe(true);
+
+    const replaced = await replacedPromise;
+    expect(replaced.reason).toContain('assumido');
+  });
+
+  it('recovers active rooms and player sessions from SQLite across a full server restart', async () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vibe-foco-restart-'));
+    const imagesDir = path.join(tempRoot, 'images');
+    fs.mkdirSync(imagesDir, { recursive: true });
+    fs.writeFileSync(path.join(imagesDir, '01-cozinha.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+    const env = {
+      NODE_ENV: 'test',
+      PORT: '0',
+      HOST: '127.0.0.1',
+      DATA_DIR: tempRoot,
+      IMAGES_DIR: imagesDir,
+      COUNTDOWN_MS: '100',
+      GRACE_TIME_MS: '200',
+    };
+
+    const app1 = await buildApp(loadConfig(env));
+    const url1 = await app1.fastify.listen({ port: 0, host: '127.0.0.1' });
+
+    const createRes = await app1.fastify.inject({ method: 'POST', url: '/api/rooms' });
+    const { code, tvToken } = createRes.json() as { code: string; tvToken: string };
+
+    const host1 = await connectSocket(url1);
+    const joinRes = await host1.emitWithAck('player:join', {
+      code,
+      iconId: 'fox',
+      playerNames: ['Alice'],
+      teamId: 'A',
+    });
+    expect(joinRes.ok).toBe(true);
+    if (!joinRes.ok) return;
+    host1.disconnect();
+
+    // Full server shutdown (simulating Docker container restart)
+    await app1.close();
+
+    // Boot fresh server against same SQLite file
+    const app2 = await buildApp(loadConfig(env));
+    const url2 = await app2.fastify.listen({ port: 0, host: '127.0.0.1' });
+    cleanups.push(async () => {
+      await app2.close();
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    });
+
+    const tv2 = await connectSocket(url2);
+    const tvAttach = await tv2.emitWithAck('tv:attach', { code, tvToken });
+    expect(tvAttach.ok).toBe(true);
+
+    const host2 = await connectSocket(url2);
+    const reconn = await host2.emitWithAck('player:reconnect', {
+      code,
+      deviceToken: joinRes.deviceToken,
+    });
+    expect(reconn.ok).toBe(true);
+    if (reconn.ok) {
+      expect(reconn.deviceId).toBe(joinRes.deviceId);
+    }
+  });
+});
+
+describe('Integration: Admin API & Optional Password Protection', () => {
+  it('lists and terminates zombie rooms (notifying sockets) and reloads images live', async () => {
+    const { app, url, imagesDir } = await startTestServer();
+    const createRes = await app.fastify.inject({ method: 'POST', url: '/api/rooms' });
+    const { code, tvToken } = createRes.json() as { code: string; tvToken: string };
+
+    const tv = await connectSocket(url);
+    await tv.emitWithAck('tv:attach', { code, tvToken });
+
+    const listRes = await app.fastify.inject({ method: 'GET', url: '/admin/api/rooms' });
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json().rooms).toHaveLength(1);
+
+    // Add a 3rd image and reload
+    fs.writeFileSync(path.join(imagesDir, '03-parque.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const reloadRes = await app.fastify.inject({ method: 'POST', url: '/admin/api/images/reload' });
+    expect(reloadRes.statusCode).toBe(200);
+    expect(reloadRes.json().imagesCount).toBe(3);
+
+    // Terminate room -> TV receives room:closed
+    const closedPromise = new Promise<{ reason: string }>((resolve) =>
+      tv.once('room:closed', resolve),
+    );
+    const delRes = await app.fastify.inject({
+      method: 'DELETE',
+      url: `/admin/api/rooms/${code}`,
+    });
+    expect(delRes.statusCode).toBe(200);
+    const closed = await closedPromise;
+    expect(closed.reason).toContain('administrador');
+  });
+
+  it('enforces ADMIN_PASSWORD with HttpOnly session cookie when configured', async () => {
+    const { app } = await startTestServer({ ADMIN_PASSWORD: 'my-strong-password-123' });
+
+    const unauth = await app.fastify.inject({ method: 'GET', url: '/admin/api/rooms' });
+    expect(unauth.statusCode).toBe(401);
+
+    const badLogin = await app.fastify.inject({
+      method: 'POST',
+      url: '/admin/api/login',
+      payload: { password: 'wrong' },
+    });
+    expect(badLogin.statusCode).toBe(401);
+
+    const goodLogin = await app.fastify.inject({
+      method: 'POST',
+      url: '/admin/api/login',
+      payload: { password: 'my-strong-password-123' },
+    });
+    expect(goodLogin.statusCode).toBe(200);
+    const cookieHeader = goodLogin.headers['set-cookie'];
+    expect(cookieHeader).toBeTruthy();
+
+    const authed = await app.fastify.inject({
+      method: 'GET',
+      url: '/admin/api/rooms',
+      headers: { cookie: Array.isArray(cookieHeader) ? cookieHeader[0] : cookieHeader },
+    });
+    expect(authed.statusCode).toBe(200);
+  });
+
+  it('serves /health, room previews, catalog images, and sweeps TTL-expired rooms', async () => {
+    const { app } = await startTestServer({ ROOM_TTL_HOURS: '0.01' });
+
+    const health = await app.fastify.inject({ method: 'GET', url: '/health' });
+    expect(health.statusCode).toBe(200);
+    expect(health.json().imagesLoaded).toBe(2);
+
+    const createRes = await app.fastify.inject({ method: 'POST', url: '/api/rooms' });
+    const { code } = createRes.json() as { code: string };
+
+    const preview = await app.fastify.inject({ method: 'GET', url: `/api/rooms/${code}/preview` });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json()).toMatchObject({ exists: true, code, canJoinNew: true });
+
+    const badCode = await app.fastify.inject({ method: 'GET', url: '/api/rooms/000000/preview' });
+    expect(badCode.statusCode).toBe(400);
+
+    const img = app.imageCatalog.list()[0]!;
+    const imgRes = await app.fastify.inject({ method: 'GET', url: img.url });
+    expect(imgRes.statusCode).toBe(200);
+    expect(imgRes.headers['content-type']).toBe('image/png');
+
+    const missingImg = await app.fastify.inject({ method: 'GET', url: '/api/images/nonexistent' });
+    expect(missingImg.statusCode).toBe(404);
+
+    // Expire room via TTL sweep
+    const internal = app.roomManager.getRoom(code)!;
+    internal.updatedAt = Date.now() - 10 * 60 * 1000;
+    const expired = app.roomManager.sweepExpiredRooms();
+    expect(expired).toContain(code);
+    expect(app.roomManager.getRoom(code)).toBeUndefined();
+  });
+});

@@ -1,0 +1,180 @@
+import React from 'react';
+import { motion } from 'framer-motion';
+import { QRCodeSVG } from 'qrcode.react';
+import { Clock, Images, BookOpen, Users } from 'lucide-react';
+import {
+  getDeviceIcon,
+  getTeamColor,
+  type ClientRoomSnapshot,
+  type TeamId,
+} from '@vibe-foco/shared';
+import { BrandLogo, SheriffBadge } from '../common/BrandLogo.js';
+
+interface TvLobbyProps {
+  snapshot: ClientRoomSnapshot;
+}
+
+export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
+  const joinUrl = `${window.location.origin}/join/${snapshot.code}`;
+
+  const renderTeamColumn = (teamId: TeamId) => {
+    const team = snapshot.teams[teamId];
+    const palette = getTeamColor(team.colorId);
+    const teamDevices = snapshot.devices.filter((d) => d.teamId === teamId);
+    const peopleCount = teamDevices.reduce((sum, d) => sum + d.playerNames.length, 0);
+
+    // Individual player rows, each carrying its device's icon
+    const playerRows = teamDevices.flatMap((dev) => {
+      const icon = getDeviceIcon(dev.iconId);
+      const isHost = snapshot.hostDeviceId === dev.id;
+      return dev.playerNames.map((name, idx) => ({
+        key: `${dev.id}-${idx}`,
+        name,
+        icon,
+        isHost,
+        connected: dev.connected,
+      }));
+    });
+
+    return (
+      <div
+        className="rounded-3xl p-5 flex flex-col gap-4 border-2 transition-colors"
+        style={{
+          backgroundColor: `${palette.primary}1c`,
+          borderColor: `${palette.primary}88`,
+        }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className="w-5 h-5 rounded-full shrink-0 shadow-md"
+              style={{ backgroundColor: palette.primary }}
+            />
+            <h2 className="font-display text-2xl xl:text-3xl font-bold truncate text-cream">
+              {team.name}
+            </h2>
+          </div>
+          <span
+            className="rounded-full px-3 py-1 font-display text-sm font-bold flex items-center gap-1.5 shrink-0"
+            style={{ backgroundColor: palette.primary, color: palette.textOnPrimary }}
+          >
+            <Users className="w-4 h-4" />
+            {peopleCount} {peopleCount === 1 ? 'pessoa' : 'pessoas'}
+          </span>
+        </div>
+
+        <div className="flex-1 space-y-2 min-h-[160px]">
+          {playerRows.length === 0 ? (
+            <div className="h-full flex items-center justify-center text-cream/45 font-semibold text-base py-8">
+              Aguardando jogadores entrarem...
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
+              {playerRows.map((p) => (
+                <motion.div
+                  key={p.key}
+                  initial={{ opacity: 0, scale: 0.85, y: 8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  className={`flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 bg-plum-950/65 border border-white/10 ${
+                    p.connected ? '' : 'opacity-50'
+                  }`}
+                >
+                  <span className="text-2xl leading-none" title={p.icon.label}>
+                    {p.icon.emoji}
+                  </span>
+                  <span className="font-bold text-lg text-cream truncate flex-1">{p.name}</span>
+                  {p.isHost && <SheriffBadge className="w-5 h-5 shrink-0" />}
+                </motion.div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="min-h-screen stage-spotlight p-6 xl:p-8 flex flex-col gap-6">
+      {/* Top Bar: Logo + Live Settings + Join Code/QR */}
+      <header className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        <div className="lg:col-span-4 flex flex-col items-start gap-2">
+          <BrandLogo size="md" />
+          <p className="text-sm text-cream/75 font-semibold">
+            {snapshot.hostDeviceId
+              ? 'O anfitrião (⭐) está configurando a partida no celular!'
+              : 'O primeiro celular a entrar se torna o anfitrião da sala!'}
+          </p>
+        </div>
+
+        {/* Live settings pills */}
+        <div className="lg:col-span-4 flex flex-wrap items-center justify-center gap-3">
+          <div className="party-card rounded-2xl px-4 py-3 flex items-center gap-2.5">
+            <Clock className="w-5 h-5 text-brand-gold" />
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-cream/60 font-bold">
+                Duração
+              </div>
+              <div className="font-display text-xl font-bold text-cream">
+                {snapshot.settings.roundDurationSeconds}s
+              </div>
+            </div>
+          </div>
+
+          <div className="party-card rounded-2xl px-4 py-3 flex items-center gap-2.5">
+            <Images className="w-5 h-5 text-brand-teal" />
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-cream/60 font-bold">
+                Imagens
+              </div>
+              <div className="font-display text-xl font-bold text-cream">
+                {snapshot.settings.selectedImageIds.length} / {snapshot.availableImages.length}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Join Code & QR */}
+        <div className="lg:col-span-4 flex items-center justify-end">
+          <div className="party-card rounded-3xl p-4 flex items-center gap-4 border-brand-gold/40">
+            <div className="bg-white p-2 rounded-2xl shadow-inner shrink-0">
+              <QRCodeSVG value={joinUrl} size={96} level="M" />
+            </div>
+            <div className="pr-2">
+              <div className="text-xs uppercase tracking-widest text-cream/70 font-bold">
+                Código da Sala
+              </div>
+              <div
+                data-testid="tv-room-code"
+                className="font-display text-4xl xl:text-5xl font-bold tracking-[0.16em] text-brand-gold leading-tight"
+              >
+                {snapshot.code}
+              </div>
+              <div className="text-xs text-cream/65 mt-1 truncate max-w-[190px]">
+                Escaneie o QR ou acesse o site
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Teams Grid */}
+      <main className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-6">
+        {renderTeamColumn('A')}
+        {renderTeamColumn('B')}
+      </main>
+
+      {/* Optional Rules Cheat-Sheet */}
+      {snapshot.settings.showRulesReminder && (
+        <footer className="party-card rounded-2xl px-5 py-3 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-cream/85">
+          <span className="inline-flex items-center gap-2 font-display font-bold text-brand-gold">
+            <BookOpen className="w-4 h-4" />
+            Combinado da Sala:
+          </span>
+          <span>• Plural, diminutivo/aumentativo e gírias são combinados entre vocês</span>
+          <span>• Acentos e hífens são normalizados automaticamente</span>
+          <span>• Palavras iguais nas duas equipes se aniquilam (0 pt)!</span>
+        </footer>
+      )}
+    </div>
+  );
+};

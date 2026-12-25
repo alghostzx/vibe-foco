@@ -1,0 +1,20 @@
+services:
+  vibe-foco-local:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vibe-foco-local
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      APP_ORIGIN: "http://localhost:3000"
+      TRUST_PROXY: "1"
+      DATA_DIR: "/data"
+      IMAGES_DIR: "/data/images"
+      ROOM_TTL_HOURS: "4"
+      ADMIN_PASSWORD: ""
+    volumes:
+      - ./data:/data

@@ -1,0 +1,239 @@
+export type TeamId = 'A' | 'B';
+
+export type RoomPhase =
+  | 'LOBBY'
+  | 'ROUND_PREP'
+  | 'COUNTDOWN'
+  | 'PLAYING'
+  | 'PAUSED'
+  | 'GRACE_PERIOD'
+  | 'REVIEW'
+  | 'FINAL_TOUCHES'
+  | 'SCORING'
+  | 'INTER_ROUND'
+  | 'GAME_OVER';
+
+export type WordStatus = 'PENDING' | 'APPROVED' | 'BLOCKED' | 'CORRECTED';
+
+export interface ImageAsset {
+  id: string;
+  filename: string;
+  label: string;
+  url: string;
+}
+
+export interface TeamConfig {
+  id: TeamId;
+  name: string;
+  colorId: string;
+  score: number;
+}
+
+export interface DeviceEntity {
+  id: string;
+  iconId: string;
+  playerNames: string[];
+  teamId: TeamId;
+  connected: boolean;
+  joinedAt: number;
+  lastSeenAt: number;
+}
+
+export interface SubmittedWord {
+  id: string;
+  teamId: TeamId;
+  deviceId: string;
+  originalText: string;
+  displayText: string;
+  normalizedKey: string;
+  status: WordStatus;
+  submittedAt: number;
+  /** Duration from first keystroke to submit in milliseconds (used for CPS MVP) */
+  typingDurationMs: number;
+  charCount: number;
+  annihilated?: boolean;
+}
+
+export interface ReviewCursor {
+  teamOrder: [TeamId, TeamId];
+  teamIndex: 0 | 1;
+  wordIndex: number;
+}
+
+export interface AnnihilationPair {
+  normalizedKey: string;
+  wordA: SubmittedWord;
+  wordB: SubmittedWord;
+}
+
+export interface ScoringBreakdown {
+  annihilatedPairs: AnnihilationPair[];
+  uniqueWordsA: SubmittedWord[];
+  uniqueWordsB: SubmittedWord[];
+  roundPointsA: number;
+  roundPointsB: number;
+  roundMvpA: { deviceId: string; scoredCount: number } | null;
+  roundMvpB: { deviceId: string; scoredCount: number } | null;
+}
+
+export interface RoundHistoryEntry {
+  roundNumber: number;
+  letter: string;
+  imageId: string;
+  pointsA: number;
+  pointsB: number;
+  words: SubmittedWord[];
+  scoring: ScoringBreakdown;
+}
+
+export interface ActiveRoundState {
+  roundNumber: number;
+  letter: string;
+  imageId: string;
+  durationMs: number;
+  remainingMs: number;
+  phaseEndsAt: number | null;
+  wordsA: SubmittedWord[];
+  wordsB: SubmittedWord[];
+  /** Devices that already used their single grace-period submission slot */
+  graceSubmittedDeviceIds: string[];
+  reviewCursor: ReviewCursor | null;
+  scoring: ScoringBreakdown | null;
+  /** Roulettes animation trigger token so TV replays spin on reroll */
+  letterRollNonce: number;
+  imageRollNonce: number;
+}
+
+export interface RoomSettings {
+  roundDurationSeconds: number;
+  selectedImageIds: string[];
+  showRulesReminder: boolean;
+}
+
+export interface DeviceStatSummary {
+  deviceId: string;
+  teamId: TeamId;
+  iconId: string;
+  playerNames: string[];
+  totalTyped: number;
+  totalScored: number;
+  avgCps: number | null;
+}
+
+export interface MatchMvpStats {
+  mostTyped: DeviceStatSummary[];
+  mostScored: DeviceStatSummary[];
+  fastestTypist: DeviceStatSummary[];
+  slowestTypist: DeviceStatSummary[];
+  allDevices: DeviceStatSummary[];
+}
+
+export interface EmoteBurstEvent {
+  id: string;
+  emoteId: string;
+  emoji: string;
+  label: string;
+  deviceId: string;
+  iconId: string;
+  teamId: TeamId;
+  timestamp: number;
+}
+
+/** Internal server-side room state (persisted in SQLite) */
+export interface ServerRoomState {
+  code: string;
+  tvToken: string;
+  tvConnected: boolean;
+  hostDeviceId: string | null;
+  phase: RoomPhase;
+  teams: Record<TeamId, TeamConfig>;
+  devices: Record<string, DeviceEntity>;
+  deviceTokens: Record<string, string>;
+  settings: RoomSettings;
+  usedLetters: string[];
+  usedImageIds: string[];
+  currentRound: ActiveRoundState | null;
+  history: RoundHistoryEntry[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Sanitized view of ActiveRoundState sent to clients */
+export interface ClientRoundView {
+  roundNumber: number;
+  letter: string;
+  /** Null when PAUSED or GRACE_PERIOD so TV cannot display/leak the image */
+  imageId: string | null;
+  imageUrl: string | null;
+  durationMs: number;
+  remainingMs: number;
+  phaseEndsAt: number | null;
+  wordCountA: number;
+  wordCountB: number;
+  /** Populated based on viewer role & phase; always empty during PAUSED */
+  wordsA: SubmittedWord[];
+  wordsB: SubmittedWord[];
+  graceSubmittedDeviceIds: string[];
+  reviewCursor: ReviewCursor | null;
+  scoring: ScoringBreakdown | null;
+  letterRollNonce: number;
+  imageRollNonce: number;
+}
+
+export type ViewerRole = 'TV' | 'PLAYER' | 'HOST';
+
+/** Sanitized snapshot pushed to TV, Players, and Host */
+export interface ClientRoomSnapshot {
+  code: string;
+  phase: RoomPhase;
+  viewerRole: ViewerRole;
+  selfDeviceId: string | null;
+  tvConnected: boolean;
+  hostDeviceId: string | null;
+  teams: Record<TeamId, TeamConfig>;
+  devices: DeviceEntity[];
+  settings: RoomSettings;
+  availableImages: ImageAsset[];
+  usedLetters: string[];
+  usedImageIds: string[];
+  remainingImagesCount: number;
+  currentRound: ClientRoundView | null;
+  lastRoundSummary: {
+    roundNumber: number;
+    letter: string;
+    pointsA: number;
+    pointsB: number;
+    scoring: ScoringBreakdown;
+  } | null;
+  mvpStats: MatchMvpStats | null;
+  serverNow: number;
+}
+
+export interface RoomPreviewResponse {
+  exists: boolean;
+  code: string;
+  phase?: RoomPhase;
+  canJoinNew?: boolean;
+  teams?: Record<TeamId, Pick<TeamConfig, 'id' | 'name' | 'colorId'>>;
+  devices?: Array<{
+    id: string;
+    iconId: string;
+    playerNames: string[];
+    teamId: TeamId;
+    connected: boolean;
+    isHost: boolean;
+  }>;
+}
+
+export interface AdminRoomSummary {
+  code: string;
+  phase: RoomPhase;
+  tvConnected: boolean;
+  connectedDevices: number;
+  totalDevices: number;
+  totalPeople: number;
+  roundNumber: number;
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number;
+}

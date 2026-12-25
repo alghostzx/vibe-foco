@@ -1,0 +1,139 @@
+import { expect, test } from '@playwright/test';
+
+test.describe('Vibe-Foco End-to-End Party Flow', () => {
+  test('full living-room match across TV, Host phone, Player B phone, and Admin panel', async ({
+    browser,
+  }) => {
+    const tvCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const hostCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const playerBCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+
+    const tv = await tvCtx.newPage();
+    const host = await hostCtx.newPage();
+    const playerB = await playerBCtx.newPage();
+    const admin = await adminCtx.newPage();
+
+    try {
+      // 1. TV creates a new room
+      await tv.goto('/');
+      await tv.getByTestId('btn-start-tv').click();
+      const codeEl = tv.getByTestId('tv-room-code');
+      await expect(codeEl).toBeVisible();
+      const roomCode = (await codeEl.textContent())!.trim();
+      expect(roomCode).toMatch(/^[A-Z0-9]{6}$/);
+
+      // 2. Host joins via /join/:code (Team A)
+      await host.goto(`/join/${roomCode}`);
+      await host.getByTestId('icon-opt-fox').click();
+      await host.getByTestId('wizard-next-1').click();
+      await host.getByTestId('wizard-player-name-0').fill('Alice');
+      await host.getByTestId('wizard-next-2').click();
+      await host.getByTestId('wizard-pick-team-A').click();
+      await expect(host.getByTestId('btn-host-start-match')).toBeVisible();
+
+      // 3. Player B joins via /join/:code (Team B)
+      await playerB.goto(`/join/${roomCode}`);
+      await playerB.getByTestId('icon-opt-robot').click();
+      await playerB.getByTestId('wizard-next-1').click();
+      await playerB.getByTestId('wizard-player-name-0').fill('Bruno');
+      await playerB.getByTestId('wizard-next-2').click();
+      await playerB.getByTestId('wizard-pick-team-B').click();
+
+      // TV lobby reflects both players
+      await expect(tv.getByText('Alice')).toBeVisible();
+      await expect(tv.getByText('Bruno')).toBeVisible();
+
+      // 4. Host sets round duration to minimum 30s and starts match
+      await host.getByRole('button', { name: /Tempo/i }).click();
+      await host.locator('input[type="range"]').fill('30');
+      await host.getByTestId('btn-host-start-match').click();
+
+      // 5. Round prep: Host manually selects letter A and starts countdown
+      await expect(tv.getByTestId('tv-prep-letter')).toBeVisible();
+      await host.getByRole('button', { name: /Escolher Letra/i }).click();
+      await host.getByTestId('pick-letter-A').click();
+      await host.getByTestId('btn-start-countdown').click();
+
+      // 6. Active Round: TV shows 4:3 image, Host and Player B submit words
+      await expect(tv.getByTestId('tv-round-image')).toBeVisible();
+      await expect(tv.getByTestId('tv-active-letter')).toHaveText('A');
+
+      await host.getByTestId('input-round-word').fill('água');
+      await host.getByTestId('btn-submit-word').click();
+      await expect(host.getByText('água', { exact: true })).toBeVisible();
+
+      // Same-team accent duplicate blocked
+      await host.getByTestId('input-round-word').fill('agua');
+      await host.getByTestId('btn-submit-word').click();
+      await expect(host.getByTestId('word-feedback')).toContainText(/já foi enviada/i);
+
+      await host.getByTestId('input-round-word').fill('abacaxi');
+      await host.getByTestId('btn-submit-word').click();
+      await expect(host.getByText('abacaxi', { exact: true })).toBeVisible();
+
+      // Player B submits matching word 'agua' (for antimatter annihilation) + unique 'anel'
+      await playerB.getByTestId('input-round-word').fill('agua');
+      await playerB.getByTestId('btn-submit-word').click();
+      await playerB.getByTestId('input-round-word').fill('anel');
+      await playerB.getByTestId('btn-submit-word').click();
+
+      await expect(tv.getByTestId('tv-wordcount-A')).toContainText('2 palavras');
+      await expect(tv.getByTestId('tv-wordcount-B')).toContainText('2 palavras');
+
+      // 7. Pause & Resume: verify TV hides image AND Host's own words are hidden!
+      await host.getByTestId('btn-host-pause').click();
+      await expect(tv.getByTestId('tv-paused-overlay')).toBeVisible();
+      await expect(host.getByTestId('mobile-pause-screen')).toBeVisible();
+      await expect(host.getByText('abacaxi')).toHaveCount(0);
+      await expect(playerB.getByTestId('mobile-pause-screen')).toBeVisible();
+
+      await host.getByTestId('btn-host-resume').click();
+      await expect(tv.getByTestId('tv-round-image')).toBeVisible();
+
+      // 8. Wait for 30s round + 1.2s grace period to transition into REVIEW
+      await expect(host.getByTestId('mobile-review-host')).toBeVisible({ timeout: 45_000 });
+      await expect(playerB.getByTestId('mobile-review-player')).toBeVisible();
+
+      // Player B fires a whimsical emote -> TV renders it
+      await playerB.getByTestId('btn-emote-fire').click();
+      await expect(tv.getByText('Genial!')).toBeVisible();
+
+      // Host approves all 4 words word-by-word
+      for (let i = 0; i < 4; i++) {
+        await host.getByTestId('btn-review-approve').click();
+      }
+
+      // 9. Final Touches -> Start Animated Scoring
+      await expect(host.getByTestId('btn-start-scoring')).toBeVisible();
+      await host.getByTestId('btn-start-scoring').click();
+
+      await expect(tv.getByTestId('tv-scoring-screen')).toBeVisible();
+      await expect(tv.getByText(/Anuladas por antimatéria/i)).toBeVisible();
+
+      // 10. Advance to Inter-round -> End Match -> Game Over MVPs -> Restart to Lobby
+      await host.getByTestId('btn-finish-scoring').click();
+      await expect(tv.getByTestId('tv-inter-round')).toBeVisible();
+
+      await host.getByTestId('btn-end-match').click();
+      await expect(tv.getByTestId('tv-game-over')).toBeVisible();
+      await expect(tv.getByText('EMPATE ÉPICO!')).toBeVisible();
+
+      await host.getByTestId('btn-restart-room').click();
+      await expect(tv.getByTestId('tv-room-code')).toHaveText(roomCode);
+      await expect(tv.getByText('Alice')).toBeVisible();
+      await expect(tv.getByText('Bruno')).toBeVisible();
+
+      // 11. Admin Panel lists and terminates the room cleanly
+      await admin.goto('/admin');
+      await expect(admin.getByTestId(`admin-room-${roomCode}`)).toBeVisible();
+      await admin.getByTestId(`admin-kill-${roomCode}`).click();
+      await expect(tv.getByText(/Sessão da TV Desconectada/i)).toBeVisible();
+    } finally {
+      await tvCtx.close();
+      await hostCtx.close();
+      await playerBCtx.close();
+      await adminCtx.close();
+    }
+  });
+});

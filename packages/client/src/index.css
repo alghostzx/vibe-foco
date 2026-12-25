@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fredoka", ui-rounded, system-ui, sans-serif;
+  --font-sans: "Nunito", ui-sans-serif, system-ui, sans-serif;
+  --color-plum-950: #140724;
+  --color-plum-900: #1b0b2e;
+  --color-plum-800: #2a1147;
+  --color-plum-700: #3d1a66;
+  --color-cream: #fff7e6;
+  --color-brand-teal: #0ea5b7;
+  --color-brand-tangerine: #f97316;
+  --color-brand-magenta: #ec4899;
+  --color-brand-gold: #facc15;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #1b0b2e;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.stage-spotlight {
+  background:
+    radial-gradient(ellipse 65% 42% at 50% -6%, rgba(236, 72, 153, 0.34), transparent 60%),
+    radial-gradient(ellipse 50% 35% at 44% -4%, rgba(250, 204, 21, 0.22), transparent 55%),
+    radial-gradient(ellipse 55% 38% at 58% -4%, rgba(14, 165, 183, 0.28), transparent 58%),
+    linear-gradient(180deg, #25103f 0%, #1b0b2e 55%, #140724 100%);
+}
+
+.party-card {
+  background: rgba(42, 17, 71, 0.72);
+  border: 2px solid rgba(255, 247, 230, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(10px);
+}
+
+.tile-shadow {
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.32), 0 12px 24px rgba(0, 0, 0, 0.25);
+}

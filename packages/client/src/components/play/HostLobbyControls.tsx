@@ -1,0 +1,354 @@
+import React, { useState } from 'react';
+import {
+  Play,
+  ArrowLeftRight,
+  Clock,
+  Images,
+  Check,
+  UserCheck,
+  Palette,
+} from 'lucide-react';
+import {
+  getDeviceIcon,
+  getTeamColor,
+  MAX_ROUND_SECONDS,
+  MAX_TEAM_NAME_LENGTH,
+  MIN_ROUND_SECONDS,
+  ROUND_DURATION_PRESETS,
+  TEAM_COLORS,
+  type ClientRoomSnapshot,
+  type TeamId,
+} from '@vibe-foco/shared';
+import { SheriffBadge } from '../common/BrandLogo.js';
+
+interface HostLobbyControlsProps {
+  snapshot: ClientRoomSnapshot;
+  onUpdateTeam: (teamId: TeamId, name: string, colorId: string) => void;
+  onUpdateSettings: (patch: {
+    roundDurationSeconds?: number;
+    selectedImageIds?: string[];
+    showRulesReminder?: boolean;
+  }) => void;
+  onMoveDevice: (deviceId: string, targetTeamId: TeamId) => void;
+  onTransferHost: (targetDeviceId: string) => void;
+  onStartMatch: () => void;
+}
+
+export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
+  snapshot,
+  onUpdateTeam,
+  onUpdateSettings,
+  onMoveDevice,
+  onTransferHost,
+  onStartMatch,
+}) => {
+  const [nameA, setNameA] = useState(snapshot.teams.A.name);
+  const [nameB, setNameB] = useState(snapshot.teams.B.name);
+  const [tab, setTab] = useState<'teams' | 'rules' | 'images'>('teams');
+
+  const peopleA = snapshot.devices
+    .filter((d) => d.teamId === 'A')
+    .reduce((sum, d) => sum + d.playerNames.length, 0);
+  const peopleB = snapshot.devices
+    .filter((d) => d.teamId === 'B')
+    .reduce((sum, d) => sum + d.playerNames.length, 0);
+
+  const selectedImages = new Set(snapshot.settings.selectedImageIds);
+  const canStart = peopleA >= 1 && peopleB >= 1 && selectedImages.size >= 1;
+
+  const toggleImage = (id: string) => {
+    const next = new Set(selectedImages);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    onUpdateSettings({ selectedImageIds: Array.from(next) });
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Sheriff Header */}
+      <div className="party-card rounded-2xl p-3.5 flex items-center justify-between border-brand-gold/50">
+        <div className="flex items-center gap-2.5">
+          <SheriffBadge className="w-7 h-7" />
+          <div>
+            <div className="font-display text-base font-bold text-brand-gold leading-tight">
+              Controles do Anfitrião
+            </div>
+            <div className="text-[11px] text-cream/70">
+              Você joga normalmente e conduz a sala
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-plum-950/75 border border-white/10">
+        <button
+          type="button"
+          onClick={() => setTab('teams')}
+          className={`cursor-pointer rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1 ${
+            tab === 'teams' ? 'bg-brand-gold text-plum-950' : 'text-cream/75'
+          }`}
+        >
+          <Palette className="w-3.5 h-3.5" />
+          Equipes
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('rules')}
+          className={`cursor-pointer rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1 ${
+            tab === 'rules' ? 'bg-brand-gold text-plum-950' : 'text-cream/75'
+          }`}
+        >
+          <Clock className="w-3.5 h-3.5" />
+          Tempo
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('images')}
+          className={`cursor-pointer rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1 ${
+            tab === 'images' ? 'bg-brand-gold text-plum-950' : 'text-cream/75'
+          }`}
+        >
+          <Images className="w-3.5 h-3.5" />
+          Imagens ({selectedImages.size})
+        </button>
+      </div>
+
+      {tab === 'teams' && (
+        <div className="space-y-4">
+          {/* Edit Teams */}
+          {(['A', 'B'] as const).map((tid) => {
+            const team = snapshot.teams[tid];
+            const otherColor = snapshot.teams[tid === 'A' ? 'B' : 'A'].colorId;
+            const localName = tid === 'A' ? nameA : nameB;
+            const setLocalName = tid === 'A' ? setNameA : setNameB;
+
+            return (
+              <div key={tid} className="party-card rounded-2xl p-4 space-y-3">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={localName}
+                    maxLength={MAX_TEAM_NAME_LENGTH}
+                    onChange={(e) => setLocalName(e.target.value)}
+                    onBlur={() => {
+                      const trimmed = localName.trim();
+                      if (trimmed && trimmed !== team.name) {
+                        onUpdateTeam(tid, trimmed, team.colorId);
+                      }
+                    }}
+                    className="flex-1 rounded-xl bg-plum-950/80 border border-white/20 px-3 py-2 text-sm font-bold text-cream"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {TEAM_COLORS.map((col) => {
+                    const disabled = col.id === otherColor;
+                    const active = col.id === team.colorId;
+                    return (
+                      <button
+                        key={col.id}
+                        type="button"
+                        disabled={disabled}
+                        title={col.name}
+                        onClick={() => onUpdateTeam(tid, localName.trim() || team.name, col.id)}
+                        style={{ backgroundColor: col.primary }}
+                        className={`w-7 h-7 rounded-full cursor-pointer flex items-center justify-center transition ${
+                          active ? 'ring-2 ring-white scale-110' : ''
+                        } ${disabled ? 'opacity-20 cursor-not-allowed' : ''}`}
+                      >
+                        {active && <Check className="w-4 h-4 text-white" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Move Devices Between Teams & Transfer Host */}
+          <div className="party-card rounded-2xl p-4 space-y-2.5">
+            <h3 className="font-display text-base font-bold text-cream">
+              Aparelhos na Sala ({snapshot.devices.length})
+            </h3>
+            {snapshot.devices.map((dev) => {
+              const icon = getDeviceIcon(dev.iconId);
+              const targetTeam: TeamId = dev.teamId === 'A' ? 'B' : 'A';
+              const palette = getTeamColor(snapshot.teams[dev.teamId].colorId);
+              const isSelf = dev.id === snapshot.selfDeviceId;
+              return (
+                <div
+                  key={dev.id}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-plum-950/70 px-3 py-2 border border-white/10"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xl">{icon.emoji}</span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-cream truncate">
+                        {dev.playerNames.join(' & ')}
+                      </div>
+                      <div className="text-[11px] font-bold" style={{ color: palette.secondary }}>
+                        {snapshot.teams[dev.teamId].name}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onMoveDevice(dev.id, targetTeam)}
+                      title={`Mover para ${snapshot.teams[targetTeam].name}`}
+                      className="cursor-pointer rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1.5 text-xs font-bold text-cream flex items-center gap-1"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      Mover
+                    </button>
+                    {!isSelf && dev.connected && (
+                      <button
+                        type="button"
+                        onClick={() => onTransferHost(dev.id)}
+                        title="Transferir papel de anfitrião"
+                        className="cursor-pointer rounded-lg bg-brand-gold/20 hover:bg-brand-gold/30 border border-brand-gold/40 p-1.5 text-brand-gold"
+                      >
+                        <UserCheck className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {tab === 'rules' && (
+        <div className="party-card rounded-2xl p-4 space-y-4">
+          <div>
+            <label className="text-sm font-bold text-cream block mb-2">
+              Duração da Rodada:{' '}
+              <span className="text-brand-gold font-display text-lg">
+                {snapshot.settings.roundDurationSeconds}s
+              </span>
+            </label>
+            <div className="grid grid-cols-4 gap-2 mb-3">
+              {ROUND_DURATION_PRESETS.map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => onUpdateSettings({ roundDurationSeconds: sec })}
+                  className={`cursor-pointer rounded-xl py-2 font-display font-bold text-sm ${
+                    snapshot.settings.roundDurationSeconds === sec
+                      ? 'bg-brand-teal text-white'
+                      : 'bg-plum-950/70 text-cream/75 border border-white/10'
+                  }`}
+                >
+                  {sec}s
+                </button>
+              ))}
+            </div>
+            <input
+              type="range"
+              min={MIN_ROUND_SECONDS}
+              max={MAX_ROUND_SECONDS}
+              step={5}
+              value={snapshot.settings.roundDurationSeconds}
+              onChange={(e) =>
+                onUpdateSettings({ roundDurationSeconds: Number(e.target.value) })
+              }
+              className="w-full accent-brand-teal"
+            />
+          </div>
+
+          <label className="flex items-center justify-between gap-3 rounded-xl bg-plum-950/70 p-3 border border-white/10 cursor-pointer">
+            <span className="text-xs font-bold text-cream">
+              Exibir cola de regras combinadas no lobby da TV
+            </span>
+            <input
+              type="checkbox"
+              checked={snapshot.settings.showRulesReminder}
+              onChange={(e) => onUpdateSettings({ showRulesReminder: e.target.checked })}
+              className="w-5 h-5 accent-brand-gold"
+            />
+          </label>
+        </div>
+      )}
+
+      {tab === 'images' && (
+        <div className="party-card rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-cream/80">
+              {selectedImages.size} de {snapshot.availableImages.length} selecionadas
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({
+                    selectedImageIds: snapshot.availableImages.map((i) => i.id),
+                  })
+                }
+                className="cursor-pointer text-xs font-bold text-brand-teal underline"
+              >
+                Todas
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ selectedImageIds: [] })}
+                className="cursor-pointer text-xs font-bold text-cream/60 underline"
+              >
+                Limpar
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1">
+            {snapshot.availableImages.map((img) => {
+              const checked = selectedImages.has(img.id);
+              return (
+                <button
+                  key={img.id}
+                  type="button"
+                  onClick={() => toggleImage(img.id)}
+                  className={`relative cursor-pointer rounded-xl overflow-hidden border-2 aspect-[4/3] transition ${
+                    checked ? 'border-brand-gold scale-[0.98]' : 'border-white/10 opacity-45'
+                  }`}
+                >
+                  <img
+                    src={img.url}
+                    alt={img.label}
+                    className="w-full h-full object-cover"
+                    loading="lazy"
+                  />
+                  {checked && (
+                    <span className="absolute top-1 right-1 w-5 h-5 rounded-full bg-brand-gold text-plum-950 flex items-center justify-center">
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Start Match CTA */}
+      <div className="space-y-2 pt-1">
+        {!canStart && (
+          <div className="rounded-xl bg-amber-500/20 border border-amber-400/40 px-3 py-2 text-xs font-bold text-amber-100 text-center">
+            {peopleA < 1 || peopleB < 1
+              ? 'É preciso pelo menos 1 jogador em cada equipe para começar.'
+              : 'Selecione pelo menos 1 imagem no pool para começar.'}
+          </div>
+        )}
+        <button
+          type="button"
+          disabled={!canStart}
+          data-testid="btn-host-start-match"
+          onClick={onStartMatch}
+          className="w-full cursor-pointer rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 py-4 font-display text-xl font-bold text-plum-950 tile-shadow flex items-center justify-center gap-2"
+        >
+          <Play className="w-6 h-6 fill-current" />
+          Iniciar Partida!
+        </button>
+      </div>
+    </div>
+  );
+};

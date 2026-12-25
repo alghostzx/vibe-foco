@@ -1,0 +1,81 @@
+import React, { useState } from 'react';
+import { motion } from 'framer-motion';
+import {
+  EMOTE_COOLDOWN_MS,
+  REVIEW_EMOTES,
+  type ClientRoomSnapshot,
+} from '@vibe-foco/shared';
+
+interface MobileReviewPlayerProps {
+  snapshot: ClientRoomSnapshot;
+  onSendEmote: (emoteId: string) => void;
+}
+
+export const MobileReviewPlayer: React.FC<MobileReviewPlayerProps> = ({
+  snapshot,
+  onSendEmote,
+}) => {
+  const round = snapshot.currentRound;
+  const [coolingDown, setCoolingDown] = useState(false);
+
+  if (!round) return null;
+
+  const cursor = round.reviewCursor;
+  const activeTeamId = cursor ? cursor.teamOrder[cursor.teamIndex] : null;
+  const activeList = activeTeamId === 'A' ? round.wordsA : activeTeamId === 'B' ? round.wordsB : [];
+  const currentWord = cursor ? activeList[cursor.wordIndex] ?? null : null;
+
+  const handleEmote = (emoteId: string) => {
+    if (coolingDown) return;
+    onSendEmote(emoteId);
+    setCoolingDown(true);
+    window.setTimeout(() => setCoolingDown(false), EMOTE_COOLDOWN_MS);
+  };
+
+  return (
+    <div
+      data-testid="mobile-review-player"
+      className="min-h-screen stage-spotlight px-4 py-6 flex flex-col justify-between gap-6"
+    >
+      {/* Current Word Highlight */}
+      <div className="party-card rounded-3xl p-6 text-center space-y-2 border-brand-gold/40">
+        <div className="text-xs uppercase tracking-widest font-bold text-brand-gold">
+          {snapshot.phase === 'FINAL_TOUCHES' ? 'Ajustes Finais' : 'Em Apuração na TV'}
+        </div>
+        <div className="font-display text-3xl font-bold text-cream">
+          {currentWord
+            ? currentWord.displayText
+            : 'Anfitrião finalizando a conferência...'}
+        </div>
+        {activeTeamId && (
+          <div className="text-xs font-bold text-cream/70">
+            {snapshot.teams[activeTeamId].name}
+          </div>
+        )}
+      </div>
+
+      {/* Emote Reaction Pad */}
+      <div className="space-y-3">
+        <div className="text-center text-sm font-bold text-cream/85">
+          Reaja ao vivo na TV! ✨
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          {REVIEW_EMOTES.map((em) => (
+            <motion.button
+              key={em.id}
+              type="button"
+              whileTap={{ scale: 0.92 }}
+              disabled={coolingDown}
+              data-testid={`btn-emote-${em.id}`}
+              onClick={() => handleEmote(em.id)}
+              className="cursor-pointer party-card rounded-2xl p-4 flex items-center justify-center gap-2.5 hover:border-brand-gold/60 disabled:opacity-50"
+            >
+              <span className="text-3xl">{em.emoji}</span>
+              <span className="font-display text-base font-bold text-cream">{em.label}</span>
+            </motion.button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};

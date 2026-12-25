@@ -1,0 +1,559 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  Dices,
+  Play,
+  Flag,
+  RotateCcw,
+  LogOut,
+  ArrowRight,
+  Image as ImageIcon,
+} from 'lucide-react';
+import {
+  FULL_ALPHABET,
+  getDeviceIcon,
+  getTeamColor,
+  normalizeRoomCode,
+  type ClientRoomSnapshot,
+  type TeamId,
+} from '@vibe-foco/shared';
+import { BrandLogo, SheriffBadge } from '../components/common/BrandLogo.js';
+import { HostLobbyControls } from '../components/play/HostLobbyControls.js';
+import { JoinWizard } from '../components/play/JoinWizard.js';
+import { MobilePauseScreen } from '../components/play/MobilePauseScreen.js';
+import { MobileReviewHost } from '../components/play/MobileReviewHost.js';
+import { MobileReviewPlayer } from '../components/play/MobileReviewPlayer.js';
+import { MobileRoundPlay } from '../components/play/MobileRoundPlay.js';
+import {
+  clearPlayerSession,
+  createAppSocket,
+  loadPlayerSession,
+  savePlayerSession,
+  type TypedClientSocket,
+} from '../lib/socket.js';
+
+export const PlayPage: React.FC = () => {
+  const { code: routeCode } = useParams<{ code?: string }>();
+  const navigate = useNavigate();
+  const socketRef = useRef<TypedClientSocket | null>(null);
+
+  const [snapshot, setSnapshot] = useState<ClientRoomSnapshot | null>(null);
+  const [needsJoin, setNeedsJoin] = useState(false);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [showManualLetters, setShowManualLetters] = useState(false);
+  const [showManualImages, setShowManualImages] = useState(false);
+
+  const saved = loadPlayerSession();
+  const activeCode = routeCode ? normalizeRoomCode(routeCode) : saved?.code ?? '';
+
+  useEffect(() => {
+    if (!activeCode) {
+      navigate('/', { replace: true });
+      return;
+    }
+
+    const socket = createAppSocket();
+    socketRef.current = socket;
+
+    const tryAutoReconnect = () => {
+      const currentSaved = loadPlayerSession();
+      if (currentSaved && currentSaved.code === activeCode) {
+        socket.emit(
+          'player:reconnect',
+          { code: activeCode, deviceToken: currentSaved.deviceToken },
+          (res) => {
+            if (!res.ok) {
+              clearPlayerSession();
+              setNeedsJoin(true);
+            } else {
+              setNeedsJoin(false);
+              setBannerError(null);
+            }
+          },
+        );
+      } else {
+        setNeedsJoin(true);
+      }
+    };
+
+    socket.on('connect', tryAutoReconnect);
+    socket.on('room:state', (next) => {
+      setSnapshot(next);
+      setNeedsJoin(false);
+      setBannerError(null);
+    });
+    socket.on('room:closed', ({ reason }) => {
+      clearPlayerSession();
+      setSnapshot(null);
+      setBannerError(reason);
+    });
+    socket.on('session:replaced', ({ reason }) => {
+      clearPlayerSession();
+      setSnapshot(null);
+      setBannerError(reason);
+    });
+
+    if (socket.connected) tryAutoReconnect();
+
+    return () => {
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [activeCode, navigate]);
+
+  const handleJoinNew = (payload: {
+    iconId: string;
+    playerNames: string[];
+    teamId: TeamId;
+  }): Promise<string | null> =>
+    new Promise((resolve) => {
+      const socket = socketRef.current;
+      if (!socket) return resolve('Sem conexão com o servidor.');
+      socket.emit('player:join', { code: activeCode, ...payload }, (res) => {
+        if (!res.ok) return resolve(res.message);
+        savePlayerSession({
+          code: activeCode,
+          deviceId: res.deviceId,
+          deviceToken: res.deviceToken,
+        });
+        setNeedsJoin(false);
+        resolve(null);
+      });
+    });
+
+  const handleAdoptDevice = (deviceId: string, force: boolean): Promise<string | null> =>
+    new Promise((resolve) => {
+      const socket = socketRef.current;
+      if (!socket) return resolve('Sem conexão com o servidor.');
+      socket.emit('player:adopt', { code: activeCode, deviceId, force }, (res) => {
+        if (!res.ok) return resolve(res.message);
+        savePlayerSession({
+          code: activeCode,
+          deviceId: res.deviceId,
+          deviceToken: res.deviceToken,
+        });
+        setNeedsJoin(false);
+        resolve(null);
+      });
+    });
+
+  const handleLeaveRoom = () => {
+    socketRef.current?.emit('player:leave', () => {
+      clearPlayerSession();
+      navigate('/');
+    });
+  };
+
+  if (bannerError) {
+    return (
+      <div className="min-h-screen stage-spotlight flex items-center justify-center p-6">
+        <div className="party-card rounded-3xl p-7 max-w-md w-full text-center space-y-4">
+          <div className="text-4xl">📱</div>
+          <h1 className="font-display text-2xl font-bold text-cream">Sessão Encerrada</h1>
+          <p className="text-sm text-cream/80 font-semibold">{bannerError}</p>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="w-full cursor-pointer rounded-2xl bg-brand-tangerine py-3 font-display text-lg font-bold text-white"
+          >
+            Voltar ao Início
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (needsJoin) {
+    return (
+      <JoinWizard
+        code={activeCode}
+        onJoinNew={handleJoinNew}
+        onAdoptDevice={handleAdoptDevice}
+        onBackHome={() => navigate('/')}
+      />
+    );
+  }
+
+  if (!snapshot || !snapshot.selfDeviceId) {
+    return (
+      <div className="min-h-screen stage-spotlight flex items-center justify-center text-cream font-display text-xl">
+        Conectando à sala {activeCode}...
+      </div>
+    );
+  }
+
+  const selfDevice = snapshot.devices.find((d) => d.id === snapshot.selfDeviceId);
+  if (!selfDevice) {
+    return (
+      <JoinWizard
+        code={activeCode}
+        onJoinNew={handleJoinNew}
+        onAdoptDevice={handleAdoptDevice}
+        onBackHome={() => navigate('/')}
+      />
+    );
+  }
+
+  const isHost = snapshot.hostDeviceId === selfDevice.id;
+  const socket = socketRef.current!;
+  const myTeam = snapshot.teams[selfDevice.teamId];
+  const myPalette = getTeamColor(myTeam.colorId);
+  const myIcon = getDeviceIcon(selfDevice.iconId);
+
+  // PAUSED -> strictly hide everything for everyone (including host)
+  if (snapshot.phase === 'PAUSED') {
+    return (
+      <MobilePauseScreen
+        isHost={isHost}
+        onResume={() => socket.emit('host:resumeRound', () => {})}
+      />
+    );
+  }
+
+  // PLAYING / GRACE_PERIOD -> team-tinted light theme typing screen
+  if (snapshot.phase === 'PLAYING' || snapshot.phase === 'GRACE_PERIOD') {
+    return (
+      <MobileRoundPlay
+        snapshot={snapshot}
+        teamId={selfDevice.teamId}
+        isHost={isHost}
+        onSubmitWord={(text, typingDurationMs) =>
+          new Promise((resolve) => {
+            socket.emit('word:submit', { text, typingDurationMs }, (res) => {
+              resolve(res.ok ? null : res.message);
+            });
+          })
+        }
+        onPause={() => socket.emit('host:pauseRound', () => {})}
+      />
+    );
+  }
+
+  // REVIEW / FINAL_TOUCHES
+  if (snapshot.phase === 'REVIEW' || snapshot.phase === 'FINAL_TOUCHES') {
+    if (isHost) {
+      return (
+        <MobileReviewHost
+          snapshot={snapshot}
+          onReviewDecision={(mode, wordId, action, correctedText) =>
+            new Promise((resolve) => {
+              const event = mode === 'review' ? 'host:reviewWord' : 'host:finalTouchWord';
+              socket.emit(event, { wordId, action, correctedText }, (res) => {
+                if (!res.ok) resolve({ error: res.message });
+                else resolve({ removedAsDuplicate: res.removedAsDuplicate });
+              });
+            })
+          }
+          onStartScoring={() => socket.emit('host:startScoring', () => {})}
+        />
+      );
+    }
+    return (
+      <MobileReviewPlayer
+        snapshot={snapshot}
+        onSendEmote={(emoteId) => socket.emit('review:emote', { emoteId }, () => {})}
+      />
+    );
+  }
+
+  // LOBBY / ROUND_PREP / COUNTDOWN / SCORING / INTER_ROUND / GAME_OVER
+  const unusedSelectedImages = snapshot.availableImages.filter(
+    (img) =>
+      snapshot.settings.selectedImageIds.includes(img.id) &&
+      !snapshot.usedImageIds.includes(img.id),
+  );
+
+  return (
+    <div className="min-h-screen stage-spotlight px-4 py-5 flex flex-col items-center">
+      <div className="w-full max-w-md space-y-5">
+        {/* Identity Header */}
+        <header className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="text-3xl">{myIcon.emoji}</span>
+            <div className="min-w-0">
+              <div className="font-display font-bold text-cream truncate flex items-center gap-1.5">
+                {selfDevice.playerNames.join(' & ')}
+                {isHost && <SheriffBadge className="w-4 h-4 shrink-0" />}
+              </div>
+              <div className="text-xs font-bold" style={{ color: myPalette.secondary }}>
+                {myTeam.name} • Sala {snapshot.code}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleLeaveRoom}
+            title="Sair da sala"
+            className="cursor-pointer rounded-xl bg-white/10 hover:bg-red-500/30 p-2 text-cream/80"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </header>
+
+        {/* LOBBY */}
+        {snapshot.phase === 'LOBBY' && (
+          <>
+            {isHost ? (
+              <HostLobbyControls
+                snapshot={snapshot}
+                onUpdateTeam={(teamId, name, colorId) =>
+                  socket.emit('host:updateTeam', { teamId, name, colorId }, () => {})
+                }
+                onUpdateSettings={(patch) =>
+                  socket.emit('host:updateSettings', patch, () => {})
+                }
+                onMoveDevice={(deviceId, targetTeamId) =>
+                  socket.emit('host:moveDevice', { deviceId, targetTeamId }, () => {})
+                }
+                onTransferHost={(targetDeviceId) =>
+                  socket.emit('host:transferHost', { targetDeviceId }, () => {})
+                }
+                onStartMatch={() => socket.emit('host:startMatch', () => {})}
+              />
+            ) : (
+              <div className="party-card rounded-3xl p-6 text-center space-y-4">
+                <BrandLogo size="sm" />
+                <h1 className="font-display text-2xl font-bold text-cream">
+                  Tudo pronto por aqui!
+                </h1>
+                <p className="text-sm text-cream/75 font-semibold">
+                  Aguarde o anfitrião finalizar as configurações e iniciar a partida. Fique de olho na TV!
+                </p>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* ROUND PREP */}
+        {snapshot.phase === 'ROUND_PREP' && snapshot.currentRound && (
+          <div className="party-card rounded-3xl p-5 space-y-4">
+            <div className="text-center space-y-1">
+              <div className="text-xs uppercase font-bold text-brand-gold">
+                Preparação • Rodada {snapshot.currentRound.roundNumber}
+              </div>
+              <div className="font-display text-6xl font-bold text-cream">
+                Letra {snapshot.currentRound.letter}
+              </div>
+            </div>
+
+            {isHost ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    data-testid="btn-reroll-letter"
+                    onClick={() => socket.emit('host:pickLetter', { mode: 'random' }, () => {})}
+                    className="cursor-pointer rounded-2xl bg-brand-magenta/85 hover:bg-brand-magenta py-3 font-display font-bold text-white flex items-center justify-center gap-1.5"
+                  >
+                    <Dices className="w-5 h-5" />
+                    Resortear Letra
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowManualLetters((v) => !v)}
+                    className="cursor-pointer rounded-2xl bg-white/15 hover:bg-white/25 py-3 font-display font-bold text-cream"
+                  >
+                    Escolher Letra
+                  </button>
+                </div>
+
+                {showManualLetters && (
+                  <div className="grid grid-cols-7 gap-1.5 p-2 rounded-2xl bg-plum-950/75">
+                    {FULL_ALPHABET.map((letter) => (
+                      <button
+                        key={letter}
+                        type="button"
+                        data-testid={`pick-letter-${letter}`}
+                        onClick={() => {
+                          socket.emit('host:pickLetter', { mode: 'manual', letter }, () => {});
+                          setShowManualLetters(false);
+                        }}
+                        className={`cursor-pointer rounded-lg py-1.5 font-display font-bold text-sm ${
+                          snapshot.currentRound?.letter === letter
+                            ? 'bg-brand-gold text-plum-950'
+                            : 'bg-white/10 text-cream hover:bg-white/20'
+                        }`}
+                      >
+                        {letter}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => socket.emit('host:pickImage', { mode: 'random' }, () => {})}
+                    className="cursor-pointer rounded-2xl bg-brand-teal/85 hover:bg-brand-teal py-2.5 font-display text-sm font-bold text-white flex items-center justify-center gap-1.5"
+                  >
+                    <ImageIcon className="w-4 h-4" />
+                    Trocar Imagem
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowManualImages((v) => !v)}
+                    className="cursor-pointer rounded-2xl bg-white/15 hover:bg-white/25 py-2.5 font-display text-sm font-bold text-cream"
+                  >
+                    Escolher Cena
+                  </button>
+                </div>
+
+                {showManualImages && (
+                  <div className="grid grid-cols-3 gap-2 max-h-48 overflow-y-auto p-2 rounded-2xl bg-plum-950/75">
+                    {unusedSelectedImages.map((img) => (
+                      <button
+                        key={img.id}
+                        type="button"
+                        onClick={() => {
+                          socket.emit(
+                            'host:pickImage',
+                            { mode: 'manual', imageId: img.id },
+                            () => {},
+                          );
+                          setShowManualImages(false);
+                        }}
+                        className={`cursor-pointer rounded-xl overflow-hidden border-2 aspect-[4/3] ${
+                          snapshot.currentRound?.imageId === img.id
+                            ? 'border-brand-gold'
+                            : 'border-white/15'
+                        }`}
+                      >
+                        <img src={img.url} alt={img.label} className="w-full h-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  data-testid="btn-start-countdown"
+                  onClick={() => socket.emit('host:startCountdown', () => {})}
+                  className="w-full cursor-pointer rounded-2xl bg-emerald-500 hover:bg-emerald-400 py-4 font-display text-xl font-bold text-plum-950 tile-shadow flex items-center justify-center gap-2"
+                >
+                  <Play className="w-6 h-6 fill-current" />
+                  Começar Rodada (3, 2, 1!)
+                </button>
+              </div>
+            ) : (
+              <p className="text-center text-sm text-cream/75 font-semibold">
+                Olhe para a TV! O anfitrião está definindo a letra e a imagem da rodada.
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* COUNTDOWN */}
+        {snapshot.phase === 'COUNTDOWN' && snapshot.currentRound && (
+          <div className="party-card rounded-3xl p-8 text-center space-y-3">
+            <div className="text-5xl">🚀</div>
+            <h1 className="font-display text-3xl font-bold text-brand-gold">Prepare os dedos!</h1>
+            <p className="font-display text-xl text-cream">
+              Letra da rodada: <strong className="text-brand-tangerine">{snapshot.currentRound.letter}</strong>
+            </p>
+          </div>
+        )}
+
+        {/* SCORING */}
+        {snapshot.phase === 'SCORING' && (
+          <div className="party-card rounded-3xl p-6 text-center space-y-4">
+            <div className="text-5xl">💥</div>
+            <h1 className="font-display text-2xl font-bold text-cream">
+              Contagem Animada na TV!
+            </h1>
+            <p className="text-sm text-cream/75 font-semibold">
+              Acompanhe a aniquilação de antimatéria e a soma dos pontos na tela principal.
+            </p>
+            {isHost && (
+              <button
+                type="button"
+                data-testid="btn-finish-scoring"
+                onClick={() => socket.emit('host:finishScoring', () => {})}
+                className="w-full cursor-pointer rounded-2xl bg-brand-gold hover:bg-yellow-300 py-3.5 font-display text-lg font-bold text-plum-950 flex items-center justify-center gap-2"
+              >
+                Ir para Resumo da Rodada
+                <ArrowRight className="w-5 h-5" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* INTER ROUND */}
+        {snapshot.phase === 'INTER_ROUND' && (
+          <div className="party-card rounded-3xl p-6 space-y-4 text-center">
+            <h1 className="font-display text-2xl font-bold text-cream">Entre Rodadas</h1>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-2xl bg-plum-950/70 p-3">
+                <div className="text-xs text-cream/65 font-bold truncate">
+                  {snapshot.teams.A.name}
+                </div>
+                <div className="font-display text-3xl font-bold text-cream">
+                  {snapshot.teams.A.score}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-plum-950/70 p-3">
+                <div className="text-xs text-cream/65 font-bold truncate">
+                  {snapshot.teams.B.name}
+                </div>
+                <div className="font-display text-3xl font-bold text-cream">
+                  {snapshot.teams.B.score}
+                </div>
+              </div>
+            </div>
+
+            {isHost ? (
+              <div className="space-y-2.5 pt-2">
+                {snapshot.remainingImagesCount > 0 && (
+                  <button
+                    type="button"
+                    data-testid="btn-next-round"
+                    onClick={() => socket.emit('host:nextRound', () => {})}
+                    className="w-full cursor-pointer rounded-2xl bg-emerald-500 hover:bg-emerald-400 py-3.5 font-display text-xl font-bold text-plum-950 tile-shadow flex items-center justify-center gap-2"
+                  >
+                    <Play className="w-5 h-5 fill-current" />
+                    Próxima Rodada ({snapshot.remainingImagesCount} rest.)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="btn-end-match"
+                  onClick={() => socket.emit('host:endMatch', () => {})}
+                  className="w-full cursor-pointer rounded-2xl bg-brand-magenta hover:bg-pink-500 py-3.5 font-display text-lg font-bold text-white flex items-center justify-center gap-2"
+                >
+                  <Flag className="w-5 h-5" />
+                  Encerrar Jogo e Ver MVPs
+                </button>
+              </div>
+            ) : (
+              <p className="text-sm text-cream/75 font-semibold">
+                Aguardando o anfitrião iniciar a próxima rodada ou encerrar a partida.
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* GAME OVER */}
+        {snapshot.phase === 'GAME_OVER' && (
+          <div className="party-card rounded-3xl p-6 space-y-4 text-center">
+            <div className="text-5xl">🏆</div>
+            <h1 className="font-display text-3xl font-bold text-brand-gold">Partida Encerrada!</h1>
+            <p className="text-sm text-cream/80 font-semibold">
+              Confira o placar final e os MVPs na tela da TV!
+            </p>
+            {isHost && (
+              <button
+                type="button"
+                data-testid="btn-restart-room"
+                onClick={() => socket.emit('host:restartRoom', () => {})}
+                className="w-full cursor-pointer rounded-2xl bg-brand-teal hover:bg-cyan-500 py-4 font-display text-xl font-bold text-white tile-shadow flex items-center justify-center gap-2"
+              >
+                <RotateCcw className="w-5 h-5" />
+                Reiniciar Sala (Manter Jogadores)
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
