@@ -10,6 +10,7 @@ import type { ServerConfig } from './config.js';
 import { registerAdminRoutes } from './http/adminRoutes.js';
 import { registerPublicRoutes } from './http/routes.js';
 import { ImageCatalog } from './services/imageCatalog.js';
+import { ImageProcessor } from './services/imageProcessor.js';
 import { RoomManager } from './services/roomManager.js';
 import { attachSocketGateway } from './socket/gateway.js';
 import { SqliteRoomStore } from './storage/sqliteStore.js';
@@ -19,6 +20,7 @@ export interface AppInstance {
   io: ReturnType<typeof attachSocketGateway>;
   roomManager: RoomManager;
   imageCatalog: ImageCatalog;
+  imageProcessor: ImageProcessor;
   store: SqliteRoomStore;
   close: () => Promise<void>;
 }
@@ -63,11 +65,15 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
 
   const store = new SqliteRoomStore(config.dbPath);
   const imageCatalog = new ImageCatalog(config.imagesDir, config.defaultImagesDir);
+  const imageProcessor = new ImageProcessor(config.imageCacheDir);
+  if (config.enableImageWarmup) {
+    void imageProcessor.enqueueWarmup(imageCatalog.listEntries());
+  }
   const roomManager = new RoomManager(config, store, imageCatalog);
   roomManager.startTtlSweep(5 * 60_000);
 
-  registerPublicRoutes(fastify, roomManager, imageCatalog);
-  registerAdminRoutes(fastify, config, roomManager, imageCatalog);
+  registerPublicRoutes(fastify, roomManager, imageCatalog, imageProcessor);
+  registerAdminRoutes(fastify, config, roomManager, imageCatalog, imageProcessor);
 
   // Serve compiled Vite SPA when present
   if (fs.existsSync(config.clientDistDir)) {
@@ -93,11 +99,12 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
   const io = attachSocketGateway(fastify.server, config, roomManager, imageCatalog);
 
   const close = async () => {
+    imageProcessor.shutdown();
     roomManager.shutdown();
     await io.close();
     await fastify.close();
     store.close();
   };
 
-  return { fastify, io, roomManager, imageCatalog, store, close };
+  return { fastify, io, roomManager, imageCatalog, imageProcessor, store, close };
 }

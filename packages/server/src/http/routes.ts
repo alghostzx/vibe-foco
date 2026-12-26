@@ -3,12 +3,18 @@ import type { FastifyInstance } from 'fastify';
 import { isValidRoomCode, normalizeRoomCode } from '@vibe-foco/shared';
 import { buildRoomPreview, EngineError } from '../engine/gameEngine.js';
 import type { ImageCatalog } from '../services/imageCatalog.js';
+import {
+  negotiateImageFormat,
+  parseImageVariant,
+  type ImageProcessor,
+} from '../services/imageProcessor.js';
 import type { RoomManager } from '../services/roomManager.js';
 
 export function registerPublicRoutes(
   app: FastifyInstance,
   roomManager: RoomManager,
   imageCatalog: ImageCatalog,
+  imageProcessor: ImageProcessor,
 ): void {
   app.get('/health', async () => {
     return {
@@ -73,20 +79,28 @@ export function registerPublicRoutes(
     },
   );
 
-  app.get<{ Params: { id: string } }>('/api/images/:id', async (req, reply) => {
-    const resolved = imageCatalog.getById(req.params.id);
-    if (!resolved || !fs.existsSync(resolved.absolutePath)) {
-      return reply.code(404).send({ error: 'IMAGE_NOT_FOUND', message: 'Imagem não encontrada.' });
-    }
-    const stat = fs.statSync(resolved.absolutePath);
-    const etag = `"${resolved.asset.id}-${stat.size}-${Math.trunc(stat.mtimeMs)}"`;
-    if (req.headers['if-none-match'] === etag) {
-      return reply.code(304).send();
-    }
-    reply.header('Content-Type', resolved.mimeType);
-    reply.header('Content-Length', String(stat.size));
-    reply.header('ETag', etag);
-    reply.header('Cache-Control', 'public, max-age=3600');
-    return reply.send(fs.createReadStream(resolved.absolutePath));
-  });
+  app.get<{ Params: { id: string }; Querystring: { variant?: string } }>(
+    '/api/images/:id',
+    async (req, reply) => {
+      const resolved = imageCatalog.getById(req.params.id);
+      if (!resolved || !fs.existsSync(resolved.absolutePath)) {
+        return reply.code(404).send({ error: 'IMAGE_NOT_FOUND', message: 'Imagem não encontrada.' });
+      }
+
+      const variant = parseImageVariant(req.query.variant);
+      const format = negotiateImageFormat(req.headers.accept);
+      const served = await imageProcessor.resolveVariant(resolved, variant, format, 'high');
+
+      reply.header('Vary', 'Accept');
+      if (req.headers['if-none-match'] === served.etag) {
+        return reply.code(304).send();
+      }
+
+      reply.header('Content-Type', served.mimeType);
+      reply.header('Content-Length', String(served.sizeBytes));
+      reply.header('ETag', served.etag);
+      reply.header('Cache-Control', 'public, max-age=3600');
+      return reply.send(fs.createReadStream(served.absolutePath));
+    },
+  );
 }

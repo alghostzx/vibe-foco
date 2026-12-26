@@ -12,8 +12,10 @@ import {
   ChevronDown,
   ChevronRight,
   Layers,
+  Monitor,
 } from 'lucide-react';
 import {
+  buildImageVariantUrl,
   getDeviceIcon,
   getTeamColor,
   groupImagesByCollection,
@@ -22,8 +24,10 @@ import {
   MIN_ROUND_SECONDS,
   ROUND_DURATION_PRESETS,
   TEAM_COLORS,
+  TV_IMAGE_QUALITY_OPTIONS,
   type ClientRoomSnapshot,
   type TeamId,
+  type TvImageQuality,
 } from '@vibe-foco/shared';
 import { SheriffBadge } from '../common/BrandLogo.js';
 
@@ -34,6 +38,7 @@ interface HostLobbyControlsProps {
     roundDurationSeconds?: number;
     selectedImageIds?: string[];
     showRulesReminder?: boolean;
+    tvImageQuality?: TvImageQuality;
   }) => void;
   onMoveDevice: (deviceId: string, targetTeamId: TeamId) => void;
   onTransferHost: (targetDeviceId: string) => void;
@@ -300,6 +305,44 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
               className="w-5 h-5 accent-brand-gold"
             />
           </label>
+
+          {/* TV Image Quality / Downsample Profile (keeps TV 100% passive) */}
+          <div className="space-y-2 pt-1 border-t border-white/10">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-cream">
+              <Monitor className="w-4 h-4 text-brand-gold shrink-0" />
+              Qualidade das imagens na TV
+            </div>
+            <div
+              data-testid="tv-quality-selector"
+              className="grid grid-cols-5 gap-1.5"
+            >
+              {TV_IMAGE_QUALITY_OPTIONS.map((opt) => {
+                const active = (snapshot.settings.tvImageQuality ?? 'auto') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`btn-tv-quality-${opt.id}`}
+                    onClick={() => onUpdateSettings({ tvImageQuality: opt.id })}
+                    className={`cursor-pointer rounded-xl py-2 px-1 font-display font-bold text-xs transition ${
+                      active
+                        ? 'bg-brand-gold text-plum-950'
+                        : 'bg-plum-950/70 text-cream/75 border border-white/10 hover:border-white/25'
+                    }`}
+                  >
+                    {opt.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] font-semibold text-cream/65">
+              {
+                TV_IMAGE_QUALITY_OPTIONS.find(
+                  (o) => o.id === (snapshot.settings.tvImageQuality ?? 'auto'),
+                )?.hint
+              }
+            </p>
+          </div>
         </div>
       )}
 
@@ -436,7 +479,7 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
                             }`}
                           >
                             <img
-                              src={img.url}
+                              src={img.thumbUrl ?? buildImageVariantUrl(img.url, 'thumb')}
                               alt={img.label}
                               className="w-full h-full object-cover"
                               loading="lazy"

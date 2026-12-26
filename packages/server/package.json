@@ -19,6 +19,7 @@
     "better-sqlite3": "^11.8.1",
     "dictionary-pt": "^4.0.0",
     "fastify": "^5.2.2",
+    "sharp": "^0.35.6",
     "socket.io": "^4.8.1",
     "zod": "^3.24.2"
   },

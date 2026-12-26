@@ -4,6 +4,7 @@ import { CheckCircle2, Dices, FolderOpen, Image as ImageIcon, Loader2, Sparkles 
 import {
   DEFAULT_DRAW_ALPHABET,
   getTeamColor,
+  IMAGE_VARIANT_LABELS,
   type ClientRoomSnapshot,
   type TvPreloadStatus,
 } from '@vibe-foco/shared';
@@ -147,7 +148,10 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({ snapshot, preloadStatu
                     ) : (
                       <>
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        Cena pronta na TV
+                        Cena pronta
+                        {preloadStatus.resolvedVariant
+                          ? ` • ${IMAGE_VARIANT_LABELS[preloadStatus.resolvedVariant]}`
+                          : ''}
                       </>
                     )}
                   </span>

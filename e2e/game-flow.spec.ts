@@ -145,9 +145,17 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await expect(tv.getByText('Alice')).toBeVisible();
       await expect(tv.getByText('Bruno')).toBeVisible();
 
-      // 11. Admin Panel lists and terminates the room cleanly
+      // 11. Admin Panel shows cache section, opens collection browser + lightbox, and terminates the room cleanly
       await admin.goto('/admin');
       await expect(admin.getByTestId(`admin-room-${roomCode}`)).toBeVisible();
+      await expect(admin.getByTestId('admin-cache-section')).toBeVisible();
+      await admin.getByRole('button', { name: /Coleção de Demonstração/i }).click();
+      await expect(admin.getByTestId('admin-collection-grid')).toBeVisible();
+      await admin.locator('[data-testid^="admin-thumb-"]').first().click();
+      await expect(admin.getByTestId('admin-image-lightbox')).toBeVisible();
+      await admin.getByTestId('btn-close-lightbox').click();
+      await expect(admin.getByTestId('admin-image-lightbox')).toBeHidden();
+
       await admin.getByTestId(`admin-kill-${roomCode}`).click();
       await expect(tv.getByText(/Sessão da TV Desconectada/i)).toBeVisible();
     } finally {

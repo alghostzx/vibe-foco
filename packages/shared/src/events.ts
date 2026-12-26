@@ -66,6 +66,7 @@ export const UpdateSettingsPayloadSchema = z.object({
     .optional(),
   selectedImageIds: z.array(z.string().min(1).max(128)).optional(),
   showRulesReminder: z.boolean().optional(),
+  tvImageQuality: z.enum(['auto', 'eco', 'hd', 'uhd', 'original']).optional(),
 });
 
 export const MoveDevicePayloadSchema = z.object({
@@ -113,6 +114,7 @@ export const TvPreloadStatusPayloadSchema = z.object({
   activeReady: z.boolean(),
   preloadedCount: z.number().int().min(0).max(10000),
   totalSelectedCount: z.number().int().min(0).max(10000),
+  resolvedVariant: z.enum(['thumb', 'eco', 'hd', 'uhd', 'original']).optional(),
 });
 
 export type JoinRoomPayload = z.infer<typeof JoinRoomPayloadSchema>;
