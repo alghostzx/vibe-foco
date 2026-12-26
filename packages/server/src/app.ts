@@ -10,6 +10,9 @@ import type { ServerConfig } from './config.js';
 import { registerAdminRoutes } from './http/adminRoutes.js';
 import { registerPublicRoutes } from './http/routes.js';
 import { ImageCatalog } from './services/imageCatalog.js';
+import { CollectionManager } from './services/imageFactory/collectionManager.js';
+import { ImageFactoryService } from './services/imageFactory/factoryService.js';
+import { GeminiClient } from './services/imageFactory/geminiClient.js';
 import { ImageProcessor } from './services/imageProcessor.js';
 import { RoomManager } from './services/roomManager.js';
 import { attachSocketGateway } from './socket/gateway.js';
@@ -21,6 +24,8 @@ export interface AppInstance {
   roomManager: RoomManager;
   imageCatalog: ImageCatalog;
   imageProcessor: ImageProcessor;
+  collectionManager: CollectionManager;
+  imageFactory: ImageFactoryService;
   store: SqliteRoomStore;
   close: () => Promise<void>;
 }
@@ -32,7 +37,7 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
       config.trustProxy > 0
         ? (_address: string, hop: number) => hop <= config.trustProxy
         : false,
-    bodyLimit: 32 * 1024, // 32 KB strict body limit
+    bodyLimit: 128 * 1024, // 128 KB body limit (supports edited ScenePlan JSON payloads)
   });
 
   await fastify.register(cookie);
@@ -66,6 +71,19 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
   const store = new SqliteRoomStore(config.dbPath);
   const imageCatalog = new ImageCatalog(config.imagesDir, config.defaultImagesDir);
   const imageProcessor = new ImageProcessor(config.imageCacheDir);
+  const collectionManager = new CollectionManager(
+    imageCatalog,
+    imageProcessor,
+    config.enableImageWarmup,
+  );
+  const geminiClient = new GeminiClient({ apiKey: config.geminiApiKey });
+  const imageFactory = new ImageFactoryService({
+    factoryDir: config.factoryDir,
+    geminiClient,
+    collectionManager,
+    textModel: config.geminiTextModel,
+    imageModel: config.geminiImageModel,
+  });
   if (config.enableImageWarmup) {
     void imageProcessor.enqueueWarmup(imageCatalog.listEntries());
   }
@@ -73,7 +91,15 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
   roomManager.startTtlSweep(5 * 60_000);
 
   registerPublicRoutes(fastify, roomManager, imageCatalog, imageProcessor);
-  registerAdminRoutes(fastify, config, roomManager, imageCatalog, imageProcessor);
+  registerAdminRoutes(
+    fastify,
+    config,
+    roomManager,
+    imageCatalog,
+    imageProcessor,
+    collectionManager,
+    imageFactory,
+  );
 
   // Serve compiled Vite SPA when present
   if (fs.existsSync(config.clientDistDir)) {
@@ -106,5 +132,15 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
     store.close();
   };
 
-  return { fastify, io, roomManager, imageCatalog, imageProcessor, store, close };
+  return {
+    fastify,
+    io,
+    roomManager,
+    imageCatalog,
+    imageProcessor,
+    collectionManager,
+    imageFactory,
+    store,
+    close,
+  };
 }

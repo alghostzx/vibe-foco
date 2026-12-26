@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 
@@ -10,12 +11,17 @@ const EnvSchema = z.object({
   DATA_DIR: z.string().default(path.resolve(process.cwd(), '../../data')),
   IMAGES_DIR: z.string().optional(),
   IMAGE_CACHE_DIR: z.string().optional(),
+  FACTORY_DIR: z.string().optional(),
   DEFAULT_IMAGES_DIR: z.string().optional(),
   ENABLE_IMAGE_WARMUP: z.string().optional(),
   ROOM_TTL_HOURS: z.coerce.number().min(0.01).max(168).default(4),
   MAX_CONCURRENT_ROOMS: z.coerce.number().int().min(1).max(500).default(20),
   MAX_DEVICES_PER_ROOM: z.coerce.number().int().min(2).max(100).default(30),
   ADMIN_PASSWORD: z.string().default(''),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_API_KEY_FILE: z.string().optional(),
+  GEMINI_TEXT_MODEL: z.string().default('gemini-3.5-flash'),
+  GEMINI_IMAGE_MODEL: z.string().default('gemini-3-pro-image-preview'),
   CLIENT_DIST_DIR: z.string().optional(),
   /** Optional override for automated tests (shorter countdown/grace/scoring timers) */
   COUNTDOWN_MS: z.coerce.number().int().min(50).max(10000).default(3000),
@@ -31,6 +37,7 @@ export interface ServerConfig {
   dataDir: string;
   imagesDir: string;
   imageCacheDir: string;
+  factoryDir: string;
   defaultImagesDir?: string;
   enableImageWarmup: boolean;
   dbPath: string;
@@ -38,9 +45,44 @@ export interface ServerConfig {
   maxConcurrentRooms: number;
   maxDevicesPerRoom: number;
   adminPassword: string;
+  geminiApiKey: string;
+  geminiTextModel: string;
+  geminiImageModel: string;
   clientDistDir: string;
   countdownMs: number;
   graceTimeMs: number;
+}
+
+function resolveGeminiApiKey(
+  envKey: string | undefined,
+  envKeyFile: string | undefined,
+  nodeEnv: string,
+): string {
+  const direct = envKey?.trim();
+  if (direct) return direct;
+
+  const candidates: string[] = [];
+  if (envKeyFile?.trim()) {
+    candidates.push(path.resolve(envKeyFile.trim()));
+  } else if (nodeEnv !== 'test') {
+    candidates.push(
+      path.resolve(process.cwd(), 'GEMINI_API_KEY'),
+      path.resolve(process.cwd(), '../../GEMINI_API_KEY'),
+    );
+  }
+
+  for (const filePath of candidates) {
+    try {
+      if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+        const content = fs.readFileSync(filePath, 'utf8').trim();
+        if (content) return content;
+      }
+    } catch {
+      // ignore unreadable key file candidates
+    }
+  }
+
+  return '';
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
@@ -52,6 +94,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const imageCacheDir = parsed.IMAGE_CACHE_DIR
     ? path.resolve(parsed.IMAGE_CACHE_DIR)
     : path.join(dataDir, 'cache', 'images');
+  const factoryDir = parsed.FACTORY_DIR
+    ? path.resolve(parsed.FACTORY_DIR)
+    : path.join(dataDir, 'factory');
   const defaultImagesDir = parsed.DEFAULT_IMAGES_DIR
     ? path.resolve(parsed.DEFAULT_IMAGES_DIR)
     : undefined;
@@ -76,6 +121,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     dataDir,
     imagesDir,
     imageCacheDir,
+    factoryDir,
     defaultImagesDir,
     enableImageWarmup,
     dbPath: path.join(dataDir, 'vibe-foco.db'),
@@ -83,6 +129,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     maxConcurrentRooms: parsed.MAX_CONCURRENT_ROOMS,
     maxDevicesPerRoom: parsed.MAX_DEVICES_PER_ROOM,
     adminPassword: parsed.ADMIN_PASSWORD.trim(),
+    geminiApiKey: resolveGeminiApiKey(
+      parsed.GEMINI_API_KEY,
+      parsed.GEMINI_API_KEY_FILE,
+      parsed.NODE_ENV,
+    ),
+    geminiTextModel: parsed.GEMINI_TEXT_MODEL.trim(),
+    geminiImageModel: parsed.GEMINI_IMAGE_MODEL.trim(),
     clientDistDir,
     countdownMs: parsed.COUNTDOWN_MS,
     graceTimeMs: parsed.GRACE_TIME_MS,
