@@ -237,9 +237,16 @@ describe('Client UI Components', () => {
       />,
     );
 
-    expect(screen.getByText('Aprovada')).toBeInTheDocument();
-    expect(screen.getByText('Corrigida e Aprovada')).toBeInTheDocument();
-    expect(screen.getByText('Bloqueada')).toBeInTheDocument();
+    // Pure-icon status stamps: accessible via aria-label, zero visible label text
+    const approvedBadge = screen.getByLabelText('Aprovada');
+    const correctedBadge = screen.getByLabelText('Corrigida e Aprovada');
+    const blockedBadge = screen.getByLabelText('Bloqueada');
+    expect(approvedBadge).toBeInTheDocument();
+    expect(approvedBadge.textContent).toBe('');
+    expect(correctedBadge).toBeInTheDocument();
+    expect(correctedBadge.textContent).toBe('');
+    expect(blockedBadge).toBeInTheDocument();
+    expect(blockedBadge.textContent).toBe('');
     // Google-Meet-style pure emojis: no visible text label or sender icon inside floating emotes
     const floating = screen.getAllByTestId('tv-floating-emote');
     expect(floating).toHaveLength(2);

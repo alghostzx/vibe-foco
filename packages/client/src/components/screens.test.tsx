@@ -403,10 +403,12 @@ describe('Mobile Host & Review Controls', () => {
     expect(fullList).toHaveTextContent('agua');
     expect(fullList).toHaveTextContent('anel');
 
-    // TV review shows Auto-confirmada badges and triggers scrollIntoView for active word
+    // TV review shows icon-only Auto-confirmada badges and triggers scrollIntoView for active word
     render(<TvReview snapshot={snap} emotes={[]} />);
-    expect(screen.getByTestId('auto-confirmed-w1')).toHaveTextContent('Auto-confirmada');
-    expect(screen.getByTestId('auto-confirmed-w3')).toHaveTextContent('Auto-confirmada');
+    expect(screen.getByTestId('auto-confirmed-w1')).toHaveAttribute('aria-label', 'Auto-confirmada');
+    expect(screen.getByTestId('auto-confirmed-w1').textContent).toBe('');
+    expect(screen.getByTestId('auto-confirmed-w3')).toHaveAttribute('aria-label', 'Auto-confirmada');
+    expect(screen.getByTestId('auto-confirmed-w3').textContent).toBe('');
     expect(scrollIntoViewMock).toHaveBeenCalled();
 
     // AutoFitWord renders complete text without truncation

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, X, Pencil, Sparkles, Play, Link2, ListChecks } from 'lucide-react';
+import { Check, X, Pencil, Sparkles, Play, Link2, ListChecks, Clock } from 'lucide-react';
 import {
   getTeamColor,
   MAX_WORD_LENGTH,
@@ -92,36 +92,60 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
   const renderStatusPill = (w: SubmittedWord) => {
     if (w.status === 'APPROVED' && w.autoConfirmedMatch) {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-teal-500/25 border border-teal-300 px-2 py-0.5 text-[10px] font-bold text-teal-100 shrink-0">
-          <Link2 className="w-3 h-3" />
-          Auto
+        <span
+          role="img"
+          aria-label="Auto-confirmada"
+          title="Auto-confirmada"
+          className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-teal-500/25 border border-teal-300 text-teal-100 shrink-0"
+        >
+          <Link2 className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
         </span>
       );
     }
     if (w.status === 'APPROVED') {
       return (
-        <span className="rounded-full bg-emerald-500/25 border border-emerald-400 px-2 py-0.5 text-[10px] font-bold text-emerald-200 shrink-0">
-          Aprovada
+        <span
+          role="img"
+          aria-label="Aprovada"
+          title="Aprovada"
+          className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-500/25 border border-emerald-400 text-emerald-200 shrink-0"
+        >
+          <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
         </span>
       );
     }
     if (w.status === 'BLOCKED') {
       return (
-        <span className="rounded-full bg-red-500/25 border border-red-400 px-2 py-0.5 text-[10px] font-bold text-red-200 shrink-0">
-          Bloqueada
+        <span
+          role="img"
+          aria-label="Bloqueada"
+          title="Bloqueada"
+          className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-red-500/25 border border-red-400 text-red-200 shrink-0"
+        >
+          <X className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
         </span>
       );
     }
     if (w.status === 'CORRECTED') {
       return (
-        <span className="rounded-full bg-cyan-500/25 border border-cyan-300 px-2 py-0.5 text-[10px] font-bold text-cyan-100 shrink-0">
-          Corrigida
+        <span
+          role="img"
+          aria-label="Corrigida e Aprovada"
+          title="Corrigida e Aprovada"
+          className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-cyan-500/25 border border-cyan-300 text-cyan-100 shrink-0"
+        >
+          <Sparkles className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
         </span>
       );
     }
     return (
-      <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-cream/60 shrink-0">
-        Pendente
+      <span
+        role="img"
+        aria-label="Pendente"
+        title="Pendente"
+        className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white/10 border border-white/15 text-cream/55 shrink-0"
+      >
+        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
       </span>
     );
   };

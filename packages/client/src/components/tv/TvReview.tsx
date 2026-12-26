@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle2, XCircle, Sparkles, SlidersHorizontal, Link2 } from 'lucide-react';
+import { Check, X, Sparkles, SlidersHorizontal, Link2, Clock } from 'lucide-react';
 import {
   getDeviceIcon,
   getTeamColor,
@@ -58,41 +58,64 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
     if (word.status === 'APPROVED' && word.autoConfirmedMatch) {
       return (
         <span
+          role="img"
+          aria-label="Auto-confirmada"
+          title="Auto-confirmada"
           data-testid={`auto-confirmed-${word.id}`}
-          className="inline-flex items-center gap-1 rounded-full bg-teal-500/25 border border-teal-300 px-2.5 py-0.5 text-xs font-bold text-teal-100 whitespace-nowrap"
+          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-teal-500/25 border border-teal-300 text-teal-100"
         >
-          <Link2 className="w-3.5 h-3.5" />
-          Auto-confirmada
+          <Link2 className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
         </span>
       );
     }
     if (word.status === 'APPROVED') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/25 border border-emerald-400 px-2.5 py-0.5 text-xs font-bold text-emerald-200 whitespace-nowrap">
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          Aprovada
+        <span
+          role="img"
+          aria-label="Aprovada"
+          title="Aprovada"
+          data-testid={`status-approved-${word.id}`}
+          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-emerald-500/25 border border-emerald-400 text-emerald-200"
+        >
+          <Check className="w-4 h-4 stroke-[3]" aria-hidden="true" />
         </span>
       );
     }
     if (word.status === 'BLOCKED') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-red-500/25 border border-red-400 px-2.5 py-0.5 text-xs font-bold text-red-200 whitespace-nowrap">
-          <XCircle className="w-3.5 h-3.5" />
-          Bloqueada
+        <span
+          role="img"
+          aria-label="Bloqueada"
+          title="Bloqueada"
+          data-testid={`status-blocked-${word.id}`}
+          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-red-500/25 border border-red-400 text-red-200"
+        >
+          <X className="w-4 h-4 stroke-[3]" aria-hidden="true" />
         </span>
       );
     }
     if (word.status === 'CORRECTED') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-cyan-500/25 border border-cyan-300 px-2.5 py-0.5 text-xs font-bold text-cyan-100 whitespace-nowrap">
-          <Sparkles className="w-3.5 h-3.5" />
-          Corrigida e Aprovada
+        <span
+          role="img"
+          aria-label="Corrigida e Aprovada"
+          title="Corrigida e Aprovada"
+          data-testid={`status-corrected-${word.id}`}
+          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-cyan-500/25 border border-cyan-300 text-cyan-100"
+        >
+          <Sparkles className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
         </span>
       );
     }
     return (
-      <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold text-cream/60 whitespace-nowrap">
-        Aguardando
+      <span
+        role="img"
+        aria-label="Aguardando"
+        title="Aguardando"
+        data-testid={`status-pending-${word.id}`}
+        className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/10 border border-white/15 text-cream/55"
+      >
+        <Clock className="w-4 h-4" aria-hidden="true" />
       </span>
     );
   };

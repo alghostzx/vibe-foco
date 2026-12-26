@@ -100,8 +100,8 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await expect(host.getByTestId('mobile-review-host')).toBeVisible({ timeout: 45_000 });
       await expect(playerB.getByTestId('mobile-review-player')).toBeVisible();
 
-      // Identical words ('água' & 'agua') are auto-confirmed on TV, and Host sees the full list
-      await expect(tv.getByText('Auto-confirmada').first()).toBeVisible();
+      // Identical words ('água' & 'agua') are auto-confirmed on TV (icon-only stamp), and Host sees the full list
+      await expect(tv.getByLabel('Auto-confirmada').first()).toBeVisible();
       await expect(host.getByTestId('host-full-word-list')).toContainText('abacaxi');
       await expect(host.getByTestId('host-full-word-list')).toContainText('anel');
 
