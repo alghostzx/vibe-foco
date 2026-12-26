@@ -36,7 +36,14 @@ function makePlayingSnapshot(overrides: Partial<ClientRoomSnapshot> = {}): Clien
       showRulesReminder: true,
     },
     availableImages: [
-      { id: 'img-1', filename: '01.png', label: 'Cozinha', url: '/api/images/img-1' },
+      {
+        id: 'img-1',
+        filename: '01.png',
+        label: 'Cozinha',
+        url: '/api/images/img-1',
+        collectionId: 'colecao-demo',
+        collectionName: 'Coleção de Demonstração',
+      },
     ],
     usedLetters: ['A'],
     usedImageIds: ['img-1'],

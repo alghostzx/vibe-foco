@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { PauseCircle, Timer, MessageSquareText } from 'lucide-react';
+import { Loader2, PauseCircle, Timer, MessageSquareText } from 'lucide-react';
 import {
   getDeviceIcon,
   getTeamColor,
@@ -12,9 +12,17 @@ import { SheriffBadge } from '../common/BrandLogo.js';
 
 interface TvPlayingProps {
   snapshot: ClientRoomSnapshot;
+  resolvedImageSrc?: string | null;
+  imageReady?: boolean;
+  imagePercent?: number;
 }
 
-export const TvPlaying: React.FC<TvPlayingProps> = ({ snapshot }) => {
+export const TvPlaying: React.FC<TvPlayingProps> = ({
+  snapshot,
+  resolvedImageSrc,
+  imageReady = true,
+  imagePercent = 100,
+}) => {
   const round = snapshot.currentRound;
   const viewport = useViewportMetrics();
   const [secondsLeft, setSecondsLeft] = useState(
@@ -170,13 +178,37 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({ snapshot }) => {
                 </p>
               </motion.div>
             ) : (
-              <img
-                src={round.imageUrl}
-                alt="Imagem da rodada"
-                data-testid="tv-round-image"
-                className="w-full h-full object-contain select-none"
-                draggable={false}
-              />
+              <>
+                <img
+                  src={resolvedImageSrc ?? round.imageUrl}
+                  alt="Imagem da rodada"
+                  data-testid="tv-round-image"
+                  className={`w-full h-full object-contain select-none transition-opacity duration-200 ${
+                    imageReady ? 'opacity-100' : 'opacity-0'
+                  }`}
+                  draggable={false}
+                />
+                {!imageReady && (
+                  <div
+                    data-testid="tv-playing-loading-overlay"
+                    className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 bg-plum-950/90 text-center"
+                  >
+                    <Loader2 className="w-10 h-10 text-brand-gold animate-spin" />
+                    <div className="font-display text-xl font-bold text-cream">
+                      Carregando cena em alta resolução...
+                    </div>
+                    <div className="w-64 max-w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-brand-teal via-brand-gold to-brand-tangerine transition-all duration-150"
+                        style={{ width: `${Math.max(6, Math.min(100, imagePercent))}%` }}
+                      />
+                    </div>
+                    <div className="text-xs font-bold text-cream/75 tabular-nums">
+                      {imagePercent}%
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

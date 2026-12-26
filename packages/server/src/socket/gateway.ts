@@ -16,11 +16,13 @@ import {
   SubmitWordPayloadSchema,
   TransferHostPayloadSchema,
   TvAttachPayloadSchema,
+  TvPreloadStatusPayloadSchema,
   UpdateSettingsPayloadSchema,
   UpdateTeamConfigPayloadSchema,
   type AckResult,
   type ClientToServerEvents,
   type ServerToClientEvents,
+  type TvPreloadStatus,
   type ViewerRole,
 } from '@vibe-foco/shared';
 import type { ServerConfig } from '../config.js';
@@ -106,6 +108,7 @@ export function attachSocketGateway(
   // Track active socket per (roomCode:deviceId) to disconnect replaced sessions on force takeover
   const deviceSockets = new Map<string, TypedSocket>();
   const tvSockets = new Map<string, TypedSocket>();
+  const tvPreloadStatuses = new Map<string, TvPreloadStatus>();
 
   const deviceKey = (code: string, deviceId: string) => `${code}:${deviceId}`;
 
@@ -155,6 +158,7 @@ export function attachSocketGateway(
         }
       }
       tvSockets.delete(code);
+      tvPreloadStatuses.delete(code);
     },
     onSfxCue: (code, cue) => {
       const tv = tvSockets.get(code);
@@ -182,6 +186,10 @@ export function attachSocketGateway(
       socket.data.deviceId = deviceId;
       const room = roomManager.getRoom(code);
       socket.data.role = room?.hostDeviceId === deviceId ? 'HOST' : 'PLAYER';
+      const lastPreload = tvPreloadStatuses.get(code);
+      if (lastPreload) {
+        socket.emit('tv:preloadStatus', lastPreload);
+      }
     };
 
     socket.on('tv:attach', (raw, ack) => {
@@ -222,6 +230,15 @@ export function attachSocketGateway(
       } catch (err) {
         handleError(err, ack);
       }
+    });
+
+    socket.on('tv:preloadStatus', (raw) => {
+      const { roomCode, role } = socket.data;
+      if (!roomCode || role !== 'TV') return;
+      const parsed = TvPreloadStatusPayloadSchema.safeParse(raw);
+      if (!parsed.success) return;
+      tvPreloadStatuses.set(roomCode, parsed.data);
+      io.to(roomCode).emit('tv:preloadStatus', parsed.data);
     });
 
     socket.on('player:join', (raw, ack) => {

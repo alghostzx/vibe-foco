@@ -11,7 +11,7 @@ import {
   REVIEW_EMOTES,
   TEAM_COLORS,
 } from './constants.js';
-import type { ClientRoomSnapshot, EmoteBurstEvent, TeamId } from './types.js';
+import type { ClientRoomSnapshot, EmoteBurstEvent, TeamId, TvPreloadStatus } from './types.js';
 
 const teamIdSchema = z.enum(['A', 'B']);
 const iconIdSchema = z.enum(
@@ -102,6 +102,14 @@ export const SendEmotePayloadSchema = z.object({
   emoteId: emoteIdSchema,
 });
 
+export const TvPreloadStatusPayloadSchema = z.object({
+  activeImageId: z.string().min(1).max(128).nullable(),
+  activePercent: z.number().min(0).max(100),
+  activeReady: z.boolean(),
+  preloadedCount: z.number().int().min(0).max(10000),
+  totalSelectedCount: z.number().int().min(0).max(10000),
+});
+
 export type JoinRoomPayload = z.infer<typeof JoinRoomPayloadSchema>;
 export type ReconnectDevicePayload = z.infer<typeof ReconnectDevicePayloadSchema>;
 export type AdoptDevicePayload = z.infer<typeof AdoptDevicePayloadSchema>;
@@ -125,6 +133,7 @@ export interface ClientToServerEvents {
     payload: TvAttachPayload,
     ack: (res: AckResult<{ code: string; tvToken: string }>) => void,
   ) => void;
+  'tv:preloadStatus': (payload: TvPreloadStatus) => void;
   'player:join': (
     payload: JoinRoomPayload,
     ack: (res: AckResult<{ deviceId: string; deviceToken: string; teamId: TeamId }>) => void,
@@ -195,6 +204,7 @@ export interface ServerToClientEvents {
   'room:closed': (payload: { reason: string }) => void;
   'session:replaced': (payload: { reason: string }) => void;
   'review:emoteBurst': (emote: EmoteBurstEvent) => void;
+  'tv:preloadStatus': (status: TvPreloadStatus) => void;
   'sfx:cue': (payload: {
     cue:
       | 'round_end'

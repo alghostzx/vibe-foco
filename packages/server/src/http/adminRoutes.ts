@@ -102,6 +102,7 @@ export function registerAdminRoutes(
       imagesCount: imageCatalog.list().length,
       imagesDir: imageCatalog.directory,
       images: imageCatalog.list(),
+      collections: imageCatalog.listCollections(),
     };
   });
 
@@ -134,6 +135,7 @@ export function registerAdminRoutes(
       ok: true,
       imagesCount: images.length,
       images,
+      collections: imageCatalog.listCollections(),
     };
   });
 }

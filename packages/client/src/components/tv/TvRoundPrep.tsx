@@ -1,18 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Dices, Image as ImageIcon, Sparkles } from 'lucide-react';
+import { CheckCircle2, Dices, FolderOpen, Image as ImageIcon, Loader2, Sparkles } from 'lucide-react';
 import {
   DEFAULT_DRAW_ALPHABET,
   getTeamColor,
   type ClientRoomSnapshot,
+  type TvPreloadStatus,
 } from '@vibe-foco/shared';
 import { soundManager } from '../../audio/soundManager.js';
 
 interface TvRoundPrepProps {
   snapshot: ClientRoomSnapshot;
+  preloadStatus?: TvPreloadStatus;
 }
 
-export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({ snapshot }) => {
+export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({ snapshot, preloadStatus }) => {
   const round = snapshot.currentRound;
   const [displayLetter, setDisplayLetter] = useState(round?.letter ?? 'A');
   const [spinning, setSpinning] = useState(false);
@@ -42,6 +44,11 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({ snapshot }) => {
   const colorA = getTeamColor(snapshot.teams.A.colorId);
   const colorB = getTeamColor(snapshot.teams.B.colorId);
   const selectedImg = snapshot.availableImages.find((img) => img.id === round.imageId);
+  const isImageLoading =
+    Boolean(preloadStatus) &&
+    preloadStatus!.activeImageId === round.imageId &&
+    !preloadStatus!.activeReady;
+  const activePercent = preloadStatus?.activePercent ?? 100;
 
   return (
     <div className="min-h-screen stage-spotlight p-8 flex flex-col justify-between gap-8">
@@ -109,24 +116,83 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({ snapshot }) => {
             initial={{ rotateY: 90, opacity: 0.4 }}
             animate={{ rotateY: 0, opacity: 1 }}
             transition={{ type: 'spring', stiffness: 200, damping: 18 }}
-            className="w-72 h-48 rounded-3xl party-card border-2 border-brand-teal/60 flex flex-col items-center justify-center gap-3 p-6 text-center"
+            className="w-80 min-h-[13rem] rounded-3xl party-card border-2 border-brand-teal/60 flex flex-col items-center justify-center gap-2.5 p-6 text-center"
           >
-            <div className="w-16 h-16 rounded-2xl bg-brand-teal/25 flex items-center justify-center text-4xl">
+            <div className="w-14 h-14 rounded-2xl bg-brand-teal/25 flex items-center justify-center text-3xl">
               🔍
             </div>
-            <div className="font-display text-2xl font-bold text-cream">
+            {selectedImg?.collectionName && (
+              <div className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-cyan-100/90 max-w-full truncate">
+                <FolderOpen className="w-3 h-3 shrink-0" />
+                <span className="truncate">{selectedImg.collectionName}</span>
+              </div>
+            )}
+            <div className="font-display text-2xl font-bold text-cream leading-tight">
               {selectedImg ? selectedImg.label : 'Cena Secreta'}
             </div>
-            <div className="text-xs font-bold text-cyan-200/80 uppercase tracking-wider">
-              Revelada após o 3, 2, 1!
-            </div>
+
+            {preloadStatus && preloadStatus.totalSelectedCount > 0 ? (
+              <div data-testid="tv-preload-bar" className="w-full space-y-1.5 pt-1">
+                <div className="flex items-center justify-between text-[11px] font-bold">
+                  <span
+                    className={`inline-flex items-center gap-1 ${
+                      isImageLoading ? 'text-brand-gold' : 'text-emerald-300'
+                    }`}
+                  >
+                    {isImageLoading ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        Pré-carregando cena...
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Cena pronta na TV
+                      </>
+                    )}
+                  </span>
+                  <span className="tabular-nums text-cream/80">{activePercent}%</span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-plum-950/90 overflow-hidden border border-white/10">
+                  <div
+                    className={`h-full rounded-full transition-all duration-150 ${
+                      isImageLoading
+                        ? 'bg-gradient-to-r from-brand-teal via-brand-gold to-brand-tangerine'
+                        : 'bg-emerald-400'
+                    }`}
+                    style={{ width: `${Math.max(4, Math.min(100, activePercent))}%` }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="text-xs font-bold text-cyan-200/80 uppercase tracking-wider">
+                Revelada após o 3, 2, 1!
+              </div>
+            )}
           </motion.div>
         </div>
       </div>
 
       {/* Bottom status */}
-      <div className="text-center text-cream/70 font-semibold text-base">
-        Tempo da rodada: <strong className="text-cream">{Math.round(round.durationMs / 1000)}s</strong> • Imagens restantes no pool: <strong className="text-cream">{snapshot.remainingImagesCount}</strong>
+      <div className="text-center text-cream/70 font-semibold text-base flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+        <span>
+          Tempo da rodada: <strong className="text-cream">{Math.round(round.durationMs / 1000)}s</strong>
+        </span>
+        <span>•</span>
+        <span>
+          Imagens restantes no pool: <strong className="text-cream">{snapshot.remainingImagesCount}</strong>
+        </span>
+        {preloadStatus && preloadStatus.totalSelectedCount > 1 && (
+          <>
+            <span>•</span>
+            <span data-testid="tv-preload-pool-count">
+              Em cache na TV:{' '}
+              <strong className="text-emerald-300">
+                {preloadStatus.preloadedCount}/{preloadStatus.totalSelectedCount}
+              </strong>
+            </span>
+          </>
+        )}
       </div>
     </div>
   );

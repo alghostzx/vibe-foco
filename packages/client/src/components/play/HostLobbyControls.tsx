@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Play,
   ArrowLeftRight,
@@ -7,10 +7,16 @@ import {
   Check,
   UserCheck,
   Palette,
+  FolderOpen,
+  Folder,
+  ChevronDown,
+  ChevronRight,
+  Layers,
 } from 'lucide-react';
 import {
   getDeviceIcon,
   getTeamColor,
+  groupImagesByCollection,
   MAX_ROUND_SECONDS,
   MAX_TEAM_NAME_LENGTH,
   MIN_ROUND_SECONDS,
@@ -46,6 +52,12 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
   const [nameB, setNameB] = useState(snapshot.teams.B.name);
   const [tab, setTab] = useState<'teams' | 'rules' | 'images'>('teams');
 
+  const collections = useMemo(
+    () => groupImagesByCollection(snapshot.availableImages),
+    [snapshot.availableImages],
+  );
+  const [expandedCollections, setExpandedCollections] = useState<Record<string, boolean>>({});
+
   const peopleA = snapshot.devices
     .filter((d) => d.teamId === 'A')
     .reduce((sum, d) => sum + d.playerNames.length, 0);
@@ -61,6 +73,26 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
     if (next.has(id)) next.delete(id);
     else next.add(id);
     onUpdateSettings({ selectedImageIds: Array.from(next) });
+  };
+
+  const selectOnlyCollection = (imageIds: string[]) => {
+    onUpdateSettings({ selectedImageIds: imageIds });
+  };
+
+  const toggleWholeCollection = (imageIds: string[]) => {
+    const next = new Set(selectedImages);
+    const allSelected = imageIds.every((id) => next.has(id));
+    if (allSelected) {
+      for (const id of imageIds) next.delete(id);
+    } else {
+      for (const id of imageIds) next.add(id);
+    }
+    onUpdateSettings({ selectedImageIds: Array.from(next) });
+  };
+
+  const isCollectionExpanded = (colId: string, index: number) => {
+    if (colId in expandedCollections) return expandedCollections[colId]!;
+    return collections.length === 1 && index === 0;
   };
 
   return (
@@ -272,12 +304,13 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
       )}
 
       {tab === 'images' && (
-        <div className="party-card rounded-2xl p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-cream/80">
+        <div className="party-card rounded-2xl p-3.5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-cream/85 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-brand-gold shrink-0" />
               {selectedImages.size} de {snapshot.availableImages.length} selecionadas
             </span>
-            <div className="flex gap-2">
+            <div className="flex gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() =>
@@ -299,30 +332,129 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1">
-            {snapshot.availableImages.map((img) => {
-              const checked = selectedImages.has(img.id);
+          <div className="space-y-2.5 max-h-80 overflow-y-auto pr-0.5">
+            {collections.map((col, idx) => {
+              const colIds = col.images.map((i) => i.id);
+              const selectedInCol = colIds.filter((id) => selectedImages.has(id)).length;
+              const allInColSelected = colIds.length > 0 && selectedInCol === colIds.length;
+              const isExclusiveActive =
+                allInColSelected && selectedImages.size === colIds.length;
+              const expanded = isCollectionExpanded(col.id, idx);
+
               return (
-                <button
-                  key={img.id}
-                  type="button"
-                  onClick={() => toggleImage(img.id)}
-                  className={`relative cursor-pointer rounded-xl overflow-hidden border-2 aspect-[4/3] transition ${
-                    checked ? 'border-brand-gold scale-[0.98]' : 'border-white/10 opacity-45'
+                <div
+                  key={col.id}
+                  data-testid={`collection-card-${col.id}`}
+                  className={`rounded-2xl border transition overflow-hidden ${
+                    isExclusiveActive
+                      ? 'bg-brand-gold/15 border-brand-gold/70'
+                      : selectedInCol > 0
+                        ? 'bg-plum-950/75 border-brand-teal/50'
+                        : 'bg-plum-950/60 border-white/10'
                   }`}
                 >
-                  <img
-                    src={img.url}
-                    alt={img.label}
-                    className="w-full h-full object-cover"
-                    loading="lazy"
-                  />
-                  {checked && (
-                    <span className="absolute top-1 right-1 w-5 h-5 rounded-full bg-brand-gold text-plum-950 flex items-center justify-center">
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
-                    </span>
+                  <div className="p-2.5 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedCollections((prev) => ({
+                          ...prev,
+                          [col.id]: !expanded,
+                        }))
+                      }
+                      className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      {expanded ? (
+                        <ChevronDown className="w-4 h-4 text-cream/60 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-4 h-4 text-cream/60 shrink-0" />
+                      )}
+                      {col.isLoose ? (
+                        <Images className="w-4 h-4 text-brand-tangerine shrink-0" />
+                      ) : expanded ? (
+                        <FolderOpen className="w-4 h-4 text-brand-gold shrink-0" />
+                      ) : (
+                        <Folder className="w-4 h-4 text-brand-gold shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-cream truncate">{col.name}</div>
+                        <div className="text-[10px] font-bold text-cream/65">
+                          {selectedInCol}/{col.images.length}{' '}
+                          {col.images.length === 1 ? 'cena' : 'cenas'}
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        data-testid={`btn-use-collection-${col.id}`}
+                        onClick={() => selectOnlyCollection(colIds)}
+                        title="Usar somente esta coleção fechada"
+                        className={`cursor-pointer rounded-lg px-2 py-1 text-[11px] font-bold transition ${
+                          isExclusiveActive
+                            ? 'bg-brand-gold text-plum-950'
+                            : 'bg-white/10 hover:bg-brand-gold/25 text-cream'
+                        }`}
+                      >
+                        Só esta
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`btn-toggle-collection-${col.id}`}
+                        onClick={() => toggleWholeCollection(colIds)}
+                        title={
+                          allInColSelected
+                            ? 'Desmarcar coleção mantendo as demais'
+                            : 'Adicionar coleção inteira à seleção'
+                        }
+                        className={`cursor-pointer rounded-lg px-2 py-1 text-[11px] font-bold transition ${
+                          allInColSelected
+                            ? 'bg-brand-teal/30 border border-brand-teal/60 text-cyan-100'
+                            : 'bg-white/10 hover:bg-white/20 text-cream/85'
+                        }`}
+                      >
+                        {allInColSelected ? '✓ Todas' : '+ Todas'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {expanded && (
+                    <div className="grid grid-cols-3 gap-1.5 px-2.5 pb-2.5 pt-1 border-t border-white/10">
+                      {col.images.map((img) => {
+                        const checked = selectedImages.has(img.id);
+                        return (
+                          <button
+                            key={img.id}
+                            type="button"
+                            onClick={() => toggleImage(img.id)}
+                            title={img.label}
+                            className={`relative cursor-pointer rounded-xl overflow-hidden border-2 aspect-[4/3] transition ${
+                              checked
+                                ? 'border-brand-gold scale-[0.98]'
+                                : 'border-white/10 opacity-45'
+                            }`}
+                          >
+                            <img
+                              src={img.url}
+                              alt={img.label}
+                              className="w-full h-full object-cover"
+                              loading="lazy"
+                            />
+                            <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-1 py-0.5 text-[9px] font-bold text-white truncate">
+                              {img.label}
+                            </span>
+                            {checked && (
+                              <span className="absolute top-1 right-1 w-5 h-5 rounded-full bg-brand-gold text-plum-950 flex items-center justify-center">
+                                <Check className="w-3.5 h-3.5 stroke-[3]" />
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
-                </button>
+                </div>
               );
             })}
           </div>

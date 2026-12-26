@@ -38,6 +38,8 @@ const MOCK_IMAGES: ImageAsset[] = Array.from({ length: 4 }, (_, i) => ({
   filename: `0${i + 1}-scene.png`,
   label: `Cena ${i + 1}`,
   url: `/api/images/img-${i + 1}`,
+  collectionId: 'colecao-demo',
+  collectionName: 'Coleção de Demonstração',
 }));
 const VALID_IMG_IDS = new Set(MOCK_IMAGES.map((i) => i.id));
 

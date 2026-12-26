@@ -2,6 +2,7 @@ import {
   DEFAULT_DRAW_ALPHABET,
   DEFAULT_ROUND_SECONDS,
   FULL_ALPHABET,
+  groupImagesByCollection,
   MAX_ROUND_SECONDS,
   MIN_ROUND_SECONDS,
   MIN_WORDS_FOR_SPEED_MVP,
@@ -40,6 +41,12 @@ export function createInitialRoomState(
   availableImages: ImageAsset[],
   now = Date.now(),
 ): ServerRoomState {
+  const collections = groupImagesByCollection(availableImages);
+  const initialSelectedIds =
+    collections.length > 0
+      ? collections[0]!.images.map((img) => img.id)
+      : availableImages.slice(0, 12).map((img) => img.id);
+
   return {
     code,
     tvToken: generateToken(32),
@@ -64,7 +71,7 @@ export function createInitialRoomState(
     deviceTokens: {},
     settings: {
       roundDurationSeconds: DEFAULT_ROUND_SECONDS,
-      selectedImageIds: availableImages.slice(0, 12).map((img) => img.id),
+      selectedImageIds: initialSelectedIds,
       showRulesReminder: true,
     },
     usedLetters: [],

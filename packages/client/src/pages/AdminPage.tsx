@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, Trash2, Shield, Image as ImageIcon, Tv, Users, LogOut } from 'lucide-react';
-import type { AdminRoomSummary, ImageAsset } from '@vibe-foco/shared';
+import { RefreshCw, Trash2, Shield, Image as ImageIcon, Tv, Users, LogOut, FolderOpen } from 'lucide-react';
+import type { AdminRoomSummary, ImageAsset, ImageCollectionGroup } from '@vibe-foco/shared';
 import { BrandLogo } from '../components/common/BrandLogo.js';
 
 interface AdminStatus {
@@ -12,6 +12,7 @@ interface AdminStatus {
   imagesCount: number;
   imagesDir: string;
   images: ImageAsset[];
+  collections?: ImageCollectionGroup[];
 }
 
 export const AdminPage: React.FC = () => {
@@ -99,7 +100,12 @@ export const AdminPage: React.FC = () => {
     const res = await fetch('/admin/api/images/reload', { method: 'POST' });
     if (res.ok) {
       const data = await res.json();
-      setFeedback(`Catálogo recarregado: ${data.imagesCount} imagens encontradas.`);
+      const colCount = Array.isArray(data.collections) ? data.collections.length : 0;
+      setFeedback(
+        `Catálogo recarregado: ${data.imagesCount} imagens em ${colCount} ${
+          colCount === 1 ? 'coleção' : 'coleções'
+        }.`,
+      );
       await loadData();
     }
   };
@@ -288,6 +294,55 @@ export const AdminPage: React.FC = () => {
             </div>
           )}
         </section>
+
+        {status?.collections && (
+          <section className="party-card rounded-3xl p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-bold flex items-center gap-2">
+                <FolderOpen className="w-5 h-5 text-brand-gold" />
+                Coleções de Imagens ({status.collections.length})
+              </h2>
+              <span className="text-xs text-cream/60 font-mono truncate max-w-xs">
+                {status.imagesDir}
+              </span>
+            </div>
+            {status.collections.length === 0 ? (
+              <p className="text-sm text-cream/65 py-4 text-center">
+                Nenhuma imagem encontrada no diretório configurado.
+              </p>
+            ) : (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {status.collections.map((col) => {
+                  const totalMb = (
+                    col.images.reduce((acc, img) => acc + (img.sizeBytes ?? 0), 0) /
+                    (1024 * 1024)
+                  ).toFixed(1);
+                  return (
+                    <div
+                      key={col.id}
+                      className="rounded-2xl bg-plum-950/60 border border-white/10 p-4 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display font-bold text-base text-cream truncate">
+                          {col.name}
+                        </span>
+                        {col.isLoose && (
+                          <span className="rounded-full bg-brand-tangerine/20 border border-brand-tangerine/50 px-2 py-0.5 text-[10px] font-bold text-amber-200 shrink-0">
+                            Avulsas
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-cream/70 font-semibold">
+                        {col.images.length} {col.images.length === 1 ? 'imagem' : 'imagens'} •{' '}
+                        {totalMb} MB
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
       </div>
     </div>
   );

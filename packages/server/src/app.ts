@@ -62,7 +62,7 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
   });
 
   const store = new SqliteRoomStore(config.dbPath);
-  const imageCatalog = new ImageCatalog(config.imagesDir);
+  const imageCatalog = new ImageCatalog(config.imagesDir, config.defaultImagesDir);
   const roomManager = new RoomManager(config, store, imageCatalog);
   roomManager.startTtlSweep(5 * 60_000);
 

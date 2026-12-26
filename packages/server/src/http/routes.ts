@@ -78,7 +78,14 @@ export function registerPublicRoutes(
     if (!resolved || !fs.existsSync(resolved.absolutePath)) {
       return reply.code(404).send({ error: 'IMAGE_NOT_FOUND', message: 'Imagem não encontrada.' });
     }
+    const stat = fs.statSync(resolved.absolutePath);
+    const etag = `"${resolved.asset.id}-${stat.size}-${Math.trunc(stat.mtimeMs)}"`;
+    if (req.headers['if-none-match'] === etag) {
+      return reply.code(304).send();
+    }
     reply.header('Content-Type', resolved.mimeType);
+    reply.header('Content-Length', String(stat.size));
+    reply.header('ETag', etag);
     reply.header('Cache-Control', 'public, max-age=3600');
     return reply.send(fs.createReadStream(resolved.absolutePath));
   });

@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
+  CheckCircle2,
   Dices,
+  Loader2,
   Play,
   Flag,
   RotateCcw,
@@ -17,6 +19,7 @@ import {
   normalizeRoomCode,
   type ClientRoomSnapshot,
   type TeamId,
+  type TvPreloadStatus,
 } from '@vibe-foco/shared';
 import { BrandLogo, SheriffBadge } from '../components/common/BrandLogo.js';
 import { FullscreenButton } from '../components/common/FullscreenButton.js';
@@ -46,6 +49,7 @@ export const PlayPage: React.FC = () => {
   const [showManualLetters, setShowManualLetters] = useState(false);
   const [showManualImages, setShowManualImages] = useState(false);
   const [confirmDisband, setConfirmDisband] = useState(false);
+  const [tvPreloadStatus, setTvPreloadStatus] = useState<TvPreloadStatus | null>(null);
 
   const saved = loadPlayerSession();
   const activeCode = routeCode ? normalizeRoomCode(routeCode) : saved?.code ?? '';
@@ -88,6 +92,9 @@ export const PlayPage: React.FC = () => {
       setSnapshot(next);
       setNeedsJoin(false);
       setBannerError(null);
+    });
+    socket.on('tv:preloadStatus', (preload) => {
+      setTvPreloadStatus(preload);
     });
     socket.on('room:closed', ({ reason }) => {
       clearPlayerSession();
@@ -435,11 +442,12 @@ export const PlayPage: React.FC = () => {
                 </div>
 
                 {showManualImages && (
-                  <div className="grid grid-cols-3 gap-2 max-h-48 overflow-y-auto p-2 rounded-2xl bg-plum-950/75">
+                  <div className="grid grid-cols-3 gap-2 max-h-52 overflow-y-auto p-2 rounded-2xl bg-plum-950/75">
                     {unusedSelectedImages.map((img) => (
                       <button
                         key={img.id}
                         type="button"
+                        title={`${img.label} (${img.collectionName})`}
                         onClick={() => {
                           socket.emit(
                             'host:pickImage',
@@ -448,17 +456,63 @@ export const PlayPage: React.FC = () => {
                           );
                           setShowManualImages(false);
                         }}
-                        className={`cursor-pointer rounded-xl overflow-hidden border-2 aspect-[4/3] ${
+                        className={`relative cursor-pointer rounded-xl overflow-hidden border-2 aspect-[4/3] ${
                           snapshot.currentRound?.imageId === img.id
                             ? 'border-brand-gold'
                             : 'border-white/15'
                         }`}
                       >
                         <img src={img.url} alt={img.label} className="w-full h-full object-cover" />
+                        <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-1 py-0.5 text-[9px] font-bold text-white truncate">
+                          {img.label}
+                        </span>
                       </button>
                     ))}
                   </div>
                 )}
+
+                {tvPreloadStatus &&
+                  tvPreloadStatus.activeImageId === snapshot.currentRound.imageId && (
+                    <div
+                      data-testid="host-tv-preload-status"
+                      className="rounded-2xl bg-plum-950/70 border border-white/10 px-3 py-2 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-bold">
+                        <span
+                          className={`inline-flex items-center gap-1.5 ${
+                            tvPreloadStatus.activeReady ? 'text-emerald-300' : 'text-brand-gold'
+                          }`}
+                        >
+                          {tvPreloadStatus.activeReady ? (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Cena pronta na TV
+                            </>
+                          ) : (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              TV carregando imagem...
+                            </>
+                          )}
+                        </span>
+                        <span className="text-cream/70 tabular-nums">
+                          {tvPreloadStatus.activeReady
+                            ? `${tvPreloadStatus.preloadedCount}/${tvPreloadStatus.totalSelectedCount} em cache`
+                            : `${tvPreloadStatus.activePercent}%`}
+                        </span>
+                      </div>
+                      {!tvPreloadStatus.activeReady && (
+                        <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-brand-teal to-brand-gold transition-all duration-150"
+                            style={{
+                              width: `${Math.max(5, Math.min(100, tvPreloadStatus.activePercent))}%`,
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                 <button
                   type="button"

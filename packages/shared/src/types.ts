@@ -15,11 +15,35 @@ export type RoomPhase =
 
 export type WordStatus = 'PENDING' | 'APPROVED' | 'BLOCKED' | 'CORRECTED';
 
+export const DEFAULT_DEMO_COLLECTION_FOLDER = 'Coleção-de-Demonstração';
+export const LOOSE_IMAGES_COLLECTION_ID = 'imagens-avulsas';
+export const LOOSE_IMAGES_COLLECTION_NAME = 'Imagens Avulsas';
+
 export interface ImageAsset {
   id: string;
   filename: string;
   label: string;
   url: string;
+  collectionId: string;
+  collectionName: string;
+  sizeBytes?: number;
+}
+
+export interface ImageCollectionGroup {
+  id: string;
+  name: string;
+  isLoose: boolean;
+  images: ImageAsset[];
+}
+
+export interface TvPreloadStatus {
+  activeImageId: string | null;
+  /** 0..100 byte-download + GPU decode progress for the active round image */
+  activePercent: number;
+  activeReady: boolean;
+  /** Number of selected pool images currently cached & decoded in TV memory */
+  preloadedCount: number;
+  totalSelectedCount: number;
 }
 
 export interface TeamConfig {

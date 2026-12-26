@@ -22,9 +22,10 @@ export interface FloatingEmoteInstance extends EmoteBurstEvent {
 interface TvReviewProps {
   snapshot: ClientRoomSnapshot;
   emotes: FloatingEmoteInstance[];
+  resolvedImageSrc?: string | null;
 }
 
-export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
+export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedImageSrc }) => {
   const round = snapshot.currentRound;
   const viewport = useViewportMetrics();
   const wordRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -251,7 +252,7 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
           <div className="max-w-full max-h-full aspect-[4/3] h-full rounded-3xl overflow-hidden border-4 border-white/15 bg-plum-950/90 flex items-center justify-center shadow-xl">
             {round.imageUrl && (
               <img
-                src={round.imageUrl}
+                src={resolvedImageSrc ?? round.imageUrl}
                 alt="Imagem de conferência"
                 className="w-full h-full object-contain"
                 draggable={false}

@@ -15,6 +15,7 @@ import { TvPlaying } from '../components/tv/TvPlaying.js';
 import { TvReview, type FloatingEmoteInstance } from '../components/tv/TvReview.js';
 import { TvRoundPrep } from '../components/tv/TvRoundPrep.js';
 import { TvScoring } from '../components/tv/TvScoring.js';
+import { useTvImagePreloader } from '../hooks/useTvImagePreloader.js';
 import { useWakeLock } from '../hooks/useWakeLock.js';
 import {
   clearTvSession,
@@ -36,6 +37,11 @@ export const TvPage: React.FC = () => {
 
   // Keep TV / mirrored display awake during active room session
   useWakeLock(Boolean(snapshot));
+
+  // Progressive high-resolution image preloader (active round first, rest in background)
+  const preloader = useTvImagePreloader(snapshot, (preloadStatus) => {
+    socketRef.current?.emit('tv:preloadStatus', preloadStatus);
+  });
 
   // Ensure audio unlocks if user reloaded directly on /tv/:code and clicks once
   useEffect(() => {
@@ -215,20 +221,39 @@ export const TvPage: React.FC = () => {
   }
 
   const renderPhase = () => {
+    const activeImageId = snapshot.currentRound?.imageId;
+    const resolvedRoundImageSrc = preloader.resolveSrc(
+      activeImageId,
+      snapshot.currentRound?.imageUrl,
+    );
+
     switch (snapshot.phase) {
       case 'LOBBY':
         return <TvLobby snapshot={snapshot} />;
       case 'ROUND_PREP':
-        return <TvRoundPrep snapshot={snapshot} />;
+        return <TvRoundPrep snapshot={snapshot} preloadStatus={preloader.status} />;
       case 'COUNTDOWN':
         return <TvCountdown snapshot={snapshot} />;
       case 'PLAYING':
       case 'PAUSED':
       case 'GRACE_PERIOD':
-        return <TvPlaying snapshot={snapshot} />;
+        return (
+          <TvPlaying
+            snapshot={snapshot}
+            resolvedImageSrc={resolvedRoundImageSrc}
+            imageReady={preloader.isReady(activeImageId)}
+            imagePercent={preloader.getPercent(activeImageId)}
+          />
+        );
       case 'REVIEW':
       case 'FINAL_TOUCHES':
-        return <TvReview snapshot={snapshot} emotes={emotes} />;
+        return (
+          <TvReview
+            snapshot={snapshot}
+            emotes={emotes}
+            resolvedImageSrc={resolvedRoundImageSrc}
+          />
+        );
       case 'SCORING':
         return <TvScoring snapshot={snapshot} />;
       case 'INTER_ROUND':

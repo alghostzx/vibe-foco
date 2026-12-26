@@ -11,6 +11,7 @@ import { TvGameOver } from './tv/TvGameOver.js';
 import { TvLobby } from './tv/TvLobby.js';
 import { TvPlaying } from './tv/TvPlaying.js';
 import { TvReview } from './tv/TvReview.js';
+import { TvRoundPrep } from './tv/TvRoundPrep.js';
 import { TvScoring } from './tv/TvScoring.js';
 
 function baseSnapshot(overrides: Partial<ClientRoomSnapshot> = {}): ClientRoomSnapshot {
@@ -51,8 +52,22 @@ function baseSnapshot(overrides: Partial<ClientRoomSnapshot> = {}): ClientRoomSn
       showRulesReminder: true,
     },
     availableImages: [
-      { id: 'img-1', filename: '01.png', label: 'Cozinha', url: '/api/images/img-1' },
-      { id: 'img-2', filename: '02.png', label: 'Praia', url: '/api/images/img-2' },
+      {
+        id: 'img-1',
+        filename: '01.png',
+        label: 'Cozinha',
+        url: '/api/images/img-1',
+        collectionId: 'col-demo',
+        collectionName: 'Coleção de Demonstração',
+      },
+      {
+        id: 'img-2',
+        filename: '02.png',
+        label: 'Praia',
+        url: '/api/images/img-2',
+        collectionId: 'col-wally',
+        collectionName: 'Coletânia Onde Está Wally',
+      },
     ],
     usedLetters: [],
     usedImageIds: [],
@@ -424,5 +439,63 @@ describe('Mobile Host & Review Controls', () => {
     render(<FullscreenButton variant="tv" />);
     fireEvent.click(screen.getByTestId('btn-fullscreen-tv'));
     expect(reqFs).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports selecting a closed collection or mixing collections in HostLobbyControls and displays TV preload progress in TvRoundPrep', () => {
+    const onUpdateSettings = vi.fn();
+    render(
+      <HostLobbyControls
+        snapshot={baseSnapshot({ viewerRole: 'HOST', selfDeviceId: 'dev_1' })}
+        onUpdateTeam={vi.fn()}
+        onUpdateSettings={onUpdateSettings}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Imagens/i }));
+    expect(screen.getByTestId('collection-card-col-demo')).toHaveTextContent('Coleção de Demonstração');
+    expect(screen.getByTestId('collection-card-col-wally')).toHaveTextContent('Coletânia Onde Está Wally');
+
+    // Quick closed-collection selection ("Só esta")
+    fireEvent.click(screen.getByTestId('btn-use-collection-col-wally'));
+    expect(onUpdateSettings).toHaveBeenCalledWith({ selectedImageIds: ['img-2'] });
+
+    // TvRoundPrep shows loading progress bar while preloading high-res scene
+    render(
+      <TvRoundPrep
+        snapshot={baseSnapshot({
+          phase: 'ROUND_PREP',
+          currentRound: {
+            roundNumber: 1,
+            letter: 'A',
+            imageId: 'img-1',
+            imageUrl: '/api/images/img-1',
+            durationMs: 120_000,
+            remainingMs: 120_000,
+            phaseEndsAt: null,
+            wordCountA: 0,
+            wordCountB: 0,
+            wordsA: [],
+            wordsB: [],
+            graceSubmittedDeviceIds: [],
+            reviewCursor: null,
+            scoring: null,
+            letterRollNonce: 1,
+            imageRollNonce: 1,
+          },
+        })}
+        preloadStatus={{
+          activeImageId: 'img-1',
+          activePercent: 64,
+          activeReady: false,
+          preloadedCount: 0,
+          totalSelectedCount: 2,
+        }}
+      />,
+    );
+    expect(screen.getByTestId('tv-preload-bar')).toHaveTextContent('64%');
+    expect(screen.getByTestId('tv-preload-pool-count')).toHaveTextContent('0/2');
   });
 });

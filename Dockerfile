@@ -32,6 +32,7 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     DATA_DIR=/data \
     IMAGES_DIR=/data/images \
+    DEFAULT_IMAGES_DIR=/app/default-images \
     CLIENT_DIST_DIR=/app/client/dist \
     TRUST_PROXY=1
 
@@ -48,7 +49,7 @@ COPY --chown=node:node <<'EOF' /app/entrypoint.sh
 set -e
 mkdir -p "${IMAGES_DIR:-/data/images}"
 if [ -z "$(ls -A "${IMAGES_DIR:-/data/images}" 2>/dev/null)" ] && [ -d /app/default-images ]; then
-  cp -n /app/default-images/* "${IMAGES_DIR:-/data/images}/" 2>/dev/null || true
+  cp -Rn /app/default-images/. "${IMAGES_DIR:-/data/images}/" 2>/dev/null || true
 fi
 exec node /app/dist/index.js
 EOF

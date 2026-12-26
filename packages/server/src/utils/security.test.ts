@@ -84,7 +84,16 @@ describe('SqliteRoomStore persistence & crash recovery', () => {
     const dir = makeTempDir();
     const dbPath = path.join(dir, 'rooms.db');
 
-    const imgs = [{ id: 'i1', filename: '01.png', label: 'Um', url: '/api/images/i1' }];
+    const imgs = [
+      {
+        id: 'i1',
+        filename: '01.png',
+        label: 'Um',
+        url: '/api/images/i1',
+        collectionId: 'colecao-demo',
+        collectionName: 'Coleção de Demonstração',
+      },
+    ];
     const store1 = new SqliteRoomStore(dbPath);
     const room = createInitialRoomState('Z9K4P2', imgs, 1000);
     const h = joinNewDevice(room, { iconId: 'fox', playerNames: ['Ana'], teamId: 'A' }, 30, 1000);
