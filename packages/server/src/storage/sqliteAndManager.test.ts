@@ -1,0 +1,259 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildApp } from '../app.js';
+import { loadConfig } from '../config.js';
+import {
+  beginPlaying,
+  createInitialRoomState,
+  enterGracePeriod,
+  joinNewDevice,
+  pickRoundLetter,
+  startCountdown,
+  startMatch,
+  submitWord,
+} from '../engine/gameEngine.js';
+import { ImageCatalog } from '../services/imageCatalog.js';
+import { RoomManager } from '../services/roomManager.js';
+import { SqliteRoomStore } from './sqliteStore.js';
+
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  while (tempDirs.length > 0) {
+    fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
+
+describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
+  it('persists rooms and safely recovers PLAYING, COUNTDOWN, and GRACE_PERIOD after crash', () => {
+    const tmp = makeTempDir('vibe-foco-sqlite-');
+    const dbPath = path.join(tmp, 'test.db');
+    const store = new SqliteRoomStore(dbPath);
+    const images = [
+      {
+        id: 'i1',
+        filename: '01.jpg',
+        label: 'Cena 1',
+        url: '/api/images/i1',
+        collectionId: 'demo',
+        collectionName: 'Demo',
+      },
+    ];
+    const validIds = new Set(['i1']);
+
+    // Room 1: PLAYING -> should recover as PAUSED with preserved remaining time
+    const rPlay = createInitialRoomState('P1A2B3', images, 1000);
+    const h1 = joinNewDevice(rPlay, { iconId: 'fox', playerNames: ['A'], teamId: 'A' }, 10, 1001);
+    joinNewDevice(rPlay, { iconId: 'cat', playerNames: ['B'], teamId: 'B' }, 10, 1002);
+    startMatch(rPlay, h1.device.id, validIds, 1010);
+    startCountdown(rPlay, h1.device.id, 1000, 1020);
+    beginPlaying(rPlay, 2020);
+    rPlay.currentRound!.phaseEndsAt = 50_000;
+    store.saveRoom(rPlay);
+
+    // Room 2: COUNTDOWN -> should recover as ROUND_PREP
+    const rCd = createInitialRoomState('C1D2E3', images, 1000);
+    const h2 = joinNewDevice(rCd, { iconId: 'fox', playerNames: ['A'], teamId: 'A' }, 10, 1001);
+    joinNewDevice(rCd, { iconId: 'cat', playerNames: ['B'], teamId: 'B' }, 10, 1002);
+    startMatch(rCd, h2.device.id, validIds, 1010);
+    startCountdown(rCd, h2.device.id, 1000, 1020);
+    store.saveRoom(rCd);
+
+    // Room 3: GRACE_PERIOD with word -> should recover as REVIEW
+    const rGr = createInitialRoomState('G1R2A3', images, 1000);
+    const h3 = joinNewDevice(rGr, { iconId: 'fox', playerNames: ['A'], teamId: 'A' }, 10, 1001);
+    joinNewDevice(rGr, { iconId: 'cat', playerNames: ['B'], teamId: 'B' }, 10, 1002);
+    startMatch(rGr, h3.device.id, validIds, 1010);
+    pickRoundLetter(rGr, h3.device.id, 'manual', 'A', 1015);
+    startCountdown(rGr, h3.device.id, 1000, 1020);
+    beginPlaying(rGr, 2020);
+    submitWord(rGr, h3.device.id, 'abacaxi', 400, 2100);
+    enterGracePeriod(rGr, 1000, 3000);
+    store.saveRoom(rGr);
+
+    store.close();
+
+    // Reopen fresh instance simulating container restart at t = 20_000
+    const reopened = new SqliteRoomStore(dbPath);
+    const loaded = reopened.loadAllRooms(20_000);
+    expect(loaded).toHaveLength(3);
+
+    const p = loaded.find((r) => r.code === 'P1A2B3')!;
+    expect(p.phase).toBe('PAUSED');
+    expect(p.tvConnected).toBe(false);
+    expect(Object.values(p.devices).every((d) => !d.connected)).toBe(true);
+    expect(p.currentRound?.remainingMs).toBe(30_000);
+
+    const c = loaded.find((r) => r.code === 'C1D2E3')!;
+    expect(c.phase).toBe('ROUND_PREP');
+
+    const g = loaded.find((r) => r.code === 'G1R2A3')!;
+    expect(g.phase).toBe('REVIEW');
+
+    reopened.deleteRoom('C1D2E3');
+    expect(reopened.loadAllRooms(20_000)).toHaveLength(2);
+    reopened.close();
+  });
+
+  it('enforces RoomManager max room cap, TTL sweep eviction, and timer lifecycle', () => {
+    vi.useFakeTimers();
+    const tmp = makeTempDir('vibe-foco-rm-');
+    const imgDir = path.join(tmp, 'images');
+    fs.mkdirSync(path.join(imgDir, 'Demo'), { recursive: true });
+    fs.writeFileSync(path.join(imgDir, 'Demo', '01-cena.png'), Buffer.from([1, 2, 3]));
+
+    const cfg = loadConfig({
+      NODE_ENV: 'test',
+      DATA_DIR: tmp,
+      IMAGES_DIR: imgDir,
+      MAX_CONCURRENT_ROOMS: '2',
+      ROOM_TTL_HOURS: '1',
+      COUNTDOWN_MS: '100',
+      GRACE_TIME_MS: '100',
+    });
+
+    const store = new SqliteRoomStore(':memory:');
+    const catalog = new ImageCatalog(imgDir);
+    const mgr = new RoomManager(cfg, store, catalog);
+
+    const closedReasons: string[] = [];
+    mgr.setHooks({ onRoomClosed: (_c, reason) => closedReasons.push(reason) });
+
+    const r1 = mgr.createRoom(1000);
+    const r2 = mgr.createRoom(2000);
+    expect(() => mgr.createRoom(3000)).toThrow(/limite máximo/i);
+
+    // TTL sweep evicts r1 after >1h idle while keeping r2
+    r2.updatedAt = 3_602_000;
+    const evicted = mgr.sweepExpiredRooms(3_602_500);
+    expect(evicted).toEqual([r1.code]);
+    expect(closedReasons).toHaveLength(1);
+    expect(mgr.getRoom(r1.code)).toBeUndefined();
+    expect(mgr.getRoom(r2.code)).toBeDefined();
+
+    // Trigger countdown -> PLAYING -> pause -> resume
+    const h = joinNewDevice(r2, { iconId: 'fox', playerNames: ['Alice'], teamId: 'A' }, 10);
+    joinNewDevice(r2, { iconId: 'cat', playerNames: ['Bruno'], teamId: 'B' }, 10);
+    startMatch(r2, h.device.id, mgr.getValidImageIdSet());
+    mgr.triggerCountdown(r2, h.device.id);
+    expect(r2.phase).toBe('COUNTDOWN');
+
+    vi.advanceTimersByTime(120);
+    expect(r2.phase).toBe('PLAYING');
+
+    mgr.triggerPause(r2, h.device.id);
+    expect(r2.phase).toBe('PAUSED');
+
+    mgr.triggerResume(r2, h.device.id);
+    expect(r2.phase).toBe('PLAYING');
+
+    mgr.shutdown();
+    store.close();
+  });
+
+  it('parses loadConfig CSV origins and serves ETag/Content-Length images and password-protected Admin API', async () => {
+    const tmp = makeTempDir('vibe-foco-http-');
+    const imgDir = path.join(tmp, 'images');
+    fs.mkdirSync(path.join(imgDir, 'Coleção-Teste'), { recursive: true });
+    const imgBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    fs.writeFileSync(path.join(imgDir, 'Coleção-Teste', '01-bola.png'), imgBytes);
+
+    const cfg = loadConfig({
+      NODE_ENV: 'test',
+      PORT: '0',
+      DATA_DIR: tmp,
+      IMAGES_DIR: imgDir,
+      APP_ORIGIN: 'https://foco.zx.zone, http://localhost:5173',
+      ADMIN_PASSWORD: 'super-secret-password',
+    });
+    expect(cfg.appOrigins).toEqual(['https://foco.zx.zone', 'http://localhost:5173']);
+
+    const app = await buildApp(cfg);
+    try {
+      // Image endpoint sends Content-Length + ETag and honors 304 Not Modified
+      const firstImg = app.imageCatalog.list()[0]!;
+      const imgRes = await app.fastify.inject({ method: 'GET', url: firstImg.url });
+      expect(imgRes.statusCode).toBe(200);
+      expect(imgRes.headers['content-length']).toBe(String(imgBytes.length));
+      expect(imgRes.headers['etag']).toBeTruthy();
+
+      const notMod = await app.fastify.inject({
+        method: 'GET',
+        url: firstImg.url,
+        headers: { 'if-none-match': String(imgRes.headers['etag']) },
+      });
+      expect(notMod.statusCode).toBe(304);
+
+      // Room preview validation
+      const badPreview = await app.fastify.inject({ method: 'GET', url: '/api/rooms/BAD/preview' });
+      expect(badPreview.statusCode).toBe(400);
+
+      const missingPreview = await app.fastify.inject({
+        method: 'GET',
+        url: '/api/rooms/A7K9M2/preview',
+      });
+      expect(missingPreview.statusCode).toBe(404);
+
+      // Admin password protection: 401 before login
+      const unauth = await app.fastify.inject({ method: 'GET', url: '/admin/api/status' });
+      expect(unauth.statusCode).toBe(401);
+
+      const badLogin = await app.fastify.inject({
+        method: 'POST',
+        url: '/admin/api/login',
+        payload: { password: 'wrong' },
+      });
+      expect(badLogin.statusCode).toBe(401);
+
+      const goodLogin = await app.fastify.inject({
+        method: 'POST',
+        url: '/admin/api/login',
+        payload: { password: 'super-secret-password' },
+      });
+      expect(goodLogin.statusCode).toBe(200);
+      const setCookie = goodLogin.headers['set-cookie'];
+      const cookieHeader = Array.isArray(setCookie) ? setCookie[0]!.split(';')[0]! : String(setCookie).split(';')[0]!;
+
+      const authStatus = await app.fastify.inject({
+        method: 'GET',
+        url: '/admin/api/status',
+        headers: { cookie: cookieHeader },
+      });
+      expect(authStatus.statusCode).toBe(200);
+      const statusBody = authStatus.json();
+      expect(statusBody.collections).toHaveLength(1);
+      expect(statusBody.collections[0].name).toBe('Coleção Teste');
+
+      const reloadRes = await app.fastify.inject({
+        method: 'POST',
+        url: '/admin/api/images/reload',
+        headers: { cookie: cookieHeader },
+      });
+      expect(reloadRes.statusCode).toBe(200);
+      expect(reloadRes.json().collections).toHaveLength(1);
+
+      await app.fastify.inject({
+        method: 'POST',
+        url: '/admin/api/logout',
+        headers: { cookie: cookieHeader },
+      });
+      const afterLogout = await app.fastify.inject({
+        method: 'GET',
+        url: '/admin/api/status',
+        headers: { cookie: cookieHeader },
+      });
+      expect(afterLogout.statusCode).toBe(401);
+    } finally {
+      await app.close();
+    }
+  });
+});

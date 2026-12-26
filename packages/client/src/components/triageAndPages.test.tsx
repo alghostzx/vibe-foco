@@ -1,0 +1,431 @@
+import React from 'react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ClientRoomSnapshot } from '@vibe-foco/shared';
+import { AdminPage } from '../pages/AdminPage.js';
+import { HomePage } from '../pages/HomePage.js';
+import { JoinWizard } from './play/JoinWizard.js';
+import { MobileReviewHost } from './play/MobileReviewHost.js';
+import { TvCountdown } from './tv/TvCountdown.js';
+import { TvInterRound } from './tv/TvInterRound.js';
+import { TvReview } from './tv/TvReview.js';
+import { TvScoring } from './tv/TvScoring.js';
+
+function makeSnapshot(overrides: Partial<ClientRoomSnapshot> = {}): ClientRoomSnapshot {
+  return {
+    code: 'A7K9M2',
+    phase: 'TRIAGE',
+    viewerRole: 'TV',
+    selfDeviceId: null,
+    tvConnected: true,
+    hostDeviceId: 'dev_1',
+    teams: {
+      A: { id: 'A', name: 'Equipe Turquesa', colorId: 'teal', score: 2 },
+      B: { id: 'B', name: 'Equipe Tangerina', colorId: 'tangerine', score: 1 },
+    },
+    devices: [
+      {
+        id: 'dev_1',
+        iconId: 'fox',
+        playerNames: ['Alice'],
+        teamId: 'A',
+        connected: true,
+        joinedAt: 1,
+        lastSeenAt: 1,
+      },
+      {
+        id: 'dev_2',
+        iconId: 'robot',
+        playerNames: ['Bruno'],
+        teamId: 'B',
+        connected: true,
+        joinedAt: 2,
+        lastSeenAt: 2,
+      },
+    ],
+    settings: {
+      roundDurationSeconds: 120,
+      selectedImageIds: ['img-1'],
+      showRulesReminder: true,
+    },
+    availableImages: [
+      {
+        id: 'img-1',
+        filename: '01-cozinha.jpg',
+        label: 'Cozinha',
+        url: '/api/images/img-1',
+        collectionId: 'col-demo',
+        collectionName: 'Coleção de Demonstração',
+      },
+    ],
+    usedLetters: ['R'],
+    usedImageIds: ['img-1'],
+    remainingImagesCount: 0,
+    currentRound: {
+      roundNumber: 1,
+      letter: 'R',
+      imageId: 'img-1',
+      imageUrl: '/api/images/img-1',
+      durationMs: 120_000,
+      remainingMs: 0,
+      phaseEndsAt: null,
+      wordCountA: 2,
+      wordCountB: 1,
+      wordsA: [
+        {
+          id: 'w1',
+          teamId: 'A',
+          deviceId: 'dev_1',
+          originalText: 'roda',
+          displayText: 'roda',
+          normalizedKey: 'roda',
+          status: 'PENDING',
+          submittedAt: 1,
+          typingDurationMs: 500,
+          charCount: 4,
+        },
+        {
+          id: 'w2',
+          teamId: 'A',
+          deviceId: 'dev_1',
+          originalText: 'rodinha',
+          displayText: 'rodinha',
+          normalizedKey: 'rodinha',
+          status: 'PENDING',
+          submittedAt: 2,
+          typingDurationMs: 500,
+          charCount: 7,
+        },
+      ],
+      wordsB: [
+        {
+          id: 'w3',
+          teamId: 'B',
+          deviceId: 'dev_2',
+          originalText: 'roda da bicicleta',
+          displayText: 'roda da bicicleta',
+          normalizedKey: 'roda da bicicleta',
+          status: 'PENDING',
+          submittedAt: 3,
+          typingDurationMs: 700,
+          charCount: 17,
+        },
+      ],
+      graceSubmittedDeviceIds: [],
+      triagePair: {
+        id: 'tr_1',
+        kind: 'SAME_TEAM',
+        wordAId: 'w1',
+        wordBId: 'w2',
+        teamA: 'A',
+        teamB: 'A',
+        reason: 'MORPHOLOGY',
+        reasonLabel: 'Diminutivo / aumentativo',
+      },
+      triageRemainingCount: 1,
+      reviewCursor: null,
+      scoring: null,
+      letterRollNonce: 1,
+      imageRollNonce: 1,
+    },
+    lastRoundSummary: null,
+    mvpStats: null,
+    serverNow: Date.now(),
+    ...overrides,
+  };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
+
+describe('Triage UI, TV Screens, JoinWizard, HomePage & AdminPage', () => {
+  it('renders Stage 1A (same-team) and Stage 1B (cross-team) triage on TvReview and MobileReviewHost', async () => {
+    const onResolveTriage = vi.fn(async () => ({}));
+    const snap1A = makeSnapshot();
+
+    const { rerender } = render(
+      <>
+        <TvReview
+          snapshot={snap1A}
+          emotes={[
+            {
+              id: 'em_t1',
+              emoteId: 'clown',
+              emoji: '🤡',
+              label: 'Palhaço',
+              deviceId: 'dev_2',
+              iconId: 'robot',
+              teamId: 'B',
+              timestamp: Date.now(),
+              leftPct: 50,
+            },
+          ]}
+        />
+        <MobileReviewHost
+          snapshot={{ ...snap1A, viewerRole: 'HOST', selfDeviceId: 'dev_1' }}
+          onResolveTriage={onResolveTriage}
+          onReviewDecision={vi.fn(async () => ({}))}
+          onStartScoring={vi.fn()}
+        />
+      </>,
+    );
+
+    // TV shows triage spotlight card + floating emote during TRIAGE
+    expect(screen.getByTestId('tv-triage-card')).toHaveTextContent('roda');
+    expect(screen.getByTestId('tv-triage-card')).toHaveTextContent('rodinha');
+    expect(screen.getByTestId('tv-floating-emote')).toHaveTextContent('🤡');
+
+    // Host clicks keep_first
+    fireEvent.click(screen.getByTestId('btn-triage-keep-first'));
+    await waitFor(() => expect(onResolveTriage).toHaveBeenCalledWith('tr_1', 'keep_first'));
+
+    // Stage 1B cross-team ("roda" vs "roda da bicicleta")
+    const snap1B = makeSnapshot({
+      currentRound: {
+        ...snap1A.currentRound!,
+        triagePair: {
+          id: 'tr_2',
+          kind: 'CROSS_TEAM',
+          wordAId: 'w1',
+          wordBId: 'w3',
+          teamA: 'A',
+          teamB: 'B',
+          reason: 'COMPOUND_HEAD',
+          reasonLabel: 'Mesmo núcleo',
+        },
+      },
+    });
+
+    rerender(
+      <>
+        <TvReview snapshot={snap1B} emotes={[]} />
+        <MobileReviewHost
+          snapshot={{ ...snap1B, viewerRole: 'HOST', selfDeviceId: 'dev_1' }}
+          onResolveTriage={onResolveTriage}
+          onReviewDecision={vi.fn(async () => ({}))}
+          onStartScoring={vi.fn()}
+        />
+      </>,
+    );
+
+    expect(screen.getByTestId('tv-triage-card')).toHaveTextContent('roda da bicicleta');
+    fireEvent.click(screen.getByTestId('btn-triage-same'));
+    await waitFor(() => expect(onResolveTriage).toHaveBeenCalledWith('tr_2', 'same'));
+  });
+
+  it('displays matched variant pairs as "roda ↔ roda da bicicleta" in TvScoring, plus TvCountdown and TvInterRound', () => {
+    const base = makeSnapshot();
+    const wA = base.currentRound!.wordsA[0]!;
+    const wB = base.currentRound!.wordsB[0]!;
+
+    render(
+      <TvScoring
+        snapshot={makeSnapshot({
+          phase: 'SCORING',
+          currentRound: {
+            ...base.currentRound!,
+            triagePair: null,
+            scoring: {
+              annihilatedPairs: [{ normalizedKey: 'roda', wordA: wA, wordB: wB }],
+              uniqueWordsA: [],
+              uniqueWordsB: [],
+              roundPointsA: 0,
+              roundPointsB: 0,
+              roundMvpA: null,
+              roundMvpB: null,
+            },
+          },
+        })}
+      />,
+    );
+    expect(screen.getByText(/roda ↔ roda da bicicleta/i)).toBeInTheDocument();
+
+    render(
+      <TvCountdown
+        snapshot={makeSnapshot({
+          phase: 'COUNTDOWN',
+          currentRound: { ...base.currentRound!, phaseEndsAt: Date.now() + 2500 },
+        })}
+      />,
+    );
+    expect(screen.getByTestId('tv-countdown-number')).toBeInTheDocument();
+
+    render(
+      <TvInterRound
+        snapshot={makeSnapshot({
+          phase: 'INTER_ROUND',
+          remainingImagesCount: 3,
+          lastRoundSummary: {
+            roundNumber: 1,
+            letter: 'R',
+            pointsA: 2,
+            pointsB: 1,
+            scoring: {
+              annihilatedPairs: [],
+              uniqueWordsA: [],
+              uniqueWordsB: [],
+              roundPointsA: 2,
+              roundPointsB: 1,
+              roundMvpA: { deviceId: 'dev_1', scoredCount: 2 },
+              roundMvpB: { deviceId: 'dev_2', scoredCount: 1 },
+            },
+          },
+        })}
+      />,
+    );
+    expect(screen.getByTestId('tv-inter-round')).toHaveTextContent('Restam 3 imagens');
+    expect(screen.getByText('Alice')).toBeInTheDocument();
+  });
+
+  it('completes 3-step JoinWizard onboarding and supports orphan adoption / force takeover', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        exists: true,
+        code: 'A7K9M2',
+        phase: 'LOBBY',
+        canJoinNew: true,
+        teams: {
+          A: { id: 'A', name: 'Equipe Turquesa', colorId: 'teal' },
+          B: { id: 'B', name: 'Equipe Tangerina', colorId: 'tangerine' },
+        },
+        devices: [
+          {
+            id: 'dev_old',
+            iconId: 'owl',
+            playerNames: ['Carlos'],
+            teamId: 'A',
+            connected: false,
+            isHost: true,
+          },
+          {
+            id: 'dev_live',
+            iconId: 'cat',
+            playerNames: ['Duda'],
+            teamId: 'B',
+            connected: true,
+            isHost: false,
+          },
+        ],
+      }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const onJoinNew = vi.fn(async () => null);
+    const onAdopt = vi.fn(async () => null);
+
+    render(
+      <JoinWizard
+        code="A7K9M2"
+        onJoinNew={onJoinNew}
+        onAdoptDevice={onAdopt}
+        onBackHome={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('wizard-next-1')).toBeInTheDocument());
+
+    // Step 1 -> Step 2 -> add 2nd player -> Step 3 -> pick Team B
+    fireEvent.click(screen.getByTestId('icon-opt-robot'));
+    fireEvent.click(screen.getByTestId('wizard-next-1'));
+    fireEvent.click(screen.getByText('+'));
+    expect(screen.getByTestId('wizard-player-count')).toHaveTextContent('2');
+    fireEvent.change(screen.getByTestId('wizard-player-name-0'), { target: { value: 'Eva' } });
+    fireEvent.change(screen.getByTestId('wizard-player-name-1'), { target: { value: 'Fábio' } });
+    fireEvent.click(screen.getByTestId('wizard-next-2'));
+    fireEvent.click(screen.getByTestId('wizard-pick-team-B'));
+
+    await waitFor(() =>
+      expect(onJoinNew).toHaveBeenCalledWith({
+        iconId: 'robot',
+        playerNames: ['Eva', 'Fábio'],
+        teamId: 'B',
+      }),
+    );
+
+    // Switch to Adopt Session tab -> test direct adopt & force takeover
+    fireEvent.click(screen.getByTestId('tab-adopt-session'));
+    fireEvent.click(screen.getByTestId('adopt-btn-dev_old'));
+    await waitFor(() => expect(onAdopt).toHaveBeenCalledWith('dev_old', false));
+    fireEvent.click(screen.getByTestId('force-adopt-btn-dev_live'));
+    await waitFor(() => expect(onAdopt).toHaveBeenCalledWith('dev_live', true));
+  });
+
+  it('validates room code input on HomePage and renders collections & room management on AdminPage', async () => {
+    render(
+      <MemoryRouter>
+        <HomePage />
+      </MemoryRouter>,
+    );
+
+    // Invalid short room code shows alert
+    fireEvent.change(screen.getByTestId('input-room-code'), { target: { value: 'AB' } });
+    fireEvent.click(screen.getByTestId('btn-join-room'));
+    expect(screen.getByRole('alert')).toHaveTextContent(/código válido/i);
+
+    // AdminPage authenticated view with collections & active room
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/admin/api/auth-status') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ passwordRequired: false, authenticated: true, remoteUser: 'admin' }),
+          };
+        }
+        if (url === '/admin/api/status') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              uptimeSeconds: 100,
+              memoryMb: 42,
+              activeRooms: 1,
+              maxConcurrentRooms: 20,
+              roomTtlHours: 4,
+              imagesCount: 12,
+              imagesDir: '/data/images',
+              images: [],
+              collections: [
+                {
+                  id: 'col-demo',
+                  name: 'Coleção de Demonstração',
+                  isLoose: false,
+                  images: [{ id: 'i1', sizeBytes: 1024 * 1024 }],
+                },
+              ],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            rooms: [
+              {
+                code: 'A7K9M2',
+                phase: 'LOBBY',
+                tvConnected: true,
+                connectedDevices: 2,
+                totalDevices: 2,
+                totalPeople: 3,
+                roundNumber: 0,
+                createdAt: Date.now(),
+                updatedAt: Date.now(),
+                expiresAt: Date.now() + 10000,
+              },
+            ],
+          }),
+        };
+      }),
+    );
+
+    render(<AdminPage />);
+    await waitFor(() => expect(screen.getByTestId('admin-room-A7K9M2')).toBeInTheDocument());
+    expect(screen.getByText('Coleção de Demonstração')).toBeInTheDocument();
+  });
+});

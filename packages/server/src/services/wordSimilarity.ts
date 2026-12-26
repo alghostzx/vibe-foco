@@ -375,8 +375,10 @@ export function isValidPtWord(displayWord: string, normalizedToken?: string): bo
     return true;
   }
 
+  // Only fall back to accent-insensitive lookup when the player omitted accents altogether;
+  // if they explicitly typed diacritics (e.g. "chícara"), do not match unrelated unaccented verbs.
   const norm = normalizedToken ?? normalizeWordKey(trimmed);
-  if (norm && checkDictWithSfx(norm, dict.unaccentedDicMap, dict.unaccentedSfxByAdd)) {
+  if (norm && lower === norm && checkDictWithSfx(norm, dict.unaccentedDicMap, dict.unaccentedSfxByAdd)) {
     return true;
   }
 
