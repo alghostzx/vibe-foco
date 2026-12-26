@@ -36,13 +36,13 @@ ENV NODE_ENV=production \
     CLIENT_DIST_DIR=/app/client/dist \
     TRUST_PROXY=1
 
-COPY --from=builder /app/prod /app
-COPY --from=builder /app/packages/client/dist /app/client/dist
-COPY data/images /app/default-images
+COPY --from=builder --chown=node:node /app/prod /app
+COPY --from=builder --chown=node:node /app/packages/client/dist /app/client/dist
+COPY --chown=node:node data/images /app/default-images
 
 # Prepare writable data & image cache dirs and seed default images if volume is empty
 RUN mkdir -p /data/images /data/cache/images && \
-    chown -R node:node /app /data
+    chown -R node:node /data
 
 COPY --chown=node:node <<'EOF' /app/entrypoint.sh
 #!/bin/sh
