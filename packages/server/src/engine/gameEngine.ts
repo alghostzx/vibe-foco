@@ -16,6 +16,7 @@ import {
   type DeviceStatSummary,
   type ImageAsset,
   type MatchMvpStats,
+  type MatchScoringMode,
   type ReviewCursor,
   type RoomPreviewResponse,
   type ScoringBreakdown,
@@ -81,6 +82,7 @@ export function createInitialRoomState(
       selectedImageIds: initialSelectedIds,
       showRulesReminder: true,
       tvImageQuality: 'auto',
+      scoringMode: 'total_points',
     },
     usedLetters: [],
     usedImageIds: [],
@@ -220,6 +222,7 @@ export function updateRoomSettings(
     selectedImageIds?: string[];
     showRulesReminder?: boolean;
     tvImageQuality?: TvImageQuality;
+    scoringMode?: MatchScoringMode;
   },
   validImageIds: ReadonlySet<string>,
   now = Date.now(),
@@ -251,6 +254,9 @@ export function updateRoomSettings(
   }
   if (patch.tvImageQuality !== undefined) {
     room.settings.tvImageQuality = patch.tvImageQuality;
+  }
+  if (patch.scoringMode !== undefined) {
+    room.settings.scoringMode = patch.scoringMode;
   }
   room.updatedAt = now;
 }
@@ -1045,8 +1051,17 @@ export function startScoring(
   const breakdown = computeScoringBreakdown(round.wordsA, round.wordsB);
   round.scoring = breakdown;
 
-  room.teams.A.score += breakdown.roundPointsA;
-  room.teams.B.score += breakdown.roundPointsB;
+  const scoringMode = room.settings.scoringMode ?? 'total_points';
+  if (scoringMode === 'round_wins') {
+    if (breakdown.roundPointsA > breakdown.roundPointsB) {
+      room.teams.A.score += 1;
+    } else if (breakdown.roundPointsB > breakdown.roundPointsA) {
+      room.teams.B.score += 1;
+    }
+  } else {
+    room.teams.A.score += breakdown.roundPointsA;
+    room.teams.B.score += breakdown.roundPointsB;
+  }
 
   room.history.push({
     roundNumber: round.roundNumber,

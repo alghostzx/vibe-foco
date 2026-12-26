@@ -13,12 +13,14 @@ import {
   ChevronRight,
   Layers,
   Monitor,
+  Trophy,
 } from 'lucide-react';
 import {
   buildImageVariantUrl,
   getDeviceIcon,
   getTeamColor,
   groupImagesByCollection,
+  MATCH_SCORING_MODE_OPTIONS,
   MAX_ROUND_SECONDS,
   MAX_TEAM_NAME_LENGTH,
   MIN_ROUND_SECONDS,
@@ -26,6 +28,7 @@ import {
   TEAM_COLORS,
   TV_IMAGE_QUALITY_OPTIONS,
   type ClientRoomSnapshot,
+  type MatchScoringMode,
   type TeamId,
   type TvImageQuality,
 } from '@vibe-foco/shared';
@@ -39,6 +42,7 @@ interface HostLobbyControlsProps {
     selectedImageIds?: string[];
     showRulesReminder?: boolean;
     tvImageQuality?: TvImageQuality;
+    scoringMode?: MatchScoringMode;
   }) => void;
   onMoveDevice: (deviceId: string, targetTeamId: TeamId) => void;
   onTransferHost: (targetDeviceId: string) => void;
@@ -292,6 +296,44 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
               }
               className="w-full accent-brand-teal"
             />
+          </div>
+
+          {/* Scoring Mode between rounds */}
+          <div className="space-y-2 pt-1 border-t border-white/10">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-cream">
+              <Trophy className="w-4 h-4 text-brand-gold shrink-0" />
+              Placar entre rodadas
+            </div>
+            <div
+              data-testid="scoring-mode-selector"
+              className="grid grid-cols-2 gap-2"
+            >
+              {MATCH_SCORING_MODE_OPTIONS.map((opt) => {
+                const active = (snapshot.settings.scoringMode ?? 'total_points') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`btn-scoring-mode-${opt.id}`}
+                    onClick={() => onUpdateSettings({ scoringMode: opt.id })}
+                    className={`cursor-pointer rounded-xl py-2.5 px-2 font-display font-bold text-xs transition ${
+                      active
+                        ? 'bg-brand-gold text-plum-950'
+                        : 'bg-plum-950/70 text-cream/75 border border-white/10 hover:border-white/25'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] font-semibold text-cream/65">
+              {
+                MATCH_SCORING_MODE_OPTIONS.find(
+                  (o) => o.id === (snapshot.settings.scoringMode ?? 'total_points'),
+                )?.hint
+              }
+            </p>
           </div>
 
           <label className="flex items-center justify-between gap-3 rounded-xl bg-plum-950/70 p-3 border border-white/10 cursor-pointer">

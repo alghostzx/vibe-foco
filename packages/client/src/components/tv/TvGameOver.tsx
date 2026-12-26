@@ -20,6 +20,7 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({ snapshot }) => {
 
   const scoreA = snapshot.teams.A.score;
   const scoreB = snapshot.teams.B.score;
+  const isRoundWins = (snapshot.settings.scoringMode ?? 'total_points') === 'round_wins';
   const isTie = scoreA === scoreB;
   const winnerTeam = scoreA > scoreB ? snapshot.teams.A : snapshot.teams.B;
   const winnerPalette = getTeamColor(winnerTeam.colorId);
@@ -109,11 +110,29 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({ snapshot }) => {
           <div className="party-card rounded-2xl px-6 py-3">
             <div className="text-xs font-bold uppercase text-cream/65">{snapshot.teams.A.name}</div>
             <div className="font-display text-4xl font-bold">{scoreA}</div>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-cream/60">
+              {isRoundWins
+                ? scoreA === 1
+                  ? 'vitória'
+                  : 'vitórias'
+                : scoreA === 1
+                  ? 'ponto'
+                  : 'pontos'}
+            </div>
           </div>
           <div className="font-display text-2xl font-bold text-cream/50">×</div>
           <div className="party-card rounded-2xl px-6 py-3">
             <div className="text-xs font-bold uppercase text-cream/65">{snapshot.teams.B.name}</div>
             <div className="font-display text-4xl font-bold">{scoreB}</div>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-cream/60">
+              {isRoundWins
+                ? scoreB === 1
+                  ? 'vitória'
+                  : 'vitórias'
+                : scoreB === 1
+                  ? 'ponto'
+                  : 'pontos'}
+            </div>
           </div>
         </div>
       </motion.header>

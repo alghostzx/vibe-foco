@@ -67,6 +67,7 @@ export const UpdateSettingsPayloadSchema = z.object({
   selectedImageIds: z.array(z.string().min(1).max(128)).optional(),
   showRulesReminder: z.boolean().optional(),
   tvImageQuality: z.enum(['auto', 'eco', 'hd', 'uhd', 'original']).optional(),
+  scoringMode: z.enum(['total_points', 'round_wins']).optional(),
 });
 
 export const MoveDevicePayloadSchema = z.object({

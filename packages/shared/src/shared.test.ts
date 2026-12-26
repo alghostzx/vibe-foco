@@ -126,6 +126,9 @@ describe('@vibe-foco/shared — Collections, Constants & Event Schemas', () => {
 
     expect(UpdateSettingsPayloadSchema.safeParse({ roundDurationSeconds: 10 }).success).toBe(false);
     expect(UpdateSettingsPayloadSchema.safeParse({ roundDurationSeconds: 120 }).success).toBe(true);
+    expect(UpdateSettingsPayloadSchema.safeParse({ scoringMode: 'total_points' }).success).toBe(true);
+    expect(UpdateSettingsPayloadSchema.safeParse({ scoringMode: 'round_wins' }).success).toBe(true);
+    expect(UpdateSettingsPayloadSchema.safeParse({ scoringMode: 'invalid_mode' }).success).toBe(false);
 
     expect(SubmitWordPayloadSchema.safeParse({ text: 'abacaxi', typingDurationMs: 450 }).success).toBe(true);
     expect(SubmitWordPayloadSchema.safeParse({ text: '', typingDurationMs: 450 }).success).toBe(false);

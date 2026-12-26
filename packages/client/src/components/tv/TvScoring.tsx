@@ -45,6 +45,7 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
 
   const colorA = getTeamColor(snapshot.teams.A.colorId);
   const colorB = getTeamColor(snapshot.teams.B.colorId);
+  const isRoundWins = (snapshot.settings.scoringMode ?? 'total_points') === 'round_wins';
 
   const revealedUniqueCount = Math.max(0, stepIndex - pairs.length);
   const shownPointsA = Math.min(uniqueA.length, revealedUniqueCount);
@@ -201,14 +202,32 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
         )}
       </div>
 
+      {/* Round Winner Banner when playing in Round Wins mode */}
+      {isRoundWins && doneAnimating && (
+        <div
+          data-testid="tv-scoring-round-win-banner"
+          className="text-center font-display text-xl xl:text-2xl font-bold text-brand-gold"
+        >
+          {scoring.roundPointsA > scoring.roundPointsB
+            ? `🏆 ${snapshot.teams.A.name} vence a rodada (+1 vitória)!`
+            : scoring.roundPointsB > scoring.roundPointsA
+              ? `🏆 ${snapshot.teams.B.name} vence a rodada (+1 vitória)!`
+              : `🤝 Empate na rodada (${scoring.roundPointsA} × ${scoring.roundPointsB}) — nenhuma vitória somada!`}
+        </div>
+      )}
+
       {/* Total Scores Footer */}
       <div className="grid grid-cols-2 gap-6 max-w-3xl w-full mx-auto">
         <div className="party-card rounded-2xl p-4 text-center">
-          <div className="text-xs uppercase font-bold text-cream/65">Placar Total • {snapshot.teams.A.name}</div>
+          <div className="text-xs uppercase font-bold text-cream/65">
+            {isRoundWins ? 'Vitórias' : 'Placar Total'} • {snapshot.teams.A.name}
+          </div>
           <div className="font-display text-4xl font-bold mt-1">{snapshot.teams.A.score}</div>
         </div>
         <div className="party-card rounded-2xl p-4 text-center">
-          <div className="text-xs uppercase font-bold text-cream/65">Placar Total • {snapshot.teams.B.name}</div>
+          <div className="text-xs uppercase font-bold text-cream/65">
+            {isRoundWins ? 'Vitórias' : 'Placar Total'} • {snapshot.teams.B.name}
+          </div>
           <div className="font-display text-4xl font-bold mt-1">{snapshot.teams.B.score}</div>
         </div>
       </div>

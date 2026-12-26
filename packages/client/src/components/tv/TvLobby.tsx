@@ -1,10 +1,11 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react';
-import { Clock, Images, BookOpen, Users } from 'lucide-react';
+import { Clock, Images, BookOpen, Users, Trophy } from 'lucide-react';
 import {
   getDeviceIcon,
   getTeamColor,
+  MATCH_SCORING_MODE_OPTIONS,
   type ClientRoomSnapshot,
   type TeamId,
 } from '@vibe-foco/shared';
@@ -128,6 +129,25 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
               </div>
               <div className="font-display text-xl font-bold text-cream">
                 {snapshot.settings.selectedImageIds.length} / {snapshot.availableImages.length}
+              </div>
+            </div>
+          </div>
+
+          <div className="party-card rounded-2xl px-4 py-3 flex items-center gap-2.5">
+            <Trophy className="w-5 h-5 text-brand-tangerine" />
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-cream/60 font-bold">
+                Placar
+              </div>
+              <div
+                data-testid="tv-lobby-scoring-mode"
+                className="font-display text-xl font-bold text-cream"
+              >
+                {
+                  MATCH_SCORING_MODE_OPTIONS.find(
+                    (o) => o.id === (snapshot.settings.scoringMode ?? 'total_points'),
+                  )?.shortLabel
+                }
               </div>
             </div>
           </div>

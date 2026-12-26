@@ -590,7 +590,9 @@ export const PlayPage: React.FC = () => {
         )}
 
         {/* INTER ROUND */}
-        {snapshot.phase === 'INTER_ROUND' && (
+        {snapshot.phase === 'INTER_ROUND' && (() => {
+          const isRoundWins = (snapshot.settings.scoringMode ?? 'total_points') === 'round_wins';
+          return (
           <div className="party-card rounded-3xl p-6 space-y-4 text-center">
             <h1 className="font-display text-2xl font-bold text-cream">Entre Rodadas</h1>
             <div className="grid grid-cols-2 gap-3">
@@ -601,6 +603,15 @@ export const PlayPage: React.FC = () => {
                 <div className="font-display text-3xl font-bold text-cream">
                   {snapshot.teams.A.score}
                 </div>
+                <div className="text-[10px] uppercase tracking-wider font-bold text-cream/55">
+                  {isRoundWins
+                    ? snapshot.teams.A.score === 1
+                      ? 'vitória'
+                      : 'vitórias'
+                    : snapshot.teams.A.score === 1
+                      ? 'ponto'
+                      : 'pontos'}
+                </div>
               </div>
               <div className="rounded-2xl bg-plum-950/70 p-3">
                 <div className="text-xs text-cream/65 font-bold truncate">
@@ -608,6 +619,15 @@ export const PlayPage: React.FC = () => {
                 </div>
                 <div className="font-display text-3xl font-bold text-cream">
                   {snapshot.teams.B.score}
+                </div>
+                <div className="text-[10px] uppercase tracking-wider font-bold text-cream/55">
+                  {isRoundWins
+                    ? snapshot.teams.B.score === 1
+                      ? 'vitória'
+                      : 'vitórias'
+                    : snapshot.teams.B.score === 1
+                      ? 'ponto'
+                      : 'pontos'}
                 </div>
               </div>
             </div>
@@ -641,7 +661,8 @@ export const PlayPage: React.FC = () => {
               </p>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* GAME OVER */}
         {snapshot.phase === 'GAME_OVER' && (

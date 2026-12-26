@@ -241,6 +241,28 @@ export const IMAGE_VARIANT_LABELS: Record<'thumb' | 'eco' | 'hd' | 'uhd' | 'orig
   original: 'Original',
 };
 
+export interface MatchScoringModeOption {
+  id: 'total_points' | 'round_wins';
+  label: string;
+  shortLabel: string;
+  hint: string;
+}
+
+export const MATCH_SCORING_MODE_OPTIONS: readonly MatchScoringModeOption[] = [
+  {
+    id: 'total_points',
+    label: 'Pontos Acumulados',
+    shortLabel: 'Pontos',
+    hint: 'O placar soma todos os pontos únicos feitos em cada rodada',
+  },
+  {
+    id: 'round_wins',
+    label: 'Vitórias de Rodada',
+    shortLabel: 'Vitórias',
+    hint: 'Quem fizer mais pontos na rodada ganha +1 vitória (empate = 0)',
+  },
+] as const;
+
 export function buildImageVariantUrl(
   baseUrl: string,
   variant: 'thumb' | 'eco' | 'hd' | 'uhd' | 'original',

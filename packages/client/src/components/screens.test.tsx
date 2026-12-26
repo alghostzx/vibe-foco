@@ -8,6 +8,7 @@ import { HostLobbyControls } from './play/HostLobbyControls.js';
 import { MobileReviewHost } from './play/MobileReviewHost.js';
 import { MobileReviewPlayer } from './play/MobileReviewPlayer.js';
 import { TvGameOver } from './tv/TvGameOver.js';
+import { TvInterRound } from './tv/TvInterRound.js';
 import { TvLobby } from './tv/TvLobby.js';
 import { TvPlaying } from './tv/TvPlaying.js';
 import { TvReview } from './tv/TvReview.js';
@@ -507,5 +508,85 @@ describe('Mobile Host & Review Controls', () => {
     );
     expect(screen.getByTestId('tv-preload-bar')).toHaveTextContent('64%');
     expect(screen.getByTestId('tv-preload-pool-count')).toHaveTextContent('0/2');
+  });
+
+  it('allows Host to toggle scoringMode and renders round_wins labels across TV screens', () => {
+    const onUpdateSettings = vi.fn();
+    const { unmount } = render(
+      <HostLobbyControls
+        snapshot={baseSnapshot({ viewerRole: 'HOST', selfDeviceId: 'dev_1' })}
+        onUpdateTeam={vi.fn()}
+        onUpdateSettings={onUpdateSettings}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Tempo/i }));
+    fireEvent.click(screen.getByTestId('btn-scoring-mode-round_wins'));
+    expect(onUpdateSettings).toHaveBeenCalledWith({ scoringMode: 'round_wins' });
+    unmount();
+
+    const roundWinsSettings = {
+      roundDurationSeconds: 120,
+      selectedImageIds: ['img-1', 'img-2'],
+      showRulesReminder: true,
+      scoringMode: 'round_wins' as const,
+    };
+
+    // TvLobby pill reflects Vitórias
+    const lobby = render(<TvLobby snapshot={baseSnapshot({ settings: roundWinsSettings })} />);
+    expect(screen.getByTestId('tv-lobby-scoring-mode')).toHaveTextContent('Vitórias');
+    lobby.unmount();
+
+    // TvInterRound displays Placar de Vitórias + round winner pill
+    const interRound = render(
+      <TvInterRound
+        snapshot={baseSnapshot({
+          phase: 'INTER_ROUND',
+          settings: roundWinsSettings,
+          teams: {
+            A: { id: 'A', name: 'Equipe Turquesa', colorId: 'teal', score: 1 },
+            B: { id: 'B', name: 'Equipe Tangerina', colorId: 'tangerine', score: 0 },
+          },
+          lastRoundSummary: {
+            roundNumber: 1,
+            letter: 'B',
+            pointsA: 5,
+            pointsB: 2,
+            scoring: {
+              annihilatedPairs: [],
+              uniqueWordsA: [],
+              uniqueWordsB: [],
+              roundPointsA: 5,
+              roundPointsB: 2,
+              roundMvpA: null,
+              roundMvpB: null,
+            },
+          },
+        })}
+      />,
+    );
+    expect(screen.getByText('Placar de Vitórias')).toBeInTheDocument();
+    expect(screen.getByText(/\+1 vitória \(5 pts na rodada\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/^2 pts na rodada$/i)).toBeInTheDocument();
+    interRound.unmount();
+
+    // TvGameOver displays vitória / vitórias under final scores
+    render(
+      <TvGameOver
+        snapshot={baseSnapshot({
+          phase: 'GAME_OVER',
+          settings: roundWinsSettings,
+          teams: {
+            A: { id: 'A', name: 'Equipe Turquesa', colorId: 'teal', score: 2 },
+            B: { id: 'B', name: 'Equipe Tangerina', colorId: 'tangerine', score: 1 },
+          },
+        })}
+      />,
+    );
+    expect(screen.getByText(/^vitórias$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^vitória$/i)).toBeInTheDocument();
   });
 });

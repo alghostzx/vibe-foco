@@ -51,6 +51,8 @@ export type ImageVariant = 'thumb' | 'eco' | 'hd' | 'uhd' | 'original';
 
 export type TvImageQuality = 'auto' | 'eco' | 'hd' | 'uhd' | 'original';
 
+export type MatchScoringMode = 'total_points' | 'round_wins';
+
 export interface ImageAsset {
   id: string;
   filename: string;
@@ -191,6 +193,7 @@ export interface RoomSettings {
   selectedImageIds: string[];
   showRulesReminder: boolean;
   tvImageQuality?: TvImageQuality;
+  scoringMode?: MatchScoringMode;
 }
 
 export interface DeviceStatSummary {

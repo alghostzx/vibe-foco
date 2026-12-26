@@ -444,4 +444,72 @@ describe('gameEngine — Review, Corrections, Final Touches, Antimatter Scoring 
     expect(room.phase).toBe('FINAL_TOUCHES');
     expect(room.currentRound?.reviewCursor).toBeNull();
   });
+
+  it('tracks round victories (+1 per round won, 0 on tie) when scoringMode is round_wins while keeping round word points in history', () => {
+    const { room, host, p2 } = setupRoomWithTwoPlayers();
+    expect(room.settings.scoringMode).toBe('total_points');
+
+    updateRoomSettings(room, host.id, { scoringMode: 'round_wins' }, VALID_IMG_IDS, 500);
+    expect(room.settings.scoringMode).toBe('round_wins');
+
+    // Helper to play a round with manual letter & auto-approve all pending words
+    const playRound = (letter: string, wordsA: string[], wordsB: string[], baseTs: number) => {
+      pickRoundLetter(room, host.id, 'manual', letter, baseTs);
+      startCountdown(room, host.id, 3000, baseTs);
+      beginPlaying(room, baseTs + 3000);
+      for (const [idx, word] of wordsA.entries()) {
+        submitWord(room, host.id, word, 800, baseTs + 4000 + idx * 100);
+      }
+      for (const [idx, word] of wordsB.entries()) {
+        submitWord(room, p2.id, word, 800, baseTs + 5000 + idx * 100);
+      }
+      enterGracePeriod(room, 5000, baseTs + 10_000);
+      endGracePeriod(room, baseTs + 15_000);
+
+      while (room.phase === 'REVIEW' && room.currentRound?.reviewCursor) {
+        const cur = room.currentRound.reviewCursor;
+        const list =
+          cur.teamOrder[cur.teamIndex] === 'A'
+            ? room.currentRound.wordsA
+            : room.currentRound.wordsB;
+        const word = list[cur.wordIndex]!;
+        reviewCurrentWord(room, host.id, { wordId: word.id, action: 'approve' }, baseTs + 20_000);
+      }
+      const breakdown = startScoring(room, host.id, baseTs + 25_000);
+      finishScoring(room, baseTs + 26_000);
+      return breakdown;
+    };
+
+    // Round 1: Team A wins 3 x 1 -> +1 victory for Team A
+    startMatch(room, host.id, VALID_IMG_IDS, 1000);
+    const r1 = playRound('B', ['bola', 'barco', 'bule'], ['banana'], 1000);
+    expect(r1.roundPointsA).toBe(3);
+    expect(r1.roundPointsB).toBe(1);
+    expect(room.teams.A.score).toBe(1);
+    expect(room.teams.B.score).toBe(0);
+    expect(room.history[0]!.pointsA).toBe(3);
+    expect(room.history[0]!.pointsB).toBe(1);
+
+    // Round 2: Tie 1 x 1 -> neither team gets a victory
+    prepareNextRound(room, host.id, VALID_IMG_IDS, 30_000);
+    const r2 = playRound('C', ['casa'], ['carro'], 31_000);
+    expect(r2.roundPointsA).toBe(1);
+    expect(r2.roundPointsB).toBe(1);
+    expect(room.teams.A.score).toBe(1);
+    expect(room.teams.B.score).toBe(0);
+
+    // Round 3: Team B wins 0 x 2 -> +1 victory for Team B (1 x 1 overall)
+    prepareNextRound(room, host.id, VALID_IMG_IDS, 60_000);
+    const r3 = playRound('D', [], ['dado', 'dente'], 61_000);
+    expect(r3.roundPointsA).toBe(0);
+    expect(r3.roundPointsB).toBe(2);
+    expect(room.teams.A.score).toBe(1);
+    expect(room.teams.B.score).toBe(1);
+
+    // Restarting resets score to 0 x 0 while preserving scoringMode preference
+    restartRoomToLobby(room, host.id, 90_000);
+    expect(room.teams.A.score).toBe(0);
+    expect(room.teams.B.score).toBe(0);
+    expect(room.settings.scoringMode).toBe('round_wins');
+  });
 });

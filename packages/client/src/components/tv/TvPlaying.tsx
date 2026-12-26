@@ -95,6 +95,8 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
     return `${m}:${String(s).padStart(2, '0')}`;
   };
 
+  const isRoundWins = (snapshot.settings.scoringMode ?? 'total_points') === 'round_wins';
+
   const renderTeamRoster = (teamId: TeamId) => {
     const team = snapshot.teams[teamId];
     const palette = getTeamColor(team.colorId);
@@ -122,10 +124,11 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
             {team.name}
           </div>
           <div
+            title={isRoundWins ? 'Vitórias de rodada' : 'Pontos acumulados'}
             className="rounded-xl px-2.5 py-0.5 font-display text-lg xl:text-xl font-bold shrink-0"
             style={{ backgroundColor: palette.primary, color: palette.textOnPrimary }}
           >
-            {team.score}
+            {isRoundWins ? `🏆 ${team.score}` : team.score}
           </div>
         </div>
         <div className="flex items-center gap-1.5 text-xs xl:text-sm font-bold text-cream/90">

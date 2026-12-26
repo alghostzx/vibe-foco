@@ -10,11 +10,15 @@ interface TvInterRoundProps {
 export const TvInterRound: React.FC<TvInterRoundProps> = ({ snapshot }) => {
   const summary = snapshot.lastRoundSummary;
   const deviceMap = new Map(snapshot.devices.map((d) => [d.id, d]));
+  const isRoundWins = (snapshot.settings.scoringMode ?? 'total_points') === 'round_wins';
 
   const renderTeamCard = (teamId: TeamId) => {
     const team = snapshot.teams[teamId];
     const palette = getTeamColor(team.colorId);
     const gained = summary ? (teamId === 'A' ? summary.pointsA : summary.pointsB) : 0;
+    const otherGained = summary ? (teamId === 'A' ? summary.pointsB : summary.pointsA) : 0;
+    const wonRound = isRoundWins && gained > otherGained;
+    const tiedRound = isRoundWins && gained === otherGained;
     const mvpInfo = summary
       ? teamId === 'A'
         ? summary.scoring.roundMvpA
@@ -22,6 +26,14 @@ export const TvInterRound: React.FC<TvInterRoundProps> = ({ snapshot }) => {
       : null;
     const mvpDev = mvpInfo ? deviceMap.get(mvpInfo.deviceId) : null;
     const mvpIcon = mvpDev ? getDeviceIcon(mvpDev.iconId) : null;
+
+    const roundBadgeText = isRoundWins
+      ? wonRound
+        ? `🏆 +1 vitória (${gained} ${gained === 1 ? 'pt' : 'pts'} na rodada)`
+        : tiedRound
+          ? `Empate na rodada (${gained} ${gained === 1 ? 'pt' : 'pts'})`
+          : `${gained} ${gained === 1 ? 'pt' : 'pts'} na rodada`
+      : `+${gained} ${gained === 1 ? 'ponto' : 'pontos'} nesta rodada`;
 
     return (
       <motion.div
@@ -32,11 +44,19 @@ export const TvInterRound: React.FC<TvInterRoundProps> = ({ snapshot }) => {
       >
         <h2 className="font-display text-3xl font-bold text-cream">{team.name}</h2>
         <div className="font-display text-7xl font-bold text-cream">{team.score}</div>
+        {isRoundWins && (
+          <div className="text-sm uppercase tracking-widest font-bold text-cream/70 -mt-2">
+            {team.score === 1 ? 'vitória' : 'vitórias'}
+          </div>
+        )}
         <span
           className="rounded-full px-4 py-1.5 font-display text-xl font-bold"
-          style={{ backgroundColor: palette.primary, color: palette.textOnPrimary }}
+          style={{
+            backgroundColor: isRoundWins && !wonRound ? 'rgba(255,255,255,0.12)' : palette.primary,
+            color: isRoundWins && !wonRound ? '#FFF9F0' : palette.textOnPrimary,
+          }}
         >
-          +{gained} {gained === 1 ? 'ponto' : 'pontos'} nesta rodada
+          {roundBadgeText}
         </span>
 
         {mvpDev && mvpIcon && mvpInfo && (
@@ -62,7 +82,9 @@ export const TvInterRound: React.FC<TvInterRoundProps> = ({ snapshot }) => {
           <Trophy className="w-5 h-5" />
           Resumo da Rodada {summary?.roundNumber ?? ''}
         </div>
-        <h1 className="font-display text-4xl xl:text-5xl font-bold text-cream">Placar Acumulado</h1>
+        <h1 className="font-display text-4xl xl:text-5xl font-bold text-cream">
+          {isRoundWins ? 'Placar de Vitórias' : 'Placar Acumulado'}
+        </h1>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 w-full max-w-4xl">

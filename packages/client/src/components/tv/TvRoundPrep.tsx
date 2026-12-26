@@ -44,6 +44,7 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({ snapshot, preloadStatu
 
   const colorA = getTeamColor(snapshot.teams.A.colorId);
   const colorB = getTeamColor(snapshot.teams.B.colorId);
+  const isRoundWins = (snapshot.settings.scoringMode ?? 'total_points') === 'round_wins';
   const selectedImg = snapshot.availableImages.find((img) => img.id === round.imageId);
   const isImageLoading =
     Boolean(preloadStatus) &&
@@ -61,6 +62,11 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({ snapshot, preloadStatu
         >
           <div className="font-display text-xl font-bold truncate">{snapshot.teams.A.name}</div>
           <div className="font-display text-5xl font-bold mt-1">{snapshot.teams.A.score}</div>
+          {isRoundWins && (
+            <div className="text-[11px] uppercase tracking-widest font-bold text-cream/70 mt-0.5">
+              {snapshot.teams.A.score === 1 ? 'vitória' : 'vitórias'}
+            </div>
+          )}
         </div>
 
         <div className="text-center">
@@ -79,6 +85,11 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({ snapshot, preloadStatu
         >
           <div className="font-display text-xl font-bold truncate">{snapshot.teams.B.name}</div>
           <div className="font-display text-5xl font-bold mt-1">{snapshot.teams.B.score}</div>
+          {isRoundWins && (
+            <div className="text-[11px] uppercase tracking-widest font-bold text-cream/70 mt-0.5">
+              {snapshot.teams.B.score === 1 ? 'vitória' : 'vitórias'}
+            </div>
+          )}
         </div>
       </div>
 
