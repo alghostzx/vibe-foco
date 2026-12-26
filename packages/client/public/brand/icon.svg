@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none" role="img" aria-label="Vibe-Foco">
+  <defs>
+    <radialGradient id="plumBg" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#3F185E"/>
+      <stop offset="65%" stop-color="#250D3C"/>
+      <stop offset="100%" stop-color="#170728"/>
+    </radialGradient>
+    <linearGradient id="prismBeam" x1="0.1" y1="0" x2="0.9" y2="0">
+      <stop offset="0%" stop-color="#FF5E9C" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#FF6B8A" stop-opacity="0.55"/>
+      <stop offset="44%" stop-color="#FFE066" stop-opacity="0.62"/>
+      <stop offset="66%" stop-color="#38D9E8" stop-opacity="0.56"/>
+      <stop offset="86%" stop-color="#9B6BFF" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#9B6BFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="prismFade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="beamMask">
+      <rect width="512" height="250" fill="url(#prismFade)"/>
+    </mask>
+    <filter id="prismBlur" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <linearGradient id="iconRim" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFF2B8"/>
+      <stop offset="45%" stop-color="#FFB17A"/>
+      <stop offset="100%" stop-color="#E84282"/>
+    </linearGradient>
+    <linearGradient id="iconHandle" x1="0" y1="0" x2="1" y2="0.6">
+      <stop offset="0%" stop-color="#FFF0B0"/>
+      <stop offset="55%" stop-color="#FFAE63"/>
+      <stop offset="100%" stop-color="#D95748"/>
+    </linearGradient>
+    <radialGradient id="iconGlass" cx="45%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#765685" stop-opacity="0.32"/>
+      <stop offset="70%" stop-color="#4A2A5C" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#29113B" stop-opacity="0.85"/>
+    </radialGradient>
+    <radialGradient id="iconIris" cx="48%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#58F0E8"/>
+      <stop offset="58%" stop-color="#17B2BC"/>
+      <stop offset="100%" stop-color="#0B6172"/>
+    </radialGradient>
+    <clipPath id="iconRounded">
+      <rect width="512" height="512" rx="108"/>
+    </clipPath>
+    <clipPath id="iconLensClip">
+      <circle cx="234" cy="238" r="118"/>
+    </clipPath>
+    <clipPath id="iconEyeClip">
+      <path d="M132 238 Q234 136 336 238 Q234 340 132 238 Z"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#iconRounded)">
+    <rect width="512" height="512" fill="url(#plumBg)"/>
+    <polygon points="184,-10 328,-10 432,240 80,240" fill="url(#prismBeam)" mask="url(#beamMask)" filter="url(#prismBlur)"/>
+
+    <!-- Festive Sparkles & Confetti -->
+    <path d="M92 104 Q95 126 116 129 Q95 132 92 154 Q89 132 68 129 Q89 126 92 104 Z" fill="#FFE89C"/>
+    <path d="M106 370 Q109 392 130 395 Q109 398 106 420 Q103 398 82 395 Q103 392 106 370 Z" fill="#FFE89C"/>
+    <path d="M148 422 Q150 434 162 436 Q150 438 148 450 Q146 438 134 436 Q146 434 148 422 Z" fill="#5CE5F5"/>
+    <g transform="translate(412 116)" stroke-width="5.5" stroke-linecap="round">
+      <line x1="0" y1="-26" x2="0" y2="-13" stroke="#FFE599"/>
+      <line x1="0" y1="13" x2="0" y2="26" stroke="#FF6B9D"/>
+      <line x1="-26" y1="0" x2="-13" y2="0" stroke="#FFAA5B"/>
+      <line x1="13" y1="0" x2="26" y2="0" stroke="#FF6B9D"/>
+      <line x1="-18" y1="-18" x2="-9" y2="-9" stroke="#FF6B9D"/>
+      <line x1="9" y1="9" x2="18" y2="18" stroke="#FFE599"/>
+      <line x1="18" y1="-18" x2="9" y2="-9" stroke="#FFAA5B"/>
+      <line x1="-9" y1="9" x2="-18" y2="18" stroke="#FFE599"/>
+    </g>
+    <path d="M72 344 C84 341 94 333 100 323 L111 333 C102 345 90 353 76 357 Z" fill="#F2497E"/>
+    <path d="M416 178 C427 170 434 160 437 148 L451 157 C446 171 437 183 424 192 Z" fill="#B256B8"/>
+    <path d="M424 316 C432 326 442 334 454 338 L461 325 C450 321 441 314 435 304 Z" fill="#3ABBD1"/>
+    <circle cx="76" cy="176" r="6" fill="#FFBE47"/>
+    <circle cx="316" cy="444" r="7" fill="#FF6B8B"/>
+
+    <!-- Magnifier Handle pointing down-right (-42 deg) -->
+    <g transform="translate(332 344) rotate(-42)">
+      <rect x="-20" y="-12" width="40" height="36" rx="10" fill="#C94B57" stroke="#6E1B3A" stroke-width="5"/>
+      <rect x="-13" y="-8" width="16" height="28" rx="6" fill="#FFBE7B"/>
+      <rect x="-32" y="18" width="64" height="122" rx="28" fill="url(#iconHandle)" stroke="#7A243C" stroke-width="6"/>
+      <rect x="-17" y="34" width="16" height="86" rx="8" fill="#FFFDF0" fill-opacity="0.72"/>
+    </g>
+
+    <!-- Outer Magnifier Ring -->
+    <circle cx="234" cy="240" r="146" fill="#B92363"/>
+    <circle cx="234" cy="236" r="142" fill="url(#iconRim)" stroke="#FFF4C2" stroke-width="5"/>
+    <circle cx="234" cy="238" r="123" fill="#9E2D5F"/>
+
+    <!-- Lens & Stylized Eye -->
+    <g clip-path="url(#iconLensClip)">
+      <circle cx="234" cy="238" r="118" fill="url(#iconGlass)"/>
+      <path d="M134 212 Q234 128 334 212" fill="none" stroke="#F6B996" stroke-width="11" stroke-linecap="round" stroke-opacity="0.58"/>
+      <path d="M142 268 Q234 334 326 268" fill="none" stroke="#D9987A" stroke-width="9" stroke-linecap="round" stroke-opacity="0.48"/>
+
+      <path d="M132 238 Q234 136 336 238 Q234 340 132 238 Z" fill="#F2F9FF"/>
+
+      <g clip-path="url(#iconEyeClip)">
+        <path d="M124 192 Q234 162 344 192 L344 136 L124 136 Z" fill="#CBDDE8" fill-opacity="0.52"/>
+        <circle cx="234" cy="238" r="59" fill="#0B5F70"/>
+        <circle cx="234" cy="238" r="50" fill="url(#iconIris)"/>
+        <path d="M200 264 A42 42 0 0 0 272 250" fill="none" stroke="#7DFDF4" stroke-width="10" stroke-linecap="round" stroke-opacity="0.8"/>
+        <circle cx="234" cy="238" r="26" fill="#102536"/>
+        <circle cx="215" cy="218" r="14" fill="#FFFFFF"/>
+        <circle cx="255" cy="256" r="6" fill="#FFFFFF" fill-opacity="0.92"/>
+      </g>
+
+      <path d="M132 238 Q234 136 336 238" fill="none" stroke="#3F1E3F" stroke-width="8.5" stroke-linecap="round"/>
+      <path d="M132 238 Q234 340 336 238" fill="none" stroke="#6E3E5B" stroke-width="5" stroke-linecap="round"/>
+
+      <path d="M154 188 A96 96 0 0 1 230 144" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-opacity="0.54"/>
+      <circle cx="140" cy="212" r="7.5" fill="#FFFFFF" fill-opacity="0.45"/>
+      <path d="M274 322 A94 94 0 0 0 322 282" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-opacity="0.38"/>
+    </g>
+    <circle cx="234" cy="238" r="118" fill="none" stroke="#FFE9B5" stroke-opacity="0.58" stroke-width="4"/>
+  </g>
+</svg>
