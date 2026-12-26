@@ -22,8 +22,14 @@ import {
   type ServerRoomState,
   type SubmittedWord,
   type TeamId,
+  type TriageDecisionAction,
+  type TriagePair,
   type ViewerRole,
 } from '@vibe-foco/shared';
+import {
+  findCrossTeamTriagePairs,
+  findSameTeamTriagePairs,
+} from '../services/wordSimilarity.js';
 import { generateId, generateToken } from '../utils/crypto.js';
 
 export class EngineError extends Error {
@@ -620,6 +626,51 @@ function findNextPendingCursor(
   return null;
 }
 
+function findWordById(round: ActiveRoundState, wordId: string): SubmittedWord | null {
+  return (
+    round.wordsA.find((w) => w.id === wordId) ??
+    round.wordsB.find((w) => w.id === wordId) ??
+    null
+  );
+}
+
+function isTriagePairStillValid(round: ActiveRoundState, pair: TriagePair): boolean {
+  const wordA = findWordById(round, pair.wordAId);
+  const wordB = findWordById(round, pair.wordBId);
+  if (!wordA || !wordB) return false;
+  if (wordA.status === 'BLOCKED' || wordB.status === 'BLOCKED') return false;
+
+  if (pair.kind === 'SAME_TEAM') {
+    return wordA.status === 'PENDING' || wordB.status === 'PENDING';
+  }
+  return (
+    !wordA.autoConfirmedMatch &&
+    !wordB.autoConfirmedMatch &&
+    wordA.normalizedKey !== wordB.normalizedKey
+  );
+}
+
+function enterPostTriageReview(room: ServerRoomState, now: number): 'REVIEW' | 'FINAL_TOUCHES' {
+  const round = room.currentRound!;
+  round.triagePairs = [];
+  round.triageIndex = 0;
+
+  const teamOrder: [TeamId, TeamId] =
+    round.roundNumber % 2 === 1 ? ['A', 'B'] : ['B', 'A'];
+  const firstPending = findNextPendingCursor(round, teamOrder, 0, 0);
+
+  if (!firstPending) {
+    round.reviewCursor = null;
+    room.phase = 'FINAL_TOUCHES';
+    room.updatedAt = now;
+    return 'FINAL_TOUCHES';
+  }
+  round.reviewCursor = firstPending;
+  room.phase = 'REVIEW';
+  room.updatedAt = now;
+  return 'REVIEW';
+}
+
 export function endGracePeriod(room: ServerRoomState, now = Date.now()): void {
   if (room.phase !== 'GRACE_PERIOD' || !room.currentRound) {
     throw new EngineError('INVALID_PHASE', 'A rodada não está no tempo extra.');
@@ -672,19 +723,114 @@ export function endGracePeriod(room: ServerRoomState, now = Date.now()): void {
     }
   }
 
-  const teamOrder: [TeamId, TeamId] =
-    round.roundNumber % 2 === 1 ? ['A', 'B'] : ['B', 'A'];
-  const firstPending = findNextPendingCursor(round, teamOrder, 0, 0);
-
-  if (!firstPending) {
-    // All submitted words were identical matches across both teams -> go straight to FINAL_TOUCHES
+  // Stage 1A: Suspected same-team duplicates/variations
+  const sameTeamPairs = findSameTeamTriagePairs(round.wordsA, round.wordsB);
+  if (sameTeamPairs.length > 0) {
+    round.triagePairs = sameTeamPairs;
+    round.triageIndex = 0;
     round.reviewCursor = null;
-    room.phase = 'FINAL_TOUCHES';
-  } else {
-    round.reviewCursor = firstPending;
-    room.phase = 'REVIEW';
+    room.phase = 'TRIAGE';
+    room.updatedAt = now;
+    return;
   }
-  room.updatedAt = now;
+
+  // Stage 1B: Suspected cross-team equivalents
+  const crossTeamPairs = findCrossTeamTriagePairs(round.wordsA, round.wordsB);
+  if (crossTeamPairs.length > 0) {
+    round.triagePairs = crossTeamPairs;
+    round.triageIndex = 0;
+    round.reviewCursor = null;
+    room.phase = 'TRIAGE';
+    room.updatedAt = now;
+    return;
+  }
+
+  // No suspect pairs -> jump directly to Stage 2 (word-by-word REVIEW or FINAL_TOUCHES)
+  enterPostTriageReview(room, now);
+}
+
+export function resolveTriagePair(
+  room: ServerRoomState,
+  actorDeviceId: string,
+  params: { pairId: string; action: TriageDecisionAction },
+  now = Date.now(),
+): { movedToReview: boolean; movedToFinalTouches: boolean } {
+  assertHost(room, actorDeviceId);
+  if (room.phase !== 'TRIAGE' || !room.currentRound) {
+    throw new EngineError('INVALID_PHASE', 'A sala não está na etapa de triagem.');
+  }
+
+  const round = room.currentRound;
+  const pairs = round.triagePairs ?? [];
+  const idx = round.triageIndex ?? 0;
+  const activePair = pairs[idx];
+  if (!activePair || activePair.id !== params.pairId) {
+    throw new EngineError('TRIAGE_PAIR_MISMATCH', 'Este par não é o que está em triagem.');
+  }
+
+  const wordA = findWordById(round, activePair.wordAId);
+  const wordB = findWordById(round, activePair.wordBId);
+  if (!wordA || !wordB) {
+    throw new EngineError('WORD_NOT_FOUND', 'Palavra não encontrada na rodada.');
+  }
+
+  if (activePair.kind === 'SAME_TEAM') {
+    if (
+      params.action !== 'keep_first' &&
+      params.action !== 'keep_second' &&
+      params.action !== 'keep_both'
+    ) {
+      throw new EngineError('INVALID_ACTION', 'Ação inválida para triagem da mesma equipe.');
+    }
+    if (params.action === 'keep_first') {
+      wordB.status = 'BLOCKED';
+      wordB.autoConfirmedMatch = false;
+    } else if (params.action === 'keep_second') {
+      wordA.status = 'BLOCKED';
+      wordA.autoConfirmedMatch = false;
+    }
+  } else {
+    if (params.action !== 'same' && params.action !== 'different') {
+      throw new EngineError('INVALID_ACTION', 'Ação inválida para triagem entre equipes.');
+    }
+    if (params.action === 'same') {
+      wordB.normalizedKey = wordA.normalizedKey;
+      wordA.status = 'APPROVED';
+      wordB.status = 'APPROVED';
+      wordA.autoConfirmedMatch = true;
+      wordB.autoConfirmedMatch = true;
+    }
+  }
+
+  // Advance to next still-valid pair in current triage stage
+  let nextIdx = idx + 1;
+  while (nextIdx < pairs.length && !isTriagePairStillValid(round, pairs[nextIdx]!)) {
+    nextIdx += 1;
+  }
+
+  if (nextIdx < pairs.length) {
+    round.triageIndex = nextIdx;
+    room.updatedAt = now;
+    return { movedToReview: false, movedToFinalTouches: false };
+  }
+
+  // If Stage 1A (SAME_TEAM) just finished, compute Stage 1B (CROSS_TEAM) on remaining live words
+  if (activePair.kind === 'SAME_TEAM') {
+    const crossTeamPairs = findCrossTeamTriagePairs(round.wordsA, round.wordsB);
+    if (crossTeamPairs.length > 0) {
+      round.triagePairs = crossTeamPairs;
+      round.triageIndex = 0;
+      room.updatedAt = now;
+      return { movedToReview: false, movedToFinalTouches: false };
+    }
+  }
+
+  // Triage finished -> transition to REVIEW or FINAL_TOUCHES
+  const nextPhase = enterPostTriageReview(room, now);
+  return {
+    movedToReview: nextPhase === 'REVIEW',
+    movedToFinalTouches: nextPhase === 'FINAL_TOUCHES',
+  };
 }
 
 function getTeamWordList(round: ActiveRoundState, teamId: TeamId): SubmittedWord[] {
@@ -1128,6 +1274,7 @@ export function projectRoomSnapshot(
         else wordsB = r.wordsB;
       }
     } else if (
+      room.phase === 'TRIAGE' ||
       room.phase === 'REVIEW' ||
       room.phase === 'FINAL_TOUCHES' ||
       room.phase === 'SCORING' ||
@@ -1136,6 +1283,14 @@ export function projectRoomSnapshot(
       wordsA = r.wordsA;
       wordsB = r.wordsB;
     }
+
+    const triagePairs = room.phase === 'TRIAGE' ? r.triagePairs ?? [] : [];
+    const triageIdx = room.phase === 'TRIAGE' ? r.triageIndex ?? 0 : 0;
+    const activeTriagePair = triagePairs[triageIdx] ?? null;
+    const triageRemainingCount =
+      room.phase === 'TRIAGE'
+        ? triagePairs.slice(triageIdx).filter((p) => isTriagePairStillValid(r, p)).length
+        : 0;
 
     currentRoundView = {
       roundNumber: r.roundNumber,
@@ -1150,6 +1305,8 @@ export function projectRoomSnapshot(
       wordsA,
       wordsB,
       graceSubmittedDeviceIds: r.graceSubmittedDeviceIds,
+      triagePair: activeTriagePair,
+      triageRemainingCount,
       reviewCursor: r.reviewCursor,
       scoring: r.scoring,
       letterRollNonce: r.letterRollNonce,

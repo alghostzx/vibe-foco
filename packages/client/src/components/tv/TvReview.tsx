@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, X, Sparkles, SlidersHorizontal, Link2, Clock } from 'lucide-react';
+import { Check, X, Sparkles, SlidersHorizontal, Link2, Clock, Scale } from 'lucide-react';
 import {
   getDeviceIcon,
   getTeamColor,
@@ -30,7 +30,9 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedIm
   const viewport = useViewportMetrics();
   const wordRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
+  const isTriage = snapshot.phase === 'TRIAGE';
   const isFinalTouches = snapshot.phase === 'FINAL_TOUCHES';
+  const triagePair = isTriage ? round?.triagePair ?? null : null;
   const cursor = round?.reviewCursor ?? null;
   const activeTeamId = cursor ? cursor.teamOrder[cursor.teamIndex] : null;
   const activeWordList =
@@ -41,14 +43,24 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedIm
         : [];
   const activeWord = cursor ? activeWordList[cursor.wordIndex] ?? null : null;
 
-  // Automatically scroll the word list on TV to keep the word under review centered
+  const allRoundWords = round ? [...round.wordsA, ...round.wordsB] : [];
+  const triageWordA = triagePair
+    ? allRoundWords.find((w) => w.id === triagePair.wordAId) ?? null
+    : null;
+  const triageWordB = triagePair
+    ? allRoundWords.find((w) => w.id === triagePair.wordBId) ?? null
+    : null;
+
+  const scrollTargetId = triageWordA?.id ?? activeWord?.id ?? null;
+
+  // Automatically scroll the word list on TV to keep the active review/triage word centered
   useEffect(() => {
-    if (!activeWord?.id) return;
-    const el = wordRefs.current.get(activeWord.id);
+    if (!scrollTargetId) return;
+    const el = wordRefs.current.get(scrollTargetId);
     if (el && typeof el.scrollIntoView === 'function') {
       el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
     }
-  }, [activeWord?.id]);
+  }, [scrollTargetId]);
 
   if (!round) return null;
 
@@ -150,7 +162,10 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedIm
             </div>
           ) : (
             words.map((w) => {
-              const isCurrent = activeWord?.id === w.id;
+              const isCurrent =
+                activeWord?.id === w.id ||
+                triageWordA?.id === w.id ||
+                triageWordB?.id === w.id;
               const dev = deviceMap.get(w.deviceId);
               const icon = dev ? getDeviceIcon(dev.iconId) : null;
               return (
@@ -201,7 +216,14 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedIm
           </div>
           <div className="min-w-0">
             <h1 className="font-display text-xl xl:text-3xl font-bold text-cream flex items-center gap-2">
-              {isFinalTouches ? (
+              {isTriage ? (
+                <>
+                  <Scale className="w-5 h-5 xl:w-6 xl:h-6 text-brand-gold shrink-0" />
+                  {triagePair?.kind === 'SAME_TEAM'
+                    ? 'Triagem — Possível Repetição'
+                    : 'Triagem — São a Mesma Coisa?'}
+                </>
+              ) : isFinalTouches ? (
                 <>
                   <SlidersHorizontal className="w-5 h-5 xl:w-6 xl:h-6 text-brand-gold shrink-0" />
                   Ajustes Finais do Anfitrião
@@ -211,31 +233,78 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedIm
               )}
             </h1>
             <p className="text-xs sm:text-sm text-cream/70 font-semibold">
-              {isFinalTouches
-                ? 'O anfitrião pode revisar qualquer palavra antes de iniciar a contagem animada!'
-                : 'Palavras idênticas já vêm auto-confirmadas! Jogadores podem mandar reações pelo celular.'}
+              {isTriage
+                ? 'O anfitrião decide se as palavras parecidas são equivalentes! Jogadores já podem mandar reações.'
+                : isFinalTouches
+                  ? 'O anfitrião pode revisar qualquer palavra antes de iniciar a contagem animada!'
+                  : 'Palavras idênticas já vêm auto-confirmadas! Jogadores podem mandar reações pelo celular.'}
             </p>
           </div>
         </div>
 
-        {activeWord && (
+        {isTriage && triagePair && triageWordA && triageWordB ? (
           <motion.div
-            key={activeWord.id}
-            initial={{ scale: 0.9, opacity: 0 }}
+            key={triagePair.id}
+            initial={{ scale: 0.92, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            data-testid="tv-review-current-word"
-            className="party-card rounded-2xl px-6 py-3 border-brand-gold text-center max-w-xl min-w-[240px] flex flex-col items-center justify-center shrink-0"
+            data-testid="tv-triage-card"
+            className="party-card rounded-2xl px-5 py-3 border-brand-gold flex flex-col items-center gap-1.5 max-w-2xl shrink-0"
           >
-            <div className="text-[11px] uppercase tracking-widest text-brand-gold font-bold leading-tight">
-              Em Conferência
+            <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider font-bold">
+              <span className="text-brand-gold">
+                {triagePair.kind === 'SAME_TEAM'
+                  ? `Mesma Equipe (${snapshot.teams[triagePair.teamA].name})`
+                  : 'Entre Equipes'}
+              </span>
+              <span className="rounded-full bg-white/10 px-2 py-0.5 text-cyan-200 normal-case tracking-normal">
+                {triagePair.reasonLabel}
+              </span>
+              {round.triageRemainingCount > 1 && (
+                <span className="text-cream/60 normal-case tracking-normal">
+                  ({round.triageRemainingCount} restantes)
+                </span>
+              )}
             </div>
-            <div className="w-full flex items-center justify-center mt-0.5">
-              <AutoFitWord
-                text={activeWord.displayText}
-                className="font-display text-2xl xl:text-3xl font-bold text-cream"
-              />
+            <div className="flex items-center gap-3 flex-wrap justify-center">
+              <span
+                className="rounded-xl px-3.5 py-1 font-display text-xl xl:text-2xl font-bold text-white"
+                style={{
+                  backgroundColor: getTeamColor(snapshot.teams[triagePair.teamA].colorId).primary,
+                }}
+              >
+                {triageWordA.displayText}
+              </span>
+              <span className="font-display text-lg font-bold text-brand-gold">⚡</span>
+              <span
+                className="rounded-xl px-3.5 py-1 font-display text-xl xl:text-2xl font-bold text-white"
+                style={{
+                  backgroundColor: getTeamColor(snapshot.teams[triagePair.teamB].colorId).primary,
+                }}
+              >
+                {triageWordB.displayText}
+              </span>
             </div>
           </motion.div>
+        ) : (
+          activeWord && (
+            <motion.div
+              key={activeWord.id}
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              data-testid="tv-review-current-word"
+              className="party-card rounded-2xl px-6 py-3 border-brand-gold text-center max-w-xl min-w-[240px] flex flex-col items-center justify-center shrink-0"
+            >
+              <div className="text-[11px] uppercase tracking-widest text-brand-gold font-bold leading-tight">
+                Em Conferência
+              </div>
+              <div className="w-full flex items-center justify-center mt-0.5">
+                <AutoFitWord
+                  text={activeWord.displayText}
+                  className="font-display text-2xl xl:text-3xl font-bold text-cream"
+                />
+              </div>
+            </motion.div>
+          )
         )}
       </header>
 

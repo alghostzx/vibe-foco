@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, X, Pencil, Sparkles, Play, Link2, ListChecks, Clock } from 'lucide-react';
+import { Check, X, Pencil, Sparkles, Play, Link2, ListChecks, Clock, Scale } from 'lucide-react';
 import {
   getTeamColor,
   MAX_WORD_LENGTH,
@@ -7,6 +7,7 @@ import {
   type ClientRoomSnapshot,
   type SubmittedWord,
   type TeamId,
+  type TriageDecisionAction,
 } from '@vibe-foco/shared';
 import { useViewportMetrics } from '../../hooks/useViewport.js';
 import { AutoFitWord } from '../common/AutoFitWord.js';
@@ -15,6 +16,10 @@ import { FullscreenButton } from '../common/FullscreenButton.js';
 
 interface MobileReviewHostProps {
   snapshot: ClientRoomSnapshot;
+  onResolveTriage?: (
+    pairId: string,
+    action: TriageDecisionAction,
+  ) => Promise<{ error?: string }>;
   onReviewDecision: (
     mode: 'review' | 'finalTouch',
     wordId: string,
@@ -26,6 +31,7 @@ interface MobileReviewHostProps {
 
 export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
   snapshot,
+  onResolveTriage,
   onReviewDecision,
   onStartScoring,
 }) => {
@@ -39,7 +45,9 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
 
   const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
+  const isTriage = snapshot.phase === 'TRIAGE';
   const isFinalTouches = snapshot.phase === 'FINAL_TOUCHES';
+  const triagePair = isTriage ? round?.triagePair ?? null : null;
   const cursor = round?.reviewCursor ?? null;
   const activeTeamId = cursor ? cursor.teamOrder[cursor.teamIndex] : null;
   const activeList =
@@ -50,16 +58,35 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
         : [];
   const currentWord = cursor ? activeList[cursor.wordIndex] ?? null : null;
 
-  // Keep the host's complete reference list auto-scrolled to the word currently under review
+  const allWords = round ? [...round.wordsA, ...round.wordsB] : [];
+  const triageWordA = triagePair
+    ? allWords.find((w) => w.id === triagePair.wordAId) ?? null
+    : null;
+  const triageWordB = triagePair
+    ? allWords.find((w) => w.id === triagePair.wordBId) ?? null
+    : null;
+
+  const scrollTargetId = triageWordA?.id ?? currentWord?.id ?? null;
+
+  // Keep the host's complete reference list auto-scrolled to the active review/triage word
   useEffect(() => {
-    if (!currentWord?.id) return;
-    const el = itemRefs.current.get(currentWord.id);
+    if (!scrollTargetId) return;
+    const el = itemRefs.current.get(scrollTargetId);
     if (el && typeof el.scrollIntoView === 'function') {
       el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
-  }, [currentWord?.id]);
+  }, [scrollTargetId]);
 
   if (!round) return null;
+
+  const runTriageDecision = async (pairId: string, action: TriageDecisionAction) => {
+    if (!onResolveTriage) return;
+    setNotice(null);
+    setBusy(true);
+    const res = await onResolveTriage(pairId, action);
+    setBusy(false);
+    if (res.error) setNotice(res.error);
+  };
 
   const runDecision = async (
     mode: 'review' | 'finalTouch',
@@ -163,7 +190,13 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
           <SheriffBadge className="w-6 h-6 shrink-0" />
           <div className="min-w-0">
             <div className="font-display text-base font-bold text-brand-gold leading-tight truncate">
-              {isFinalTouches ? 'Ajustes Finais' : 'Apuração — Anfitrião'}
+              {isTriage
+                ? triagePair?.kind === 'SAME_TEAM'
+                  ? 'Triagem — Mesma Equipe'
+                  : 'Triagem — São a Mesma Coisa?'
+                : isFinalTouches
+                  ? 'Ajustes Finais'
+                  : 'Apuração — Anfitrião'}
             </div>
             <div className="text-[11px] text-cream/70 font-bold">
               Rodada {round.roundNumber} • Letra {round.letter}
@@ -183,8 +216,120 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
         </div>
       )}
 
+      {/* STAGE 1 TRIAGE ACTION PAD (Same-Team duplicates & Cross-Team equivalents) */}
+      {isTriage && triagePair && triageWordA && triageWordB && (
+        <section data-testid="host-triage-pad" className="space-y-2.5 shrink-0">
+          <div className="party-card rounded-2xl p-3.5 border-2 border-brand-gold/80 space-y-2.5 text-center">
+            <div className="flex items-center justify-center gap-2 flex-wrap text-[11px] font-bold">
+              <span className="inline-flex items-center gap-1 text-brand-gold uppercase tracking-wider">
+                <Scale className="w-3.5 h-3.5" />
+                {triagePair.kind === 'SAME_TEAM'
+                  ? `Mesma equipe • ${snapshot.teams[triagePair.teamA].name}`
+                  : 'Equipes opostas'}
+              </span>
+              <span className="rounded-full bg-white/10 px-2 py-0.5 text-cyan-200">
+                {triagePair.reasonLabel}
+              </span>
+              {round.triageRemainingCount > 1 && (
+                <span className="text-cream/60">({round.triageRemainingCount} restantes)</span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div
+                className="rounded-xl p-2.5 border-2 min-w-0"
+                style={{
+                  backgroundColor: `${getTeamColor(snapshot.teams[triagePair.teamA].colorId).primary}24`,
+                  borderColor: getTeamColor(snapshot.teams[triagePair.teamA].colorId).primary,
+                }}
+              >
+                <div className="text-[10px] font-bold text-cream/70 truncate">
+                  {snapshot.teams[triagePair.teamA].name}
+                </div>
+                <AutoFitWord
+                  text={triageWordA.displayText}
+                  className="font-display text-lg font-bold text-cream mt-0.5"
+                />
+              </div>
+              <div
+                className="rounded-xl p-2.5 border-2 min-w-0"
+                style={{
+                  backgroundColor: `${getTeamColor(snapshot.teams[triagePair.teamB].colorId).primary}24`,
+                  borderColor: getTeamColor(snapshot.teams[triagePair.teamB].colorId).primary,
+                }}
+              >
+                <div className="text-[10px] font-bold text-cream/70 truncate">
+                  {snapshot.teams[triagePair.teamB].name}
+                </div>
+                <AutoFitWord
+                  text={triageWordB.displayText}
+                  className="font-display text-lg font-bold text-cream mt-0.5"
+                />
+              </div>
+            </div>
+          </div>
+
+          {triagePair.kind === 'SAME_TEAM' ? (
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  data-testid="btn-triage-keep-first"
+                  onClick={() => void runTriageDecision(triagePair.id, 'keep_first')}
+                  className="cursor-pointer rounded-2xl bg-brand-teal hover:bg-cyan-500 py-2.5 px-2 font-display text-sm font-bold text-white tile-shadow truncate"
+                >
+                  Manter “{triageWordA.displayText}”
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  data-testid="btn-triage-keep-second"
+                  onClick={() => void runTriageDecision(triagePair.id, 'keep_second')}
+                  className="cursor-pointer rounded-2xl bg-brand-tangerine hover:bg-orange-400 py-2.5 px-2 font-display text-sm font-bold text-white tile-shadow truncate"
+                >
+                  Manter “{triageWordB.displayText}”
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                data-testid="btn-triage-keep-both"
+                onClick={() => void runTriageDecision(triagePair.id, 'keep_both')}
+                className="w-full cursor-pointer rounded-2xl bg-white/15 hover:bg-white/25 py-2.5 font-display text-sm font-bold text-cream"
+              >
+                São diferentes (manter ambas)
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                data-testid="btn-triage-same"
+                onClick={() => void runTriageDecision(triagePair.id, 'same')}
+                className="cursor-pointer rounded-2xl bg-emerald-500 hover:bg-emerald-400 py-3 px-2 font-display text-base font-bold text-plum-950 tile-shadow flex items-center justify-center gap-1.5"
+              >
+                <Link2 className="w-4 h-4 stroke-[3]" />
+                Sim, iguais!
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                data-testid="btn-triage-different"
+                onClick={() => void runTriageDecision(triagePair.id, 'different')}
+                className="cursor-pointer rounded-2xl bg-white/15 hover:bg-white/25 py-3 px-2 font-display text-base font-bold text-cream tile-shadow flex items-center justify-center gap-1.5"
+              >
+                <X className="w-4 h-4 stroke-[3]" />
+                Diferentes
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* ACTIVE WORD ACTION PAD (during word-by-word REVIEW) */}
-      {!isFinalTouches && currentWord && activeTeamId && (
+      {!isTriage && !isFinalTouches && currentWord && activeTeamId && (
         <section className="space-y-2.5 shrink-0">
           <div
             className="rounded-2xl p-3.5 text-center border-2 space-y-1"
@@ -347,7 +492,10 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
                     <div className="text-xs text-cream/50 py-1">Nenhuma palavra.</div>
                   ) : (
                     words.map((w) => {
-                      const isActive = currentWord?.id === w.id;
+                      const isActive =
+                        currentWord?.id === w.id ||
+                        triageWordA?.id === w.id ||
+                        triageWordB?.id === w.id;
                       return (
                         <div
                           key={w.id}

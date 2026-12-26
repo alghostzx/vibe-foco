@@ -189,7 +189,14 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
 
         {pairs.length > 0 && (
           <div className="text-sm text-cream/70 font-bold">
-            Anuladas por antimatéria: {pairs.map((p) => p.wordA.displayText).join(', ')}
+            Anuladas por antimatéria:{' '}
+            {pairs
+              .map((p) =>
+                p.wordA.displayText.toLowerCase() === p.wordB.displayText.toLowerCase()
+                  ? p.wordA.displayText
+                  : `${p.wordA.displayText} ↔ ${p.wordB.displayText}`,
+              )
+              .join(', ')}
           </div>
         )}
       </div>

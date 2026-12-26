@@ -15,6 +15,7 @@ import {
   SendEmotePayloadSchema,
   SubmitWordPayloadSchema,
   TransferHostPayloadSchema,
+  TriageDecisionPayloadSchema,
   TvAttachPayloadSchema,
   TvPreloadStatusPayloadSchema,
   UpdateSettingsPayloadSchema,
@@ -39,6 +40,7 @@ import {
   pickRoundLetter,
   prepareNextRound,
   projectRoomSnapshot,
+  resolveTriagePair,
   restartRoomToLobby,
   reviewCurrentWord,
   startMatch,
@@ -527,6 +529,30 @@ export function attachSocketGateway(
       }
     });
 
+    socket.on('host:resolveTriage', (raw, ack) => {
+      try {
+        const { room, deviceId } = requireBoundRoom();
+        const parsed = TriageDecisionPayloadSchema.safeParse(raw);
+        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Decisão de triagem inválida.');
+        const res = resolveTriagePair(room, deviceId, parsed.data);
+        roomManager.notifyUpdate(room.code);
+        if (parsed.data.action === 'keep_first' || parsed.data.action === 'keep_second') {
+          roomManager.emitSfx(room.code, 'word_blocked');
+        } else if (parsed.data.action === 'same') {
+          roomManager.emitSfx(room.code, 'word_approved');
+        } else {
+          roomManager.emitSfx(room.code, 'word_corrected');
+        }
+        ack?.({
+          ok: true,
+          movedToReview: res.movedToReview,
+          movedToFinalTouches: res.movedToFinalTouches,
+        });
+      } catch (err) {
+        handleError(err, ack);
+      }
+    });
+
     socket.on('host:reviewWord', (raw, ack) => {
       try {
         const { room, deviceId } = requireBoundRoom();
@@ -655,7 +681,11 @@ export function attachSocketGateway(
     socket.on('review:emote', (raw, ack) => {
       try {
         const { room, deviceId } = requireBoundRoom();
-        if (room.phase !== 'REVIEW' && room.phase !== 'FINAL_TOUCHES') {
+        if (
+          room.phase !== 'TRIAGE' &&
+          room.phase !== 'REVIEW' &&
+          room.phase !== 'FINAL_TOUCHES'
+        ) {
           throw new EngineError('INVALID_PHASE', 'Emotes só podem ser enviados durante a apuração.');
         }
         if (room.hostDeviceId === deviceId) {
