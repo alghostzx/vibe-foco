@@ -49,6 +49,14 @@
   min-height: var(--app-vh, 100dvh);
 }
 
+.mobile-fixed-viewport {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--app-offset-top, 0px);
+  height: var(--app-vh, 100dvh);
+}
+
 .app-min-viewport {
   min-height: var(--app-vh, 100dvh);
 }

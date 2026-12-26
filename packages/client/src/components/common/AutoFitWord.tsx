@@ -40,7 +40,7 @@ export const AutoFitWord: React.FC<AutoFitWordProps> = ({ text, className = '' }
     <div
       ref={containerRef}
       data-marquee={shouldSlide ? 'true' : 'false'}
-      className="min-w-0 flex-1 overflow-hidden"
+      className="min-w-0 flex-1 overflow-x-hidden overflow-y-visible py-0.5"
     >
       <span
         ref={textRef}
@@ -52,7 +52,7 @@ export const AutoFitWord: React.FC<AutoFitWordProps> = ({ text, className = '' }
               } as React.CSSProperties)
             : undefined
         }
-        className={`inline-block whitespace-normal leading-snug ${
+        className={`inline-block whitespace-normal leading-normal ${
           shouldSlide ? 'word-pingpong will-change-transform' : ''
         } ${className}`}
       >

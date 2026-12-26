@@ -92,6 +92,15 @@ describe('room codes and shared constants', () => {
     expect(DEFAULT_DRAW_ALPHABET).not.toContain('Y');
     expect(TEAM_COLORS.length).toBeGreaterThanOrEqual(8);
     expect(DEVICE_ICONS.length).toBeGreaterThanOrEqual(20);
-    expect(REVIEW_EMOTES.length).toBe(8);
+    expect(REVIEW_EMOTES.map((e) => e.emoji)).toEqual([
+      '😂',
+      '👏',
+      '🤡',
+      '🤬',
+      '🔥',
+      '😱',
+      '🧠',
+      '💩',
+    ]);
   });
 });

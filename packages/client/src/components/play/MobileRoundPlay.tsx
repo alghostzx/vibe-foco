@@ -7,7 +7,7 @@ import {
   type ClientRoomSnapshot,
   type TeamId,
 } from '@vibe-foco/shared';
-import { useViewportMetrics } from '../../hooks/useViewport.js';
+import { syncViewportCssVars, useViewportMetrics } from '../../hooks/useViewport.js';
 import { SheriffBadge } from '../common/BrandLogo.js';
 import { FullscreenButton } from '../common/FullscreenButton.js';
 
@@ -34,7 +34,6 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
   const [text, setText] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'error' | 'ok'; msg: string } | null>(null);
   const [graceLocked, setGraceLocked] = useState(false);
-  const [sending, setSending] = useState(false);
 
   const firstKeystrokeAtRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -63,7 +62,13 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
 
   const myWords = teamId === 'A' ? round.wordsA : round.wordsB;
   const isGrace = snapshot.phase === 'GRACE_PERIOD';
-  const inputDisabled = (isGrace && graceLocked) || sending;
+  const inputLocked = isGrace && graceLocked;
+
+  const keepInputFocused = () => {
+    if (!inputLocked) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+  };
 
   const handleInputChange = (val: string) => {
     const capped = val.slice(0, MAX_WORD_LENGTH);
@@ -81,34 +86,39 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (inputDisabled) return;
+    if (inputLocked) return;
 
-    const validation = validateWordSubmission(text, round.letter);
+    const currentText = text;
+    const validation = validateWordSubmission(currentText, round.letter);
     if (!validation.ok) {
       setFeedback({ type: 'error', msg: validation.message });
+      keepInputFocused();
       return;
     }
 
     const startedAt = firstKeystrokeAtRef.current ?? Date.now() - 800;
     const typingDurationMs = Math.max(150, Date.now() - startedAt);
 
-    setSending(true);
-    const errMsg = await onSubmitWord(text, typingDurationMs);
-    setSending(false);
-
-    if (errMsg) {
-      setFeedback({ type: 'error', msg: errMsg });
-      inputRef.current?.focus();
-      return;
-    }
-
+    // Clear input synchronously so fast typists can keep typing immediately with zero lag
+    // and duplicate words are automatically cleared without ever dismissing the mobile keyboard.
     setText('');
     firstKeystrokeAtRef.current = null;
-    setFeedback({ type: 'ok', msg: `"${validation.displayText}" enviada!` });
     if (isGrace) {
       setGraceLocked(true);
     } else {
-      inputRef.current?.focus();
+      keepInputFocused();
+    }
+
+    const errMsg = await onSubmitWord(currentText, typingDurationMs);
+    if (errMsg) {
+      setFeedback({ type: 'error', msg: errMsg });
+      keepInputFocused();
+      return;
+    }
+
+    setFeedback({ type: 'ok', msg: `"${validation.displayText}" enviada!` });
+    if (!isGrace) {
+      keepInputFocused();
     }
   };
 
@@ -116,7 +126,7 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
     <div
       data-testid="mobile-round-play"
       style={{ backgroundColor: palette.lightBg, color: palette.textOnLight }}
-      className="app-viewport flex flex-col overflow-hidden"
+      className="mobile-fixed-viewport flex flex-col overflow-hidden"
     >
       {/* Top Team Bar (compacts smoothly when virtual keyboard opens) */}
       <header
@@ -166,7 +176,7 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
       {isGrace && (
         <div
           data-testid="mobile-grace-banner"
-          className={`px-4 py-2.5 text-center text-sm font-bold flex items-center justify-center gap-2 ${
+          className={`px-4 py-2 text-center text-sm font-bold flex items-center justify-center gap-2 shrink-0 ${
             graceLocked
               ? 'bg-red-600 text-white'
               : 'bg-amber-400 text-plum-950 animate-pulse'
@@ -180,9 +190,9 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
       )}
 
       {/* Team Submitted Words List */}
-      <main className="flex-1 overflow-y-auto p-4 space-y-2">
+      <main className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2">
         {myWords.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center opacity-60 py-12">
+          <div className="h-full flex flex-col items-center justify-center text-center opacity-60 py-6">
             <p className="font-display text-lg font-bold">
               Olhe na TV e digite palavras com a letra "{round.letter}"!
             </p>
@@ -209,13 +219,13 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
         )}
       </main>
 
-      {/* Bottom Sticky Input Form */}
+      {/* Bottom Input Bar — pinned flush above keyboard with safe-area breathing room */}
       <footer
         style={{
           backgroundColor: '#ffffff',
           borderColor: palette.lightBorder,
         }}
-        className="border-t-2 p-3 space-y-2 sticky bottom-0"
+        className="border-t-2 px-3 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] space-y-2 shrink-0"
       >
         {feedback && (
           <div
@@ -233,20 +243,25 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
         )}
 
         <form onSubmit={handleSubmit} className="flex items-center gap-2">
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-0">
             <input
               ref={inputRef}
               type="text"
+              enterKeyHint="send"
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
-              disabled={inputDisabled}
+              disabled={inputLocked}
               value={text}
+              onFocus={() => {
+                syncViewportCssVars();
+                window.setTimeout(syncViewportCssVars, 220);
+              }}
               onChange={(e) => handleInputChange(e.target.value)}
               maxLength={MAX_WORD_LENGTH}
               placeholder={
-                inputDisabled
+                inputLocked
                   ? 'Envio bloqueado'
                   : `Palavra com "${round.letter}"...`
               }
@@ -254,17 +269,19 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
               style={{ borderColor: palette.primary }}
               className="w-full rounded-2xl border-2 bg-white px-4 py-3 pr-12 text-base font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
             />
-            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">
+            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 pointer-events-none">
               {text.length}/{MAX_WORD_LENGTH}
             </span>
           </div>
 
           <button
             type="submit"
-            disabled={inputDisabled || text.trim().length === 0}
+            disabled={inputLocked || text.trim().length === 0}
+            onMouseDown={(e) => e.preventDefault()}
+            onPointerDown={(e) => e.preventDefault()}
             data-testid="btn-submit-word"
             style={{ backgroundColor: palette.primary, color: palette.textOnPrimary }}
-            className="cursor-pointer rounded-2xl px-4 py-3.5 font-display font-bold shadow-md disabled:opacity-40 flex items-center justify-center"
+            className="cursor-pointer rounded-2xl px-4 py-3.5 font-display font-bold shadow-md disabled:opacity-40 flex items-center justify-center shrink-0"
             aria-label="Enviar palavra"
           >
             <Send className="w-5 h-5" />

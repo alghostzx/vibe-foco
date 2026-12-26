@@ -12,9 +12,16 @@ import {
 import { useViewportMetrics } from '../../hooks/useViewport.js';
 import { AutoFitWord } from '../common/AutoFitWord.js';
 
+export interface FloatingEmoteInstance extends EmoteBurstEvent {
+  leftPct?: number;
+  driftX?: number;
+  peakScale?: number;
+  durationSec?: number;
+}
+
 interface TvReviewProps {
   snapshot: ClientRoomSnapshot;
-  emotes: EmoteBurstEvent[];
+  emotes: FloatingEmoteInstance[];
 }
 
 export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
@@ -191,18 +198,20 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
         {activeWord && (
           <motion.div
             key={activeWord.id}
-            initial={{ scale: 0.85, opacity: 0 }}
+            initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             data-testid="tv-review-current-word"
-            className="party-card rounded-2xl px-5 py-2 border-brand-gold text-center max-w-md min-w-[200px]"
+            className="party-card rounded-2xl px-6 py-3 border-brand-gold text-center max-w-xl min-w-[240px] flex flex-col items-center justify-center shrink-0"
           >
-            <div className="text-[11px] uppercase tracking-widest text-brand-gold font-bold">
+            <div className="text-[11px] uppercase tracking-widest text-brand-gold font-bold leading-tight">
               Em Conferência
             </div>
-            <AutoFitWord
-              text={activeWord.displayText}
-              className="font-display text-2xl xl:text-3xl font-bold text-cream"
-            />
+            <div className="w-full flex items-center justify-center mt-0.5">
+              <AutoFitWord
+                text={activeWord.displayText}
+                className="font-display text-2xl xl:text-3xl font-bold text-cream"
+              />
+            </div>
           </motion.div>
         )}
       </header>
@@ -234,35 +243,34 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
         </div>
       </div>
 
-      {/* Floating Whimsical Emotes Layer */}
+      {/* Floating Google-Meet-Style Pure Emoji Reactions (100% independent per reaction) */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden z-40">
         <AnimatePresence>
-          {emotes.map((em, idx) => {
-            const leftPct = 10 + ((idx * 17 + (em.timestamp % 70)) % 76);
-            const icon = getDeviceIcon(em.iconId);
+          {emotes.map((em) => {
+            const leftPct = em.leftPct ?? 50;
+            const driftX = em.driftX ?? 0;
+            const peakScale = em.peakScale ?? 1.15;
+            const durationSec = em.durationSec ?? 3.1;
             return (
               <motion.div
                 key={em.id}
                 data-testid="tv-floating-emote"
-                initial={{ y: 40, opacity: 0, scale: 0.6 }}
+                initial={{ y: 40, x: 0, opacity: 0, scale: 0.65 }}
                 animate={{
-                  y: '-78vh',
+                  y: '-82vh',
+                  x: [0, driftX * 0.6, -driftX * 0.4, driftX],
                   opacity: [0, 1, 1, 0],
-                  scale: [0.75, 1.25, 1.08, 0.92],
-                  x: [0, 22, -22, 12],
+                  scale: [0.7, peakScale, 1.05, 0.9],
                 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 3.1, ease: 'easeOut' }}
+                transition={{ duration: durationSec, ease: 'easeOut' }}
                 style={{ left: `${leftPct}%` }}
-                className="absolute bottom-4 flex flex-col items-center"
+                className="absolute bottom-4 select-none"
+                aria-label={em.label}
               >
-                <div className="rounded-full bg-plum-900/95 border-2 border-brand-gold/60 px-4 py-2 shadow-2xl flex items-center gap-2">
-                  <span className="text-4xl leading-none">{em.emoji}</span>
-                  <span className="text-xs font-display font-bold text-cream whitespace-nowrap">
-                    {em.label}
-                  </span>
-                  <span className="text-lg">{icon.emoji}</span>
-                </div>
+                <span className="block text-6xl xl:text-7xl leading-none drop-shadow-[0_6px_14px_rgba(0,0,0,0.48)]">
+                  {em.emoji}
+                </span>
               </motion.div>
             );
           })}

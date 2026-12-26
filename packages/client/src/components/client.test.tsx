@@ -121,11 +121,25 @@ describe('Client UI Components', () => {
     expect(onSubmitWord).not.toHaveBeenCalled();
     expect(screen.getByTestId('word-feedback')).toHaveTextContent(/começar com a letra "A"/i);
 
-    // Accented valid word accepted
+    // Accented valid word accepted, input remains enabled & focused
+    input.focus();
     fireEvent.change(input, { target: { value: 'árvore' } });
     fireEvent.click(submitBtn);
     await waitFor(() => expect(onSubmitWord).toHaveBeenCalledTimes(1));
     expect(onSubmitWord.mock.calls[0]![0]).toBe('árvore');
+    expect(input).not.toBeDisabled();
+    expect(input.value).toBe('');
+    expect(document.activeElement).toBe(input);
+
+    // Duplicate word error clears the input field while keeping focus intact
+    onSubmitWord.mockResolvedValueOnce('A palavra "árvore" já foi enviada pela sua equipe!');
+    fireEvent.change(input, { target: { value: 'arvore' } });
+    fireEvent.click(submitBtn);
+    await waitFor(() =>
+      expect(screen.getByTestId('word-feedback')).toHaveTextContent(/já foi enviada/i),
+    );
+    expect(input.value).toBe('');
+    expect(document.activeElement).toBe(input);
 
     // Entering GRACE_PERIOD with empty field locks immediately
     rerender(
@@ -199,11 +213,25 @@ describe('Client UI Components', () => {
             id: 'em_1',
             emoteId: 'fire',
             emoji: '🔥',
-            label: 'Genial!',
+            label: 'Fogo',
             deviceId: 'dev_2',
             iconId: 'robot',
             teamId: 'B',
             timestamp: Date.now(),
+            leftPct: 24,
+            driftX: 12,
+          },
+          {
+            id: 'em_2',
+            emoteId: 'brain',
+            emoji: '🧠',
+            label: 'Cérebro',
+            deviceId: 'dev_2',
+            iconId: 'robot',
+            teamId: 'B',
+            timestamp: Date.now(),
+            leftPct: 72,
+            driftX: -18,
           },
         ]}
       />,
@@ -212,6 +240,14 @@ describe('Client UI Components', () => {
     expect(screen.getByText('Aprovada')).toBeInTheDocument();
     expect(screen.getByText('Corrigida e Aprovada')).toBeInTheDocument();
     expect(screen.getByText('Bloqueada')).toBeInTheDocument();
-    expect(screen.getByText('Genial!')).toBeInTheDocument();
+    // Google-Meet-style pure emojis: no visible text label or sender icon inside floating emotes
+    const floating = screen.getAllByTestId('tv-floating-emote');
+    expect(floating).toHaveLength(2);
+    expect(floating[0]).toHaveTextContent('🔥');
+    expect(floating[0]).not.toHaveTextContent('Fogo');
+    expect(floating[0]).not.toHaveTextContent('🤖');
+    expect(floating[0]).toHaveStyle({ left: '24%' });
+    expect(floating[1]).toHaveTextContent('🧠');
+    expect(floating[1]).toHaveStyle({ left: '72%' });
   });
 });

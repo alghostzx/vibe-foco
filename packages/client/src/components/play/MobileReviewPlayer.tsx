@@ -32,7 +32,7 @@ export const MobileReviewPlayer: React.FC<MobileReviewPlayerProps> = ({
     if (coolingDown) return;
     setCoolingDown(true);
     const err = await onSendEmote(emoteId);
-    setLastFeedback(err ? err : `Reação ${emoji} enviada para a TV!`);
+    setLastFeedback(err ? err : `${emoji}`);
     window.setTimeout(() => setCoolingDown(false), EMOTE_COOLDOWN_MS);
   };
 
@@ -65,24 +65,25 @@ export const MobileReviewPlayer: React.FC<MobileReviewPlayerProps> = ({
         )}
       </div>
 
-      {/* Emote Reaction Pad */}
+      {/* Pure Emoji Reaction Pad (Google Meet style, no text labels) */}
       <div className="space-y-3">
-        <div className="text-center text-sm font-bold text-cream/85">
-          {lastFeedback ?? 'Reaja ao vivo na TV! ✨'}
+        <div className="text-center text-sm font-bold text-cream/80 min-h-[1.5rem]">
+          {lastFeedback ?? 'Reaja ao vivo na TV!'}
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-4 gap-3">
           {REVIEW_EMOTES.map((em) => (
             <motion.button
               key={em.id}
               type="button"
-              whileTap={{ scale: 0.92 }}
+              whileTap={{ scale: 0.85 }}
               disabled={coolingDown}
               data-testid={`btn-emote-${em.id}`}
+              aria-label={em.label}
+              title={em.label}
               onClick={() => void handleEmote(em.id, em.emoji)}
-              className="cursor-pointer party-card rounded-2xl p-4 flex items-center justify-center gap-2.5 hover:border-brand-gold/60 disabled:opacity-50"
+              className="cursor-pointer party-card aspect-square rounded-2xl flex items-center justify-center hover:border-brand-gold/60 disabled:opacity-50"
             >
-              <span className="text-3xl">{em.emoji}</span>
-              <span className="font-display text-base font-bold text-cream">{em.label}</span>
+              <span className="text-4xl leading-none">{em.emoji}</span>
             </motion.button>
           ))}
         </div>

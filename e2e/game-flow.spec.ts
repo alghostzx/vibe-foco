@@ -65,10 +65,13 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await host.getByTestId('btn-submit-word').click();
       await expect(host.getByText('água', { exact: true })).toBeVisible();
 
-      // Same-team accent duplicate blocked
-      await host.getByTestId('input-round-word').fill('agua');
+      // Same-team accent duplicate blocked, clears input, and keeps focus on input!
+      const hostWordInput = host.getByTestId('input-round-word');
+      await hostWordInput.fill('agua');
       await host.getByTestId('btn-submit-word').click();
       await expect(host.getByTestId('word-feedback')).toContainText(/já foi enviada/i);
+      await expect(hostWordInput).toHaveValue('');
+      await expect(hostWordInput).toBeFocused();
 
       await host.getByTestId('input-round-word').fill('abacaxi');
       await host.getByTestId('btn-submit-word').click();
@@ -102,11 +105,11 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await expect(host.getByTestId('host-full-word-list')).toContainText('abacaxi');
       await expect(host.getByTestId('host-full-word-list')).toContainText('anel');
 
-      // Player B fires a whimsical emote -> TV renders it INSIDE the visible TV viewport!
+      // Player B fires a pure emoji reaction -> TV renders ONLY the emoji inside visible TV viewport!
       await playerB.getByTestId('btn-emote-fire').click();
       const floatingEmote = tv.getByTestId('tv-floating-emote').first();
       await expect(floatingEmote).toBeVisible();
-      await expect(floatingEmote).toContainText('Genial!');
+      await expect(floatingEmote).toHaveText('🔥');
       // Verify the floating emote actually animates INTO the visible 720p viewport (not off-screen below!)
       await expect
         .poll(async () => {

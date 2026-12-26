@@ -4,7 +4,6 @@ import { RotateCcw, Home } from 'lucide-react';
 import {
   normalizeRoomCode,
   type ClientRoomSnapshot,
-  type EmoteBurstEvent,
 } from '@vibe-foco/shared';
 import { soundManager } from '../audio/soundManager.js';
 import { FullscreenButton } from '../components/common/FullscreenButton.js';
@@ -13,7 +12,7 @@ import { TvGameOver } from '../components/tv/TvGameOver.js';
 import { TvInterRound } from '../components/tv/TvInterRound.js';
 import { TvLobby } from '../components/tv/TvLobby.js';
 import { TvPlaying } from '../components/tv/TvPlaying.js';
-import { TvReview } from '../components/tv/TvReview.js';
+import { TvReview, type FloatingEmoteInstance } from '../components/tv/TvReview.js';
 import { TvRoundPrep } from '../components/tv/TvRoundPrep.js';
 import { TvScoring } from '../components/tv/TvScoring.js';
 import { useWakeLock } from '../hooks/useWakeLock.js';
@@ -32,7 +31,7 @@ export const TvPage: React.FC = () => {
 
   const [snapshot, setSnapshot] = useState<ClientRoomSnapshot | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
-  const [emotes, setEmotes] = useState<EmoteBurstEvent[]>([]);
+  const [emotes, setEmotes] = useState<FloatingEmoteInstance[]>([]);
   const [recoverInput, setRecoverInput] = useState('');
 
   // Keep TV / mirrored display awake during active room session
@@ -115,10 +114,18 @@ export const TvPage: React.FC = () => {
     });
     socket.on('review:emoteBurst', (emote) => {
       soundManager.playSfx('emote-pop');
-      setEmotes((prev) => [...prev.slice(-18), emote]);
+      const durationSec = 2.8 + Math.random() * 0.7;
+      const instance: FloatingEmoteInstance = {
+        ...emote,
+        leftPct: 8 + Math.random() * 80,
+        driftX: (Math.random() - 0.5) * 70,
+        peakScale: 1.05 + Math.random() * 0.25,
+        durationSec,
+      };
+      setEmotes((prev) => [...prev.slice(-24), instance]);
       window.setTimeout(() => {
-        setEmotes((prev) => prev.filter((e) => e.id !== emote.id));
-      }, 3200);
+        setEmotes((prev) => prev.filter((e) => e.id !== instance.id));
+      }, Math.round(durationSec * 1000) + 250);
     });
     socket.on('sfx:cue', ({ cue }) => {
       const map: Record<typeof cue, Parameters<typeof soundManager.playSfx>[0]> = {

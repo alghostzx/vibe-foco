@@ -179,14 +179,14 @@ export interface ReviewEmoteOption {
 }
 
 export const REVIEW_EMOTES: readonly ReviewEmoteOption[] = [
-  { id: 'laugh', emoji: '😂', label: 'Haha!' },
-  { id: 'clap', emoji: '👏', label: 'Boa!' },
-  { id: 'sus', emoji: '🤔', label: 'Sei não...' },
-  { id: 'objection', emoji: '🚫', label: 'Contesto!' },
-  { id: 'fire', emoji: '🔥', label: 'Genial!' },
-  { id: 'shock', emoji: '😱', label: 'Uau!' },
-  { id: 'skull', emoji: '💀', label: 'Morri' },
-  { id: 'party', emoji: '🎉', label: 'Festa!' },
+  { id: 'laugh', emoji: '😂', label: 'Rindo' },
+  { id: 'clap', emoji: '👏', label: 'Palmas' },
+  { id: 'clown', emoji: '🤡', label: 'Palhaço' },
+  { id: 'rage', emoji: '🤬', label: 'Revoltado' },
+  { id: 'fire', emoji: '🔥', label: 'Fogo' },
+  { id: 'shock', emoji: '😱', label: 'Chocado' },
+  { id: 'brain', emoji: '🧠', label: 'Cérebro' },
+  { id: 'poop', emoji: '💩', label: 'Cocô' },
 ] as const;
 
 export function getReviewEmote(emoteId: string): ReviewEmoteOption | undefined {

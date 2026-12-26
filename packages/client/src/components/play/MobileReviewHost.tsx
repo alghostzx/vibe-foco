@@ -131,7 +131,7 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
   return (
     <div
       data-testid="mobile-review-host"
-      className="app-viewport stage-spotlight px-3.5 py-3 flex flex-col gap-3 overflow-hidden"
+      className="mobile-fixed-viewport stage-spotlight px-3.5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] flex flex-col gap-3 overflow-hidden"
     >
       {/* Header */}
       <header className="party-card rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 border-brand-gold/50 shrink-0">

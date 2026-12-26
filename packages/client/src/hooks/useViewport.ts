@@ -9,6 +9,9 @@ export interface ViewportMetrics {
   isShortViewport: boolean;
 }
 
+let lastMeasuredWidth = 0;
+let maxHeightForOrientation = 0;
+
 function readViewportMetrics(): ViewportMetrics {
   if (typeof window === 'undefined') {
     return {
@@ -21,11 +24,21 @@ function readViewportMetrics(): ViewportMetrics {
     };
   }
   const vv = window.visualViewport;
-  const width = Math.round(vv?.width ?? window.innerWidth);
-  const height = Math.round(vv?.height ?? window.innerHeight);
-  const offsetTop = Math.round(vv?.offsetTop ?? 0);
-  const layoutHeight = window.innerHeight || height;
-  const keyboardOpen = layoutHeight - height > 120;
+  const innerW = window.innerWidth || 1280;
+  const innerH = window.innerHeight || 720;
+  const width = Math.round(vv ? Math.min(innerW, vv.width) : innerW);
+  const height = Math.round(vv ? Math.min(innerH, vv.height) : innerH);
+  const offsetTop = Math.max(0, Math.round(vv?.offsetTop ?? 0));
+
+  // Reset baseline on orientation/width change; track tallest seen height so
+  // keyboard detection works even when interactive-widget=resizes-content shrinks innerHeight.
+  if (Math.abs(width - lastMeasuredWidth) > 40) {
+    lastMeasuredWidth = width;
+    maxHeightForOrientation = Math.max(innerH, height);
+  } else {
+    maxHeightForOrientation = Math.max(maxHeightForOrientation, innerH, height);
+  }
+  const keyboardOpen = maxHeightForOrientation - height > 120;
 
   return {
     width,
@@ -37,38 +50,59 @@ function readViewportMetrics(): ViewportMetrics {
   };
 }
 
+export function syncViewportCssVars(): ViewportMetrics {
+  const next = readViewportMetrics();
+  if (typeof document !== 'undefined') {
+    document.documentElement.style.setProperty('--app-vh', `${next.height}px`);
+    document.documentElement.style.setProperty('--app-vw', `${next.width}px`);
+    document.documentElement.style.setProperty('--app-offset-top', `${next.offsetTop}px`);
+  }
+  return next;
+}
+
 /**
  * Tracks real visible viewport dimensions (reacting to mobile virtual keyboard
- * show/hide via `visualViewport` AND TV screen-mirroring resizes / fullscreen transitions)
- * and syncs `--app-vh` and `--app-vw` CSS custom properties on `<html>`.
+ * show/hide via `visualViewport` — including Firefox Android fullscreen async IME
+ * animations — and TV screen-mirroring resizes).
  */
 export function useViewportMetrics(): ViewportMetrics {
   const [metrics, setMetrics] = useState<ViewportMetrics>(() => readViewportMetrics());
 
   useEffect(() => {
+    const timeouts: number[] = [];
+
     const sync = () => {
-      const next = readViewportMetrics();
-      setMetrics(next);
-      document.documentElement.style.setProperty('--app-vh', `${next.height}px`);
-      document.documentElement.style.setProperty('--app-vw', `${next.width}px`);
-      document.documentElement.style.setProperty('--app-offset-top', `${next.offsetTop}px`);
+      setMetrics(syncViewportCssVars());
+    };
+
+    const syncDelayed = () => {
+      sync();
+      for (const delay of [120, 320, 550]) {
+        const id = window.setTimeout(sync, delay);
+        timeouts.push(id);
+      }
     };
 
     sync();
 
     const vv = window.visualViewport;
     window.addEventListener('resize', sync);
-    window.addEventListener('orientationchange', sync);
-    document.addEventListener('fullscreenchange', sync);
-    document.addEventListener('webkitfullscreenchange', sync);
+    window.addEventListener('orientationchange', syncDelayed);
+    window.addEventListener('focusin', syncDelayed);
+    window.addEventListener('focusout', syncDelayed);
+    document.addEventListener('fullscreenchange', syncDelayed);
+    document.addEventListener('webkitfullscreenchange', syncDelayed);
     vv?.addEventListener('resize', sync);
     vv?.addEventListener('scroll', sync);
 
     return () => {
+      for (const id of timeouts) window.clearTimeout(id);
       window.removeEventListener('resize', sync);
-      window.removeEventListener('orientationchange', sync);
-      document.removeEventListener('fullscreenchange', sync);
-      document.removeEventListener('webkitfullscreenchange', sync);
+      window.removeEventListener('orientationchange', syncDelayed);
+      window.removeEventListener('focusin', syncDelayed);
+      window.removeEventListener('focusout', syncDelayed);
+      document.removeEventListener('fullscreenchange', syncDelayed);
+      document.removeEventListener('webkitfullscreenchange', syncDelayed);
       vv?.removeEventListener('resize', sync);
       vv?.removeEventListener('scroll', sync);
     };
@@ -110,7 +144,10 @@ export function useFullscreen(): {
     );
 
   useEffect(() => {
-    const onChange = () => setIsFullscreen(Boolean(getFullscreenElement()));
+    const onChange = () => {
+      setIsFullscreen(Boolean(getFullscreenElement()));
+      syncViewportCssVars();
+    };
     document.addEventListener('fullscreenchange', onChange);
     document.addEventListener('webkitfullscreenchange', onChange);
     return () => {
@@ -133,6 +170,9 @@ export function useFullscreen(): {
       }
     } catch {
       // Ignore user-gesture or browser policy denials gracefully
+    } finally {
+      window.setTimeout(syncViewportCssVars, 150);
+      window.setTimeout(syncViewportCssVars, 400);
     }
   }, []);
 
