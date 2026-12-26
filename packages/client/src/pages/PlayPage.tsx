@@ -262,12 +262,24 @@ export const PlayPage: React.FC = () => {
     );
   }
 
-  // REVIEW / FINAL_TOUCHES
-  if (snapshot.phase === 'REVIEW' || snapshot.phase === 'FINAL_TOUCHES') {
+  // TRIAGE / REVIEW / FINAL_TOUCHES
+  if (
+    snapshot.phase === 'TRIAGE' ||
+    snapshot.phase === 'REVIEW' ||
+    snapshot.phase === 'FINAL_TOUCHES'
+  ) {
     if (isHost) {
       return (
         <MobileReviewHost
           snapshot={snapshot}
+          onResolveTriage={(pairId, action) =>
+            new Promise((resolve) => {
+              socket.emit('host:resolveTriage', { pairId, action }, (res) => {
+                if (!res.ok) resolve({ error: res.message });
+                else resolve({});
+              });
+            })
+          }
           onReviewDecision={(mode, wordId, action, correctedText) =>
             new Promise((resolve) => {
               const event = mode === 'review' ? 'host:reviewWord' : 'host:finalTouchWord';

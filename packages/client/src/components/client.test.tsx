@@ -74,6 +74,8 @@ function makePlayingSnapshot(overrides: Partial<ClientRoomSnapshot> = {}): Clien
       ],
       wordsB: [],
       graceSubmittedDeviceIds: [],
+      triagePair: null,
+      triageRemainingCount: 0,
       reviewCursor: null,
       scoring: null,
       letterRollNonce: 1,

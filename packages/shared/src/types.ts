@@ -7,11 +7,39 @@ export type RoomPhase =
   | 'PLAYING'
   | 'PAUSED'
   | 'GRACE_PERIOD'
+  | 'TRIAGE'
   | 'REVIEW'
   | 'FINAL_TOUCHES'
   | 'SCORING'
   | 'INTER_ROUND'
   | 'GAME_OVER';
+
+export type TriagePairKind = 'SAME_TEAM' | 'CROSS_TEAM';
+
+export type SimilarityReason =
+  | 'PLURAL'
+  | 'MORPHOLOGY'
+  | 'COMPOUND_HEAD'
+  | 'PHONETIC_TYPO'
+  | 'TYPO';
+
+export interface TriagePair {
+  id: string;
+  kind: TriagePairKind;
+  wordAId: string;
+  wordBId: string;
+  teamA: TeamId;
+  teamB: TeamId;
+  reason: SimilarityReason;
+  reasonLabel: string;
+}
+
+export type TriageDecisionAction =
+  | 'keep_first'
+  | 'keep_second'
+  | 'keep_both'
+  | 'same'
+  | 'different';
 
 export type WordStatus = 'PENDING' | 'APPROVED' | 'BLOCKED' | 'CORRECTED';
 
@@ -123,6 +151,8 @@ export interface ActiveRoundState {
   wordsB: SubmittedWord[];
   /** Devices that already used their single grace-period submission slot */
   graceSubmittedDeviceIds: string[];
+  triagePairs?: TriagePair[];
+  triageIndex?: number;
   reviewCursor: ReviewCursor | null;
   scoring: ScoringBreakdown | null;
   /** Roulettes animation trigger token so TV replays spin on reroll */
@@ -200,6 +230,8 @@ export interface ClientRoundView {
   wordsA: SubmittedWord[];
   wordsB: SubmittedWord[];
   graceSubmittedDeviceIds: string[];
+  triagePair: TriagePair | null;
+  triageRemainingCount: number;
   reviewCursor: ReviewCursor | null;
   scoring: ScoringBreakdown | null;
   letterRollNonce: number;

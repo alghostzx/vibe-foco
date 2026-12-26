@@ -98,6 +98,11 @@ export const ReviewDecisionPayloadSchema = z.object({
   correctedText: z.string().min(1).max(MAX_WORD_LENGTH + 10).optional(),
 });
 
+export const TriageDecisionPayloadSchema = z.object({
+  pairId: z.string().min(1).max(64),
+  action: z.enum(['keep_first', 'keep_second', 'keep_both', 'same', 'different']),
+});
+
 export const SendEmotePayloadSchema = z.object({
   emoteId: emoteIdSchema,
 });
@@ -122,6 +127,7 @@ export type PickLetterPayload = z.infer<typeof PickLetterPayloadSchema>;
 export type PickImagePayload = z.infer<typeof PickImagePayloadSchema>;
 export type SubmitWordPayload = z.infer<typeof SubmitWordPayloadSchema>;
 export type ReviewDecisionPayload = z.infer<typeof ReviewDecisionPayloadSchema>;
+export type TriageDecisionPayload = z.infer<typeof TriageDecisionPayloadSchema>;
 export type SendEmotePayload = z.infer<typeof SendEmotePayloadSchema>;
 
 export type AckResult<T = undefined> =
@@ -178,6 +184,10 @@ export interface ClientToServerEvents {
   'word:submit': (
     payload: SubmitWordPayload,
     ack: (res: AckResult<{ wordId: string; displayText: string }>) => void,
+  ) => void;
+  'host:resolveTriage': (
+    payload: TriageDecisionPayload,
+    ack: (res: AckResult<{ movedToReview?: boolean; movedToFinalTouches?: boolean }>) => void,
   ) => void;
   'host:reviewWord': (
     payload: ReviewDecisionPayload,

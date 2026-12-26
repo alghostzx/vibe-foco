@@ -62,6 +62,7 @@ export const TvPage: React.FC = () => {
     if (
       snapshot.phase === 'LOBBY' ||
       snapshot.phase === 'ROUND_PREP' ||
+      snapshot.phase === 'TRIAGE' ||
       snapshot.phase === 'REVIEW' ||
       snapshot.phase === 'FINAL_TOUCHES' ||
       snapshot.phase === 'INTER_ROUND'
@@ -245,6 +246,7 @@ export const TvPage: React.FC = () => {
             imagePercent={preloader.getPercent(activeImageId)}
           />
         );
+      case 'TRIAGE':
       case 'REVIEW':
       case 'FINAL_TOUCHES':
         return (
