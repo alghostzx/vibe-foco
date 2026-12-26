@@ -32,9 +32,10 @@ Os arquivos de áudio ficam em `packages/client/public/audio/`:
 - **Substituição:** você pode substituir qualquer `.mp3` mantendo o mesmo nome de arquivo antes de compilar sua própria imagem Docker.
 - **Volume:** conforme especificação, não há controles de volume na interface — o áudio é 100% controlado pelo controle remoto da TV e desbloqueado automaticamente no clique inicial de *Modo Televisão*.
 
-## 3. Identidade Visual & Logotipo
+## 3. Identidade Visual & Logotipo (SVG Vetorial)
 
-Os arquivos finais da marca **Vibe-Foco** (estilo *Kinetic Party Spotlight* com lupa e olho estilizado) estão em:
-- `packages/client/public/brand/logo.jpg` (lockup horizontal 16:9)
-- `packages/client/public/brand/icon.jpg` e `icon-192.png` (ícone quadrado)
-- `packages/client/public/favicon.png` (favicon 64×64)
+Os arquivos finais da marca **Vibe-Foco** (estilo *Kinetic Party Spotlight* com lupa e olho estilizado em SVG vetorial escalável) estão em:
+- `packages/client/public/brand/logo.svg` (lockup horizontal transparente com `viewBox` ajustado para a interface)
+- `docs/assets/logo.svg` (banner vetorial completo usado no README)
+- `packages/client/public/brand/icon.svg` e `packages/client/public/favicon.svg` (ícone quadrado / favicon vetorial)
+- `packages/client/public/brand/icon-192.png` e `packages/client/public/favicon.png` (fallbacks PNG gerados do SVG para iOS `apple-touch-icon` e PWA)

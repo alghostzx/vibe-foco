@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/assets/logo.jpg" alt="Vibe-Foco" width="640" />
+  <img src="docs/assets/logo.svg" alt="Vibe-Foco" width="660" />
 
   <h1>Vibe-Foco</h1>
   <p><strong>Party game auto-hospedado estilo Jackbox para sala de estar: 2 equipes, 1 TV passiva, celulares na mão e muita disputa!</strong></p>
