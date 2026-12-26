@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ClientRoomSnapshot } from '@vibe-foco/shared';
 import { AutoFitWord } from './common/AutoFitWord.js';
@@ -7,6 +7,7 @@ import { FullscreenButton } from './common/FullscreenButton.js';
 import { HostLobbyControls } from './play/HostLobbyControls.js';
 import { MobileReviewHost } from './play/MobileReviewHost.js';
 import { MobileReviewPlayer } from './play/MobileReviewPlayer.js';
+import { AwardsAutoScroller } from './tv/AwardsAutoScroller.js';
 import { TvGameOver } from './tv/TvGameOver.js';
 import { TvInterRound } from './tv/TvInterRound.js';
 import { TvLobby } from './tv/TvLobby.js';
@@ -588,5 +589,72 @@ describe('Mobile Host & Review Controls', () => {
     );
     expect(screen.getByText(/^vitórias$/i)).toBeInTheDocument();
     expect(screen.getByText(/^vitória$/i)).toBeInTheDocument();
+  });
+
+  it('pauses AwardsAutoScroller on MVPs first, then activates seamless auto-scroll and renders pair/highlight awards', () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <AwardsAutoScroller
+          heading="Destaques da Rodada"
+          visibleSlots={2}
+          initialPauseMs={4000}
+          awards={[
+            {
+              id: 'round_mvp_a',
+              emoji: '🏆',
+              title: 'MVP • Equipe Turquesa',
+              subtitle: 'Maior pontuador da equipe',
+              tone: 'gold',
+              metricLabel: '4 pts',
+              winners: [{ deviceId: 'dev_1', iconId: 'fox', playerNames: ['Alice'], teamId: 'A' }],
+            },
+            {
+              id: 'round_longest_word',
+              emoji: '📚',
+              title: 'Aurélio da Rodada',
+              subtitle: 'Maior palavra válida',
+              tone: 'teal',
+              metricLabel: '12 letras',
+              highlightText: 'estetoscopio',
+              winners: [{ deviceId: 'dev_1', iconId: 'fox', playerNames: ['Alice'], teamId: 'A' }],
+            },
+            {
+              id: 'round_connected_minds',
+              emoji: '👯',
+              title: 'Mentes Conectadas',
+              subtitle: 'Dupla rival que pensou igual',
+              tone: 'magenta',
+              metricLabel: '2 palavras iguais',
+              winners: [
+                {
+                  deviceId: 'dev_1',
+                  iconId: 'fox',
+                  playerNames: ['Alice'],
+                  teamId: 'A',
+                  partner: { deviceId: 'dev_2', iconId: 'robot', playerNames: ['Bruno'], teamId: 'B' },
+                },
+              ],
+            },
+          ]}
+        />,
+      );
+
+      const scroller = screen.getByTestId('awards-auto-scroller');
+      // Initially paused so players celebrate the MVP first
+      expect(scroller).toHaveAttribute('data-scrolling', 'false');
+      expect(screen.getByText(/Celebrando o MVP/i)).toBeInTheDocument();
+      expect(screen.getByText(/“estetoscopio”/i)).toBeInTheDocument();
+      expect(screen.getByText('🤝')).toBeInTheDocument();
+
+      // After initialPauseMs, auto-scrolling kicks in smoothly
+      act(() => {
+        vi.advanceTimersByTime(4100);
+      });
+      expect(scroller).toHaveAttribute('data-scrolling', 'true');
+      expect(screen.getByText(/Deslizando todos os prêmios/i)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

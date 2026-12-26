@@ -1,16 +1,26 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { Trophy, Zap, Turtle, Keyboard, Star } from 'lucide-react';
+import { Trophy } from 'lucide-react';
 import {
-  getDeviceIcon,
   getTeamColor,
+  type AwardItem,
   type ClientRoomSnapshot,
   type DeviceStatSummary,
 } from '@vibe-foco/shared';
 import { soundManager } from '../../audio/soundManager.js';
+import { AwardsAutoScroller } from './AwardsAutoScroller.js';
 
 interface TvGameOverProps {
   snapshot: ClientRoomSnapshot;
+}
+
+function toWinners(list: DeviceStatSummary[]) {
+  return list.map((d) => ({
+    deviceId: d.deviceId,
+    iconId: d.iconId,
+    playerNames: d.playerNames,
+    teamId: d.teamId,
+  }));
 }
 
 export const TvGameOver: React.FC<TvGameOverProps> = ({ snapshot }) => {
@@ -26,59 +36,63 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({ snapshot }) => {
   const winnerPalette = getTeamColor(winnerTeam.colorId);
   const mvps = snapshot.mvpStats;
 
-  const renderMvpCard = (
-    title: string,
-    subtitle: string,
-    iconNode: React.ReactNode,
-    winners: DeviceStatSummary[],
-    valueFormatter: (d: DeviceStatSummary) => string,
-    delay: number,
-  ) => (
-    <motion.div
-      initial={{ opacity: 0, y: 24, scale: 0.92 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ delay, type: 'spring', stiffness: 220, damping: 18 }}
-      className="party-card rounded-3xl p-5 flex flex-col justify-between gap-3"
-    >
-      <div className="flex items-center gap-2.5">
-        <div className="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center">
-          {iconNode}
-        </div>
-        <div>
-          <h3 className="font-display text-lg font-bold text-cream leading-tight">{title}</h3>
-          <p className="text-xs text-cream/65">{subtitle}</p>
-        </div>
-      </div>
-
-      {winners.length === 0 ? (
-        <div className="text-sm text-cream/50 font-semibold py-2">
-          Dados insuficientes nesta partida
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {winners.map((w) => {
-            const devIcon = getDeviceIcon(w.iconId);
-            return (
-              <div
-                key={w.deviceId}
-                className="flex items-center justify-between gap-2 rounded-2xl bg-plum-950/70 px-3.5 py-2.5 border border-white/10"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-2xl">{devIcon.emoji}</span>
-                  <span className="font-display font-bold text-base text-cream truncate">
-                    {w.playerNames.join(' & ')}
-                  </span>
-                </div>
-                <span className="font-display font-bold text-brand-gold shrink-0">
-                  {valueFormatter(w)}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </motion.div>
-  );
+  const matchAwards = useMemo<AwardItem[]>(() => {
+    if (!mvps) return [];
+    if (mvps.awards && mvps.awards.length > 0) {
+      return mvps.awards;
+    }
+    // Fallback for snapshots without precomputed awards array
+    const fallback: AwardItem[] = [];
+    if (mvps.mostScored.length > 0) {
+      const pts = mvps.mostScored[0]!.totalScored;
+      fallback.push({
+        id: 'match_most_scored',
+        emoji: '⭐',
+        title: 'MVP • Mais Pontuadas',
+        subtitle: 'Únicas válidas pós-aniquilação',
+        tone: 'gold',
+        metricLabel: `${pts} ${pts === 1 ? 'pt' : 'pts'}`,
+        winners: toWinners(mvps.mostScored),
+      });
+    }
+    if (mvps.mostTyped.length > 0) {
+      const total = mvps.mostTyped[0]!.totalTyped;
+      fallback.push({
+        id: 'match_most_typed',
+        emoji: '⌨️',
+        title: 'Mais Palavras Digitadas',
+        subtitle: 'Volume total enviado na partida',
+        tone: 'teal',
+        metricLabel: `${total} ${total === 1 ? 'palavra' : 'palavras'}`,
+        winners: toWinners(mvps.mostTyped),
+      });
+    }
+    if (mvps.fastestTypist.length > 0) {
+      const cps = mvps.fastestTypist[0]!.avgCps ?? 0;
+      fallback.push({
+        id: 'match_fastest_typist',
+        emoji: '⚡',
+        title: 'Digitador Mais Rápido',
+        subtitle: 'Velocidade média (mín. 3 palavras)',
+        tone: 'tangerine',
+        metricLabel: `${cps.toFixed(1)} c/s`,
+        winners: toWinners(mvps.fastestTypist),
+      });
+    }
+    if (mvps.slowestTypist.length > 0) {
+      const cps = mvps.slowestTypist[0]!.avgCps ?? 0;
+      fallback.push({
+        id: 'match_slowest_typist',
+        emoji: '🐢',
+        title: 'Digitador Mais Lento',
+        subtitle: 'Calma e precisão (mín. 3 palavras)',
+        tone: 'magenta',
+        metricLabel: `${cps.toFixed(1)} c/s`,
+        winners: toWinners(mvps.slowestTypist),
+      });
+    }
+    return fallback;
+  }, [mvps]);
 
   return (
     <div
@@ -137,42 +151,16 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({ snapshot }) => {
         </div>
       </motion.header>
 
-      {/* MVPs Panel (per device entity) */}
-      {mvps && (
-        <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 max-w-7xl w-full mx-auto">
-          {renderMvpCard(
-            'Mais Palavras Digitadas',
-            'Volume total enviado',
-            <Keyboard className="w-5 h-5 text-brand-teal" />,
-            mvps.mostTyped,
-            (d) => `${d.totalTyped} palavras`,
-            0.15,
-          )}
-          {renderMvpCard(
-            'Mais Palavras Pontuadas',
-            'Únicas válidas pós-aniquilação',
-            <Star className="w-5 h-5 text-brand-gold" />,
-            mvps.mostScored,
-            (d) => `${d.totalScored} pts`,
-            0.28,
-          )}
-          {renderMvpCard(
-            'Digitador Mais Rápido',
-            'Velocidade média (mín. 3 palavras)',
-            <Zap className="w-5 h-5 text-brand-tangerine" />,
-            mvps.fastestTypist,
-            (d) => `${d.avgCps?.toFixed(1)} c/s`,
-            0.41,
-          )}
-          {renderMvpCard(
-            'Digitador Mais Lento',
-            'Calma e precisão (mín. 3 palavras)',
-            <Turtle className="w-5 h-5 text-brand-magenta" />,
-            mvps.slowestTypist,
-            (d) => `${d.avgCps?.toFixed(1)} c/s`,
-            0.54,
-          )}
-        </section>
+      {/* Auto-Scrolling Match Awards & MVPs Showcase */}
+      {matchAwards.length > 0 && (
+        <AwardsAutoScroller
+          awards={matchAwards}
+          heading="Prêmios & MVPs da Partida"
+          visibleSlots={3}
+          initialPauseMs={6000}
+          secondsPerCard={5}
+          testId="tv-game-over-awards"
+        />
       )}
 
       <footer className="text-center text-sm font-bold text-cream/70">

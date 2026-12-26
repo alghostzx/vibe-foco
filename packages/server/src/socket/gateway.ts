@@ -40,6 +40,7 @@ import {
   pickRoundLetter,
   prepareNextRound,
   projectRoomSnapshot,
+  recordReviewEmote,
   resolveTriagePair,
   restartRoomToLobby,
   reviewCurrentWord,
@@ -703,6 +704,8 @@ export function attachSocketGateway(
         const emote = getReviewEmote(parsed.data.emoteId);
         const device = room.devices[deviceId];
         if (!emote || !device) throw new EngineError('INVALID_EMOTE', 'Emote inválido.');
+
+        recordReviewEmote(room, device.id, emote.id);
 
         io.to(room.code).emit('review:emoteBurst', {
           id: generateId('em'),

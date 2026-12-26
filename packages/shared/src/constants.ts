@@ -189,6 +189,10 @@ export const REVIEW_EMOTES: readonly ReviewEmoteOption[] = [
   { id: 'poop', emoji: '💩', label: 'Cocô' },
 ] as const;
 
+export const POSITIVE_EMOTE_IDS = new Set<string>(['clap', 'fire', 'brain', 'laugh']);
+export const NEGATIVE_EMOTE_IDS = new Set<string>(['rage', 'clown', 'poop']);
+export const VISIONARY_EMOTE_IDS = new Set<string>(['brain', 'shock']);
+
 export function getReviewEmote(emoteId: string): ReviewEmoteOption | undefined {
   return REVIEW_EMOTES.find((e) => e.id === emoteId);
 }

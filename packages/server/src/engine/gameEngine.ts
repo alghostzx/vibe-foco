@@ -33,6 +33,7 @@ import {
   findSameTeamTriagePairs,
 } from '../services/wordSimilarity.js';
 import { generateId, generateToken } from '../utils/crypto.js';
+import { computeMatchAwards, computeRoundAwards } from './awards.js';
 
 export class EngineError extends Error {
   constructor(
@@ -367,6 +368,7 @@ function createPreparedRound(
     wordsA: [],
     wordsB: [],
     graceSubmittedDeviceIds: [],
+    emoteLog: [],
     reviewCursor: null,
     scoring: null,
     letterRollNonce: 1,
@@ -597,6 +599,14 @@ export function submitWord(
   }
 
   const clampedTypingMs = Math.max(150, Math.min(600_000, Math.round(typingDurationMs)));
+  const remainingPlayingMs =
+    room.phase === 'PLAYING' && room.currentRound.phaseEndsAt
+      ? room.currentRound.phaseEndsAt - now
+      : null;
+  const submittedInLastSeconds =
+    room.phase === 'GRACE_PERIOD' ||
+    (remainingPlayingMs !== null && remainingPlayingMs <= 5000);
+
   const word: SubmittedWord = {
     id: generateId('w'),
     teamId: device.teamId,
@@ -608,6 +618,7 @@ export function submitWord(
     submittedAt: now,
     typingDurationMs: clampedTypingMs,
     charCount: validation.displayText.length,
+    ...(submittedInLastSeconds ? { submittedInLastSeconds: true } : {}),
   };
 
   teamWords.push(word);
@@ -797,9 +808,11 @@ export function resolveTriagePair(
     if (params.action === 'keep_first') {
       wordB.status = 'BLOCKED';
       wordB.autoConfirmedMatch = false;
+      wordB.removedInSameTeamTriage = true;
     } else if (params.action === 'keep_second') {
       wordA.status = 'BLOCKED';
       wordA.autoConfirmedMatch = false;
+      wordA.removedInSameTeamTriage = true;
     }
   } else {
     if (params.action !== 'same' && params.action !== 'different') {
@@ -1071,11 +1084,54 @@ export function startScoring(
     pointsB: breakdown.roundPointsB,
     words: [...round.wordsA, ...round.wordsB].map((w) => ({ ...w })),
     scoring: breakdown,
+    emoteLog: [...(round.emoteLog ?? [])],
   });
 
   room.phase = 'SCORING';
   room.updatedAt = now;
   return breakdown;
+}
+
+export function recordReviewEmote(
+  room: ServerRoomState,
+  senderDeviceId: string,
+  emoteId: string,
+): void {
+  const round = room.currentRound;
+  if (!round) return;
+  if (
+    room.phase !== 'TRIAGE' &&
+    room.phase !== 'REVIEW' &&
+    room.phase !== 'FINAL_TOUCHES'
+  ) {
+    return;
+  }
+
+  let targetDeviceId: string | null = null;
+  let targetWordId: string | null = null;
+
+  if (room.phase === 'REVIEW' && round.reviewCursor) {
+    const teamId = round.reviewCursor.teamOrder[round.reviewCursor.teamIndex];
+    const list = getTeamWordList(round, teamId);
+    const activeWord = list[round.reviewCursor.wordIndex];
+    if (activeWord) {
+      targetDeviceId = activeWord.deviceId;
+      targetWordId = activeWord.id;
+    }
+  }
+
+  if (!round.emoteLog) {
+    round.emoteLog = [];
+  }
+  // Cap per-round emote log defensively to avoid unbounded growth
+  if (round.emoteLog.length < 2000) {
+    round.emoteLog.push({
+      emoteId,
+      senderDeviceId,
+      targetDeviceId,
+      targetWordId,
+    });
+  }
 }
 
 export function finishScoring(
@@ -1210,12 +1266,24 @@ export function computeMatchMvpStats(room: ServerRoomState): MatchMvpStats {
     return eligible.filter((d) => selector(d) === minVal);
   };
 
+  const mostTyped = pickMax(allDevices, (d) => d.totalTyped);
+  const mostScored = pickMax(allDevices, (d) => d.totalScored);
+  const fastestTypist = pickMax(allDevices, (d) => d.avgCps);
+  const slowestTypist = pickMin(allDevices, (d) => d.avgCps);
+
   return {
-    mostTyped: pickMax(allDevices, (d) => d.totalTyped),
-    mostScored: pickMax(allDevices, (d) => d.totalScored),
-    fastestTypist: pickMax(allDevices, (d) => d.avgCps),
-    slowestTypist: pickMin(allDevices, (d) => d.avgCps),
+    mostTyped,
+    mostScored,
+    fastestTypist,
+    slowestTypist,
     allDevices,
+    awards: computeMatchAwards(room, {
+      mostTyped,
+      mostScored,
+      fastestTypist,
+      slowestTypist,
+      allDevices,
+    }),
   };
 }
 
@@ -1365,6 +1433,7 @@ export function projectRoomSnapshot(
           pointsA: lastHistory.pointsA,
           pointsB: lastHistory.pointsB,
           scoring: lastHistory.scoring,
+          awards: computeRoundAwards(room, lastHistory),
         }
       : null,
     mvpStats: room.phase === 'GAME_OVER' ? computeMatchMvpStats(room) : null,

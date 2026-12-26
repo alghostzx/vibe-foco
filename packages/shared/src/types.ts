@@ -134,6 +134,50 @@ export interface SubmittedWord {
   /** True when both teams submitted the exact same normalized word and it was auto-confirmed */
   autoConfirmedMatch?: boolean;
   annihilated?: boolean;
+  /** True when submitted in the last 5s of PLAYING or during GRACE_PERIOD */
+  submittedInLastSeconds?: boolean;
+  /** True when discarded as a near-duplicate of a teammate's word in SAME_TEAM triage */
+  removedInSameTeamTriage?: boolean;
+}
+
+export interface RoundEmoteRecord {
+  emoteId: string;
+  senderDeviceId: string;
+  targetDeviceId: string | null;
+  targetWordId: string | null;
+}
+
+export type AwardTone =
+  | 'gold'
+  | 'teal'
+  | 'tangerine'
+  | 'magenta'
+  | 'emerald'
+  | 'red'
+  | 'violet';
+
+export interface AwardWinnerEntry {
+  deviceId: string;
+  iconId: string;
+  playerNames: string[];
+  teamId: TeamId;
+  partner?: {
+    deviceId: string;
+    iconId: string;
+    playerNames: string[];
+    teamId: TeamId;
+  };
+}
+
+export interface AwardItem {
+  id: string;
+  emoji: string;
+  title: string;
+  subtitle: string;
+  tone: AwardTone;
+  metricLabel: string;
+  highlightText?: string;
+  winners: AwardWinnerEntry[];
 }
 
 export interface ReviewCursor {
@@ -166,6 +210,7 @@ export interface RoundHistoryEntry {
   pointsB: number;
   words: SubmittedWord[];
   scoring: ScoringBreakdown;
+  emoteLog?: RoundEmoteRecord[];
 }
 
 export interface ActiveRoundState {
@@ -179,6 +224,7 @@ export interface ActiveRoundState {
   wordsB: SubmittedWord[];
   /** Devices that already used their single grace-period submission slot */
   graceSubmittedDeviceIds: string[];
+  emoteLog?: RoundEmoteRecord[];
   triagePairs?: TriagePair[];
   triageIndex?: number;
   reviewCursor: ReviewCursor | null;
@@ -212,6 +258,7 @@ export interface MatchMvpStats {
   fastestTypist: DeviceStatSummary[];
   slowestTypist: DeviceStatSummary[];
   allDevices: DeviceStatSummary[];
+  awards?: AwardItem[];
 }
 
 export interface EmoteBurstEvent {
@@ -292,6 +339,7 @@ export interface ClientRoomSnapshot {
     pointsA: number;
     pointsB: number;
     scoring: ScoringBreakdown;
+    awards?: AwardItem[];
   } | null;
   mvpStats: MatchMvpStats | null;
   serverNow: number;
