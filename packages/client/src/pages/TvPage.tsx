@@ -43,8 +43,9 @@ export const TvPage: React.FC = () => {
     socketRef.current?.emit('tv:preloadStatus', preloadStatus);
   });
 
-  // Ensure audio unlocks if user reloaded directly on /tv/:code and clicks once
+  // Load dynamic BGM playlists and ensure audio unlocks if user reloaded directly on /tv/:code
   useEffect(() => {
+    void soundManager.loadPlaylists();
     const unlockOnce = () => soundManager.unlock();
     window.addEventListener('pointerdown', unlockOnce, { once: true });
     return () => {

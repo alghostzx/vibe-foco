@@ -10,6 +10,7 @@ packages/*/dist/
 data/*.db
 data/*.db-shm
 data/*.db-wal
+data/audio/
 data/cache/
 data/factory/
 *.log

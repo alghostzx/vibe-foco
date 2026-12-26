@@ -301,9 +301,16 @@ describe('Client Hooks & Browser Utilities', () => {
     expect(loadTvSession()).toBeNull();
   });
 
-  it('safely unlocks, switches BGM, plays SFX, and stops audio via soundManager', () => {
+  it('safely unlocks, switches BGM, shuffles custom playlists, plays SFX, and stops audio via soundManager', () => {
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async () => undefined);
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+
+    soundManager.setPlaylists({
+      lobby: ['/api/audio/lobby/01-Lobby-Time.mp3', '/api/audio/lobby/02-Airport-Lounge.mp3'],
+      round: ['/api/audio/round/01-Morgana-Rides.mp3', '/api/audio/round/02-Spy-Glass.mp3'],
+    });
+    expect(soundManager.getPlaylist('lobby')).toHaveLength(2);
+    expect(soundManager.getPlaylist('round')).toHaveLength(2);
 
     act(() => {
       soundManager.unlock();
@@ -314,5 +321,9 @@ describe('Client Hooks & Browser Utilities', () => {
       soundManager.stopAll();
     });
     expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
+
+    // Reset back to fallback when empty
+    soundManager.setPlaylists({ lobby: [], round: [] });
+    expect(soundManager.getPlaylist('lobby')).toEqual(['/audio/bgm-lobby.mp3']);
   });
 });

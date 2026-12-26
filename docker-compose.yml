@@ -16,6 +16,7 @@ services:
       TRUST_PROXY: "1"
       DATA_DIR: "/data"
       IMAGES_DIR: "/data/images"
+      AUDIO_DIR: "/data/audio"
       ROOM_TTL_HOURS: "${ROOM_TTL_HOURS:-4}"
       MAX_CONCURRENT_ROOMS: "${MAX_CONCURRENT_ROOMS:-20}"
       MAX_DEVICES_PER_ROOM: "${MAX_DEVICES_PER_ROOM:-30}"

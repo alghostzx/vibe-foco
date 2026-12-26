@@ -93,6 +93,7 @@ pnpm dev
 | `TRUST_PROXY` | `1` | Quantidade de proxies confiáveis na frente (`1` para Nginx local no Debian) |
 | `DATA_DIR` | `/data` | Diretório persistente do banco SQLite (`vibe-foco.db`) |
 | `IMAGES_DIR` | `/data/images` | Diretório montado contendo as imagens 4:3 das rodadas |
+| `AUDIO_DIR` | `/data/audio` | Diretório opcional com subpastas `lobby/` e `round/` para playlists BGM embaralhadas |
 | `ROOM_TTL_HOURS` | `4` | Horas de inatividade antes de expirar e remover uma sala automaticamente |
 | `MAX_CONCURRENT_ROOMS` | `20` | Teto global de salas simultâneas (anti-abuso) |
 | `MAX_DEVICES_PER_ROOM` | `30` | Limite de aparelhos por sala |
@@ -118,6 +119,7 @@ pnpm test:e2e
 ## Documentação Adicional
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Arquitetura, diagrama de estados (FSM), esquema SQLite e modelo de segurança.
+- [CREDITS.md](CREDITS.md) — Créditos das 40 trilhas instrumentais (Kevin MacLeod — CC BY 4.0) e instruções para baixar a playlist via `node scripts/download-bgm.mjs`.
 - [docs/PROTOCOL.md](docs/PROTOCOL.md) — Referência completa de eventos Socket.IO e endpoints REST/Admin.
 - [docs/DEPLOY_NGINX_AUTHELIA.md](docs/DEPLOY_NGINX_AUTHELIA.md) — Receita passo a passo para **Debian + Nginx + Certbot + Authelia** trancando `/admin`.
 - [docs/TESTING.md](docs/TESTING.md) — Guia das camadas de testes (unitários, integração e Playwright E2E).

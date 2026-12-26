@@ -10,6 +10,7 @@ const EnvSchema = z.object({
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(1),
   DATA_DIR: z.string().default(path.resolve(process.cwd(), '../../data')),
   IMAGES_DIR: z.string().optional(),
+  AUDIO_DIR: z.string().optional(),
   IMAGE_CACHE_DIR: z.string().optional(),
   FACTORY_DIR: z.string().optional(),
   DEFAULT_IMAGES_DIR: z.string().optional(),
@@ -36,6 +37,7 @@ export interface ServerConfig {
   trustProxy: number;
   dataDir: string;
   imagesDir: string;
+  audioDir: string;
   imageCacheDir: string;
   factoryDir: string;
   defaultImagesDir?: string;
@@ -91,6 +93,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const imagesDir = parsed.IMAGES_DIR
     ? path.resolve(parsed.IMAGES_DIR)
     : path.join(dataDir, 'images');
+  const audioDir = parsed.AUDIO_DIR
+    ? path.resolve(parsed.AUDIO_DIR)
+    : path.join(dataDir, 'audio');
   const imageCacheDir = parsed.IMAGE_CACHE_DIR
     ? path.resolve(parsed.IMAGE_CACHE_DIR)
     : path.join(dataDir, 'cache', 'images');
@@ -120,6 +125,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     trustProxy: parsed.TRUST_PROXY,
     dataDir,
     imagesDir,
+    audioDir,
     imageCacheDir,
     factoryDir,
     defaultImagesDir,

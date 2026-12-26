@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { isValidRoomCode, normalizeRoomCode } from '@vibe-foco/shared';
 import { buildRoomPreview, EngineError } from '../engine/gameEngine.js';
+import type { AudioCatalog, AudioScene } from '../services/audioCatalog.js';
 import type { ImageCatalog } from '../services/imageCatalog.js';
 import {
   negotiateImageFormat,
@@ -15,6 +16,7 @@ export function registerPublicRoutes(
   roomManager: RoomManager,
   imageCatalog: ImageCatalog,
   imageProcessor: ImageProcessor,
+  audioCatalog?: AudioCatalog,
 ): void {
   app.get('/health', async () => {
     return {
@@ -101,6 +103,58 @@ export function registerPublicRoutes(
       reply.header('ETag', served.etag);
       reply.header('Cache-Control', 'public, max-age=3600');
       return reply.send(fs.createReadStream(served.absolutePath));
+    },
+  );
+
+  app.get('/api/audio/tracks', async () => {
+    if (!audioCatalog) {
+      return { lobby: [], round: [] };
+    }
+    return audioCatalog.listAll();
+  });
+
+  app.get<{ Params: { scene: string; filename: string } }>(
+    '/api/audio/:scene/:filename',
+    async (req, reply) => {
+      if (!audioCatalog) {
+        return reply.code(404).send({ error: 'AUDIO_NOT_FOUND', message: 'Áudio não encontrado.' });
+      }
+      const scene = req.params.scene;
+      if (scene !== 'lobby' && scene !== 'round') {
+        return reply.code(404).send({ error: 'INVALID_SCENE', message: 'Cena de áudio inválida.' });
+      }
+
+      const track = audioCatalog.resolveTrack(scene as AudioScene, req.params.filename);
+      if (!track) {
+        return reply.code(404).send({ error: 'AUDIO_NOT_FOUND', message: 'Faixa de áudio não encontrada.' });
+      }
+
+      const total = track.sizeBytes;
+      reply.header('Content-Type', track.mimeType);
+      reply.header('Accept-Ranges', 'bytes');
+      reply.header('Cache-Control', 'public, max-age=86400');
+
+      const rangeHeader = req.headers.range;
+      if (rangeHeader) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+        if (match) {
+          const start = match[1] ? Number.parseInt(match[1], 10) : 0;
+          const end = match[2] ? Math.min(total - 1, Number.parseInt(match[2], 10)) : total - 1;
+          if (!Number.isNaN(start) && !Number.isNaN(end) && start >= 0 && start <= end && start < total) {
+            const chunkSize = end - start + 1;
+            reply.code(206);
+            reply.header('Content-Range', `bytes ${start}-${end}/${total}`);
+            reply.header('Content-Length', String(chunkSize));
+            return reply.send(fs.createReadStream(track.absolutePath, { start, end }));
+          }
+          reply.code(416);
+          reply.header('Content-Range', `bytes */${total}`);
+          return reply.send();
+        }
+      }
+
+      reply.header('Content-Length', String(total));
+      return reply.send(fs.createReadStream(track.absolutePath));
     },
   );
 }

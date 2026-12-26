@@ -9,6 +9,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { ServerConfig } from './config.js';
 import { registerAdminRoutes } from './http/adminRoutes.js';
 import { registerPublicRoutes } from './http/routes.js';
+import { AudioCatalog } from './services/audioCatalog.js';
 import { ImageCatalog } from './services/imageCatalog.js';
 import { CollectionManager } from './services/imageFactory/collectionManager.js';
 import { ImageFactoryService } from './services/imageFactory/factoryService.js';
@@ -23,6 +24,7 @@ export interface AppInstance {
   io: ReturnType<typeof attachSocketGateway>;
   roomManager: RoomManager;
   imageCatalog: ImageCatalog;
+  audioCatalog: AudioCatalog;
   imageProcessor: ImageProcessor;
   collectionManager: CollectionManager;
   imageFactory: ImageFactoryService;
@@ -70,6 +72,7 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
 
   const store = new SqliteRoomStore(config.dbPath);
   const imageCatalog = new ImageCatalog(config.imagesDir, config.defaultImagesDir);
+  const audioCatalog = new AudioCatalog(config.audioDir);
   const imageProcessor = new ImageProcessor(config.imageCacheDir);
   const collectionManager = new CollectionManager(
     imageCatalog,
@@ -90,7 +93,7 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
   const roomManager = new RoomManager(config, store, imageCatalog);
   roomManager.startTtlSweep(5 * 60_000);
 
-  registerPublicRoutes(fastify, roomManager, imageCatalog, imageProcessor);
+  registerPublicRoutes(fastify, roomManager, imageCatalog, imageProcessor, audioCatalog);
   registerAdminRoutes(
     fastify,
     config,
@@ -137,6 +140,7 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
     io,
     roomManager,
     imageCatalog,
+    audioCatalog,
     imageProcessor,
     collectionManager,
     imageFactory,
