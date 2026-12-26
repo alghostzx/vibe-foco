@@ -206,7 +206,8 @@ describe('gameEngine — Lobby Admin Actions & Final Touch Edge Cases', () => {
     ).toThrow(EngineError);
 
     // Valid team rename + move device + transfer host
-    updateTeamConfig(room, d1.device.id, { teamId: 'A', name: 'Os Águias', colorId: 'emerald' });
+    const nextColorA = room.teams.B.colorId === 'emerald' ? 'cobalt' : 'emerald';
+    updateTeamConfig(room, d1.device.id, { teamId: 'A', name: 'Os Águias', colorId: nextColorA });
     expect(room.teams.A.name).toBe('Os Águias');
 
     moveDeviceTeam(room, d1.device.id, d3.device.id, 'A');

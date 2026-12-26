@@ -6,7 +6,7 @@ import {
   MAX_ROUND_SECONDS,
   MIN_ROUND_SECONDS,
   MIN_WORDS_FOR_SPEED_MVP,
-  TEAM_COLORS,
+  pickInitialTeamsConfig,
   validateWordSubmission,
   type ActiveRoundState,
   type AnnihilationPair,
@@ -49,12 +49,15 @@ export function createInitialRoomState(
   code: string,
   availableImages: ImageAsset[],
   now = Date.now(),
+  rng: () => number = Math.random,
 ): ServerRoomState {
   const collections = groupImagesByCollection(availableImages);
   const initialSelectedIds =
     collections.length > 0
       ? collections[0]!.images.map((img) => img.id)
       : availableImages.slice(0, 12).map((img) => img.id);
+
+  const initialTeams = pickInitialTeamsConfig(rng);
 
   return {
     code,
@@ -65,14 +68,14 @@ export function createInitialRoomState(
     teams: {
       A: {
         id: 'A',
-        name: 'Equipe Turquesa',
-        colorId: TEAM_COLORS[0]!.id, // teal
+        name: initialTeams.teamA.name,
+        colorId: initialTeams.teamA.colorId,
         score: 0,
       },
       B: {
         id: 'B',
-        name: 'Equipe Tangerina',
-        colorId: TEAM_COLORS[1]!.id, // tangerine
+        name: initialTeams.teamB.name,
+        colorId: initialTeams.teamB.colorId,
         score: 0,
       },
     },

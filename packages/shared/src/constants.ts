@@ -135,6 +135,73 @@ export function getTeamColor(colorId: string): TeamColorPalette {
   return TEAM_COLORS.find((c) => c.id === colorId) ?? TEAM_COLORS[0]!;
 }
 
+export type TeamNameVibe = 'cool' | 'silly';
+
+export const COOL_TEAM_NAMES: readonly string[] = [
+  'Olhos de Águia',
+  'Esquadrão Lupa',
+  'Foco Absoluto',
+  'Mentes Brilhantes',
+  'Caçadores de Detalhes',
+  'Falcões Noturnos',
+  'Guardiões do Zoom',
+  'Mestres da Cena',
+  'Detetives de Elite',
+  'Tropa da Visão',
+  'Radar Infalível',
+  'Relâmpagos do Sofá',
+  'Oráculo da Sala',
+  'Sniper de Palavras',
+  'Lendas da Sala',
+  'Cérebro Turbo',
+  'Vanguarda Focal',
+  'Sombra & Astúcia',
+] as const;
+
+export const SILLY_TEAM_NAMES: readonly string[] = [
+  'Capivaras Míopes',
+  'Pombos Detetives',
+  'Batatas com Lupa',
+  'Tubarões de Pantufa',
+  'Gatos Sem Óculos',
+  'Calopsitas Caóticas',
+  'Pudins Pensantes',
+  'Farofeiros do Foco',
+  'Patos de Binóculo',
+  'Sapos Confusos',
+  'Cachorros Caramelo',
+  'Pinguins de Chinelo',
+  'Nuggets Estrategistas',
+  'Clube do Chute',
+  'Biscoitos Investigadores',
+  'Lhamas Distraídas',
+  'Cuscuz Cósmico',
+  'Jumentos Geniais',
+] as const;
+
+function pickTwoDistinct<T>(items: readonly T[], rng: () => number): [T, T] {
+  const firstIdx = Math.floor(rng() * items.length) % items.length;
+  const secondOffset = 1 + (Math.floor(rng() * (items.length - 1)) % (items.length - 1));
+  const secondIdx = (firstIdx + secondOffset) % items.length;
+  return [items[firstIdx]!, items[secondIdx]!];
+}
+
+export function pickInitialTeamsConfig(rng: () => number = Math.random): {
+  vibe: TeamNameVibe;
+  teamA: { name: string; colorId: string };
+  teamB: { name: string; colorId: string };
+} {
+  const vibe: TeamNameVibe = rng() < 0.5 ? 'cool' : 'silly';
+  const namePool = vibe === 'cool' ? COOL_TEAM_NAMES : SILLY_TEAM_NAMES;
+  const [nameA, nameB] = pickTwoDistinct(namePool, rng);
+  const [colorA, colorB] = pickTwoDistinct(TEAM_COLORS, rng);
+  return {
+    vibe,
+    teamA: { name: nameA, colorId: colorA.id },
+    teamB: { name: nameB, colorId: colorB.id },
+  };
+}
+
 export interface DeviceIconOption {
   id: string;
   emoji: string;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  COOL_TEAM_NAMES,
   DEFAULT_DRAW_ALPHABET,
   DEVICE_ICONS,
   FULL_ALPHABET,
@@ -10,9 +11,12 @@ import {
   JoinRoomPayloadSchema,
   LOOSE_IMAGES_COLLECTION_ID,
   LOOSE_IMAGES_COLLECTION_NAME,
+  MAX_TEAM_NAME_LENGTH,
+  pickInitialTeamsConfig,
   REVIEW_EMOTES,
   ROOM_CODE_ALPHABET,
   SendEmotePayloadSchema,
+  SILLY_TEAM_NAMES,
   SubmitWordPayloadSchema,
   TEAM_COLORS,
   TriageDecisionPayloadSchema,
@@ -157,5 +161,39 @@ describe('@vibe-foco/shared — Collections, Constants & Event Schemas', () => {
 
     expect(SendEmotePayloadSchema.safeParse({ emoteId: 'fire' }).success).toBe(true);
     expect(SendEmotePayloadSchema.safeParse({ emoteId: 'nope' }).success).toBe(false);
+  });
+
+  it('generates randomized distinct initial team colors and matched cool-or-silly team names', () => {
+    for (const name of [...COOL_TEAM_NAMES, ...SILLY_TEAM_NAMES]) {
+      expect(name.length).toBeGreaterThan(0);
+      expect(name.length).toBeLessThanOrEqual(MAX_TEAM_NAME_LENGTH);
+    }
+
+    const validColorIds = new Set(TEAM_COLORS.map((c) => c.id));
+    const coolSet = new Set(COOL_TEAM_NAMES);
+    const sillySet = new Set(SILLY_TEAM_NAMES);
+
+    // Sample 40 random draws to verify distinctness and vibe consistency (never mixed!)
+    let sawCool = false;
+    let sawSilly = false;
+    for (let i = 0; i < 40; i++) {
+      const picked = pickInitialTeamsConfig();
+      expect(picked.teamA.colorId).not.toBe(picked.teamB.colorId);
+      expect(validColorIds.has(picked.teamA.colorId)).toBe(true);
+      expect(validColorIds.has(picked.teamB.colorId)).toBe(true);
+      expect(picked.teamA.name).not.toBe(picked.teamB.name);
+
+      if (picked.vibe === 'cool') {
+        sawCool = true;
+        expect(coolSet.has(picked.teamA.name)).toBe(true);
+        expect(coolSet.has(picked.teamB.name)).toBe(true);
+      } else {
+        sawSilly = true;
+        expect(sillySet.has(picked.teamA.name)).toBe(true);
+        expect(sillySet.has(picked.teamB.name)).toBe(true);
+      }
+    }
+    expect(sawCool).toBe(true);
+    expect(sawSilly).toBe(true);
   });
 });
