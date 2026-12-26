@@ -613,6 +613,28 @@ export function attachSocketGateway(
       }
     });
 
+    socket.on('host:disbandRoom', (ack) => {
+      try {
+        const { room, deviceId } = requireBoundRoom();
+        if (room.hostDeviceId !== deviceId) {
+          throw new EngineError('NOT_HOST', 'Apenas o anfitrião pode desmantelar a sala.');
+        }
+        if (room.phase !== 'GAME_OVER' && room.phase !== 'INTER_ROUND' && room.phase !== 'LOBBY') {
+          throw new EngineError(
+            'INVALID_PHASE',
+            'Só é possível desmantelar a sala no lobby, entre rodadas ou ao final da partida.',
+          );
+        }
+        roomManager.closeRoom(
+          room.code,
+          'A sala foi desmantelada pelo anfitrião. Obrigado por jogar!',
+        );
+        ack?.({ ok: true });
+      } catch (err) {
+        handleError(err, ack);
+      }
+    });
+
     socket.on('review:emote', (raw, ack) => {
       try {
         const { room, deviceId } = requireBoundRoom();

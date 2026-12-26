@@ -10,7 +10,7 @@ import { FullscreenButton } from '../common/FullscreenButton.js';
 
 interface MobileReviewPlayerProps {
   snapshot: ClientRoomSnapshot;
-  onSendEmote: (emoteId: string) => void;
+  onSendEmote: (emoteId: string) => Promise<string | null> | void;
 }
 
 export const MobileReviewPlayer: React.FC<MobileReviewPlayerProps> = ({
@@ -19,6 +19,7 @@ export const MobileReviewPlayer: React.FC<MobileReviewPlayerProps> = ({
 }) => {
   const round = snapshot.currentRound;
   const [coolingDown, setCoolingDown] = useState(false);
+  const [lastFeedback, setLastFeedback] = useState<string | null>(null);
 
   if (!round) return null;
 
@@ -27,10 +28,11 @@ export const MobileReviewPlayer: React.FC<MobileReviewPlayerProps> = ({
   const activeList = activeTeamId === 'A' ? round.wordsA : activeTeamId === 'B' ? round.wordsB : [];
   const currentWord = cursor ? activeList[cursor.wordIndex] ?? null : null;
 
-  const handleEmote = (emoteId: string) => {
+  const handleEmote = async (emoteId: string, emoji: string) => {
     if (coolingDown) return;
-    onSendEmote(emoteId);
     setCoolingDown(true);
+    const err = await onSendEmote(emoteId);
+    setLastFeedback(err ? err : `Reação ${emoji} enviada para a TV!`);
     window.setTimeout(() => setCoolingDown(false), EMOTE_COOLDOWN_MS);
   };
 
@@ -66,7 +68,7 @@ export const MobileReviewPlayer: React.FC<MobileReviewPlayerProps> = ({
       {/* Emote Reaction Pad */}
       <div className="space-y-3">
         <div className="text-center text-sm font-bold text-cream/85">
-          Reaja ao vivo na TV! ✨
+          {lastFeedback ?? 'Reaja ao vivo na TV! ✨'}
         </div>
         <div className="grid grid-cols-2 gap-3">
           {REVIEW_EMOTES.map((em) => (
@@ -76,7 +78,7 @@ export const MobileReviewPlayer: React.FC<MobileReviewPlayerProps> = ({
               whileTap={{ scale: 0.92 }}
               disabled={coolingDown}
               data-testid={`btn-emote-${em.id}`}
-              onClick={() => handleEmote(em.id)}
+              onClick={() => void handleEmote(em.id, em.emoji)}
               className="cursor-pointer party-card rounded-2xl p-4 flex items-center justify-center gap-2.5 hover:border-brand-gold/60 disabled:opacity-50"
             >
               <span className="text-3xl">{em.emoji}</span>

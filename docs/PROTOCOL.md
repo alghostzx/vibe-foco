@@ -53,6 +53,7 @@ Todos os payloads são validados no servidor via schemas `Zod` definidos em `pac
 | `host:nextRound` | Anfitrião | Prepara próxima rodada (`INTER_ROUND` → `ROUND_PREP`) |
 | `host:endMatch` | Anfitrião | Encerra partida e calcula MVPs finais (`INTER_ROUND` → `GAME_OVER`) |
 | `host:restartRoom` | Anfitrião | Reinicia sala de volta ao `LOBBY` mantendo todos os jogadores conectados |
+| `host:disbandRoom` | Anfitrião | Desmantela a sala encerrando a sessão para TV e todos os celulares (lobby, entre rodadas ou fim de jogo) |
 | `review:emote` | Não-anfitrião | Dispara emote festivo na TV durante `REVIEW` / `FINAL_TOUCHES` (cooldown 1.2s) |
 
 ### Servidor → Cliente (`ServerToClientEvents`)

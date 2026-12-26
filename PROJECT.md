@@ -57,7 +57,7 @@
   * **Imagem:** Sorteada aleatoriamente sem repetir a partir do pool selecionado, com opção de o anfitrião **trocar/escolher manualmente** outra imagem disponível no entre-rodadas.
 * **Conduzir a apuração:** Controlar o ritmo e decidir o status de cada palavra (aprovar, eliminar ou corrigir) na etapa pós-rodada, além de fazer os ajustes finais (*final touches*) antes da contagem.
 * **Encerrar o jogo** entre rodadas para exibir a tela de placar final / premiação na TV.
-* **Reiniciar a sala** após o fim do jogo, mantendo todos os jogadores logados de volta na tela de configuração.
+* **Reiniciar a sala** após o fim do jogo, mantendo todos os jogadores logados de volta na tela de configuração, ou **desmantelar a sala** (encerrando a sessão e desconectando TV e celulares).
 * **Transferir o papel de anfitrião** para outro cliente conectado.
 
 ## 5. Interface no Pré-partida (Lobby na TV)

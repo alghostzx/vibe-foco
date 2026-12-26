@@ -228,6 +228,16 @@ describe('Integration: Full Multi-Client Match, Pause Security, Emotes & Adoptio
     const lobbyAgain = await lobbyAgainPromise;
     expect(lobbyAgain.devices).toHaveLength(2);
     expect(lobbyAgain.teams.A.score).toBe(0);
+
+    // Non-host cannot disband room; host can disband room cleanly closing TV & players
+    expect((await pB.emitWithAck('host:disbandRoom')).ok).toBe(false);
+    const closedPromise = new Promise<{ reason: string }>((resolve) =>
+      tv.once('room:closed', resolve),
+    );
+    expect((await host.emitWithAck('host:disbandRoom')).ok).toBe(true);
+    const closed = await closedPromise;
+    expect(closed.reason).toContain('desmantelada');
+    expect(app.roomManager.getRoom(code)).toBeUndefined();
   });
 
   it('kicks original socket when another phone force-adopts an online device', async () => {

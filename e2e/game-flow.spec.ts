@@ -102,9 +102,18 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await expect(host.getByTestId('host-full-word-list')).toContainText('abacaxi');
       await expect(host.getByTestId('host-full-word-list')).toContainText('anel');
 
-      // Player B fires a whimsical emote -> TV renders it
+      // Player B fires a whimsical emote -> TV renders it INSIDE the visible TV viewport!
       await playerB.getByTestId('btn-emote-fire').click();
-      await expect(tv.getByText('Genial!')).toBeVisible();
+      const floatingEmote = tv.getByTestId('tv-floating-emote').first();
+      await expect(floatingEmote).toBeVisible();
+      await expect(floatingEmote).toContainText('Genial!');
+      // Verify the floating emote actually animates INTO the visible 720p viewport (not off-screen below!)
+      await expect
+        .poll(async () => {
+          const box = await floatingEmote.boundingBox();
+          return box ? box.y >= 0 && box.y < 700 : false;
+        })
+        .toBe(true);
 
       // Host approves only the 2 remaining pending words ('abacaxi' and 'anel')
       for (let i = 0; i < 2; i++) {
@@ -125,6 +134,8 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await host.getByTestId('btn-end-match').click();
       await expect(tv.getByTestId('tv-game-over')).toBeVisible();
       await expect(tv.getByText('EMPATE ÉPICO!')).toBeVisible();
+      // Host sees both Restart and Disband Room buttons at match end
+      await expect(host.getByTestId('btn-disband-room')).toBeVisible();
 
       await host.getByTestId('btn-restart-room').click();
       await expect(tv.getByTestId('tv-room-code')).toHaveText(roomCode);

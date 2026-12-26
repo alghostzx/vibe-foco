@@ -1,0 +1,16 @@
+{
+  "name": "Vibe-Foco",
+  "short_name": "Vibe-Foco",
+  "description": "Party game auto-hospedado em equipe para sala de estar",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1b0b2e",
+  "theme_color": "#1b0b2e",
+  "icons": [
+    {
+      "src": "/brand/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}

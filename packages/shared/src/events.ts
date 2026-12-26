@@ -183,6 +183,7 @@ export interface ClientToServerEvents {
   'host:nextRound': (ack: (res: AckResult) => void) => void;
   'host:endMatch': (ack: (res: AckResult) => void) => void;
   'host:restartRoom': (ack: (res: AckResult) => void) => void;
+  'host:disbandRoom': (ack: (res: AckResult) => void) => void;
   'review:emote': (
     payload: SendEmotePayload,
     ack: (res: AckResult) => void,

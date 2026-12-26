@@ -10,6 +10,7 @@ import {
   type RoomPreviewResponse,
   type TeamId,
 } from '@vibe-foco/shared';
+import { isIosDevice, isStandalonePwa } from '../../hooks/useWakeLock.js';
 import { BrandLogo, SheriffBadge } from '../common/BrandLogo.js';
 
 interface JoinWizardProps {
@@ -39,6 +40,9 @@ export const JoinWizard: React.FC<JoinWizardProps> = ({
   const [playerCount, setPlayerCount] = useState<number>(1);
   const [playerNames, setPlayerNames] = useState<string[]>(['']);
   const [submitting, setSubmitting] = useState(false);
+  const [showIosTip, setShowIosTip] = useState<boolean>(
+    () => isIosDevice() && !isStandalonePwa(),
+  );
 
   const loadPreview = async () => {
     setLoading(true);
@@ -137,6 +141,26 @@ export const JoinWizard: React.FC<JoinWizardProps> = ({
             </div>
           </div>
         </header>
+
+        {showIosTip && (
+          <div
+            data-testid="ios-safari-tip"
+            className="rounded-2xl bg-cyan-500/15 border border-cyan-300/45 px-3.5 py-2.5 text-xs text-cyan-100 flex items-start justify-between gap-2"
+          >
+            <p className="leading-snug font-semibold">
+              <strong>Dica iPhone:</strong> se abriu pelo <em>Leitor de Códigos</em>, toque no ícone do{' '}
+              <strong>Safari (🧭)</strong> no canto inferior para manter a aba aberta se a tela apagar.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowIosTip(false)}
+              className="cursor-pointer font-bold text-cyan-200 hover:text-white px-1 shrink-0"
+              aria-label="Fechar dica"
+            >
+              ✕
+            </button>
+          </div>
+        )}
 
         {error && (
           <div

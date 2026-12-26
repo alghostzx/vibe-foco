@@ -238,26 +238,29 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
       <div className="pointer-events-none fixed inset-0 overflow-hidden z-40">
         <AnimatePresence>
           {emotes.map((em, idx) => {
-            const leftPct = 10 + ((idx * 17 + (em.timestamp % 70)) % 80);
+            const leftPct = 10 + ((idx * 17 + (em.timestamp % 70)) % 76);
             const icon = getDeviceIcon(em.iconId);
             return (
               <motion.div
                 key={em.id}
-                initial={{ y: '105vh', opacity: 0, scale: 0.6 }}
+                data-testid="tv-floating-emote"
+                initial={{ y: 40, opacity: 0, scale: 0.6 }}
                 animate={{
-                  y: '12vh',
+                  y: '-78vh',
                   opacity: [0, 1, 1, 0],
-                  scale: [0.7, 1.25, 1.05, 0.9],
-                  x: [0, 18, -18, 10],
+                  scale: [0.75, 1.25, 1.08, 0.92],
+                  x: [0, 22, -22, 12],
                 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 3.1, ease: 'easeOut' }}
                 style={{ left: `${leftPct}%` }}
-                className="absolute bottom-0 flex flex-col items-center"
+                className="absolute bottom-4 flex flex-col items-center"
               >
-                <div className="rounded-full bg-plum-900/90 border-2 border-white/25 px-4 py-2 shadow-2xl flex items-center gap-2">
+                <div className="rounded-full bg-plum-900/95 border-2 border-brand-gold/60 px-4 py-2 shadow-2xl flex items-center gap-2">
                   <span className="text-4xl leading-none">{em.emoji}</span>
-                  <span className="text-xs font-display font-bold text-cream">{em.label}</span>
+                  <span className="text-xs font-display font-bold text-cream whitespace-nowrap">
+                    {em.label}
+                  </span>
                   <span className="text-lg">{icon.emoji}</span>
                 </div>
               </motion.div>

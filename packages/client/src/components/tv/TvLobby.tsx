@@ -149,8 +149,8 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
               >
                 {snapshot.code}
               </div>
-              <div className="text-xs text-cream/65 mt-1 truncate max-w-[190px]">
-                Escaneie o QR ou acesse o site
+              <div className="text-xs text-cream/65 mt-1 max-w-[210px] leading-snug">
+                Escaneie o QR • <span className="text-cream/85 font-bold">iPhone: use o app Câmera</span>
               </div>
             </div>
           </div>

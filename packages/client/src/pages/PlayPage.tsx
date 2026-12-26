@@ -8,6 +8,7 @@ import {
   LogOut,
   ArrowRight,
   Image as ImageIcon,
+  Trash2,
 } from 'lucide-react';
 import {
   FULL_ALPHABET,
@@ -25,6 +26,7 @@ import { MobilePauseScreen } from '../components/play/MobilePauseScreen.js';
 import { MobileReviewHost } from '../components/play/MobileReviewHost.js';
 import { MobileReviewPlayer } from '../components/play/MobileReviewPlayer.js';
 import { MobileRoundPlay } from '../components/play/MobileRoundPlay.js';
+import { useWakeLock } from '../hooks/useWakeLock.js';
 import {
   clearPlayerSession,
   createAppSocket,
@@ -43,9 +45,13 @@ export const PlayPage: React.FC = () => {
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [showManualLetters, setShowManualLetters] = useState(false);
   const [showManualImages, setShowManualImages] = useState(false);
+  const [confirmDisband, setConfirmDisband] = useState(false);
 
   const saved = loadPlayerSession();
   const activeCode = routeCode ? normalizeRoomCode(routeCode) : saved?.code ?? '';
+
+  // Prevent screen from dimming/locking during active sessions (iOS Safari 16.4+/18.4+ & Android)
+  useWakeLock(Boolean(snapshot));
 
   useEffect(() => {
     if (!activeCode) {
@@ -96,7 +102,26 @@ export const PlayPage: React.FC = () => {
 
     if (socket.connected) tryAutoReconnect();
 
+    // iOS Safari / Android background recovery: immediately reconnect WS when tab becomes visible again
+    const onWake = () => {
+      if (document.visibilityState === 'visible') {
+        if (!socket.connected) {
+          socket.connect();
+        } else {
+          tryAutoReconnect();
+        }
+      }
+    };
+    const onPageShow = () => {
+      if (!socket.connected) socket.connect();
+      else tryAutoReconnect();
+    };
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('pageshow', onPageShow);
+
     return () => {
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('pageshow', onPageShow);
       socket.disconnect();
       socketRef.current = null;
     };
@@ -252,7 +277,13 @@ export const PlayPage: React.FC = () => {
     return (
       <MobileReviewPlayer
         snapshot={snapshot}
-        onSendEmote={(emoteId) => socket.emit('review:emote', { emoteId }, () => {})}
+        onSendEmote={(emoteId) =>
+          new Promise((resolve) => {
+            socket.emit('review:emote', { emoteId }, (res) => {
+              resolve(res.ok ? null : res.message);
+            });
+          })
+        }
       />
     );
   }
@@ -545,15 +576,55 @@ export const PlayPage: React.FC = () => {
               Confira o placar final e os MVPs na tela da TV!
             </p>
             {isHost && (
-              <button
-                type="button"
-                data-testid="btn-restart-room"
-                onClick={() => socket.emit('host:restartRoom', () => {})}
-                className="w-full cursor-pointer rounded-2xl bg-brand-teal hover:bg-cyan-500 py-4 font-display text-xl font-bold text-white tile-shadow flex items-center justify-center gap-2"
-              >
-                <RotateCcw className="w-5 h-5" />
-                Reiniciar Sala (Manter Jogadores)
-              </button>
+              <div className="space-y-3 pt-1">
+                <button
+                  type="button"
+                  data-testid="btn-restart-room"
+                  onClick={() => {
+                    setConfirmDisband(false);
+                    socket.emit('host:restartRoom', () => {});
+                  }}
+                  className="w-full cursor-pointer rounded-2xl bg-brand-teal hover:bg-cyan-500 py-4 font-display text-xl font-bold text-white tile-shadow flex items-center justify-center gap-2"
+                >
+                  <RotateCcw className="w-5 h-5" />
+                  Reiniciar Sala (Manter Jogadores)
+                </button>
+
+                {!confirmDisband ? (
+                  <button
+                    type="button"
+                    data-testid="btn-disband-room"
+                    onClick={() => setConfirmDisband(true)}
+                    className="w-full cursor-pointer rounded-2xl bg-red-500/20 hover:bg-red-500/35 border-2 border-red-400/50 py-3 font-display text-base font-bold text-red-100 flex items-center justify-center gap-2"
+                  >
+                    <Trash2 className="w-5 h-5" />
+                    Desmantelar Sala
+                  </button>
+                ) : (
+                  <div className="rounded-2xl bg-red-950/75 border-2 border-red-400 p-3.5 space-y-2.5">
+                    <p className="text-xs font-bold text-red-100">
+                      Tem certeza? A sala será encerrada e todos (TV e celulares) serão desconectados.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDisband(false)}
+                        className="cursor-pointer rounded-xl bg-white/15 py-2.5 text-sm font-bold text-cream"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="btn-confirm-disband-room"
+                        onClick={() => socket.emit('host:disbandRoom', () => {})}
+                        className="cursor-pointer rounded-xl bg-red-600 hover:bg-red-500 py-2.5 text-sm font-display font-bold text-white"
+                      >
+                        Sim, Desmantelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}

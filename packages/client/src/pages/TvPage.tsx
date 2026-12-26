@@ -16,6 +16,7 @@ import { TvPlaying } from '../components/tv/TvPlaying.js';
 import { TvReview } from '../components/tv/TvReview.js';
 import { TvRoundPrep } from '../components/tv/TvRoundPrep.js';
 import { TvScoring } from '../components/tv/TvScoring.js';
+import { useWakeLock } from '../hooks/useWakeLock.js';
 import {
   clearTvSession,
   createAppSocket,
@@ -33,6 +34,9 @@ export const TvPage: React.FC = () => {
   const [statusError, setStatusError] = useState<string | null>(null);
   const [emotes, setEmotes] = useState<EmoteBurstEvent[]>([]);
   const [recoverInput, setRecoverInput] = useState('');
+
+  // Keep TV / mirrored display awake during active room session
+  useWakeLock(Boolean(snapshot));
 
   // Ensure audio unlocks if user reloaded directly on /tv/:code and clicks once
   useEffect(() => {
@@ -132,7 +136,16 @@ export const TvPage: React.FC = () => {
 
     if (socket.connected) attach();
 
+    const onWake = () => {
+      if (document.visibilityState === 'visible') {
+        if (!socket.connected) socket.connect();
+        else attach();
+      }
+    };
+    document.addEventListener('visibilitychange', onWake);
+
     return () => {
+      document.removeEventListener('visibilitychange', onWake);
       socket.disconnect();
       socketRef.current = null;
     };
