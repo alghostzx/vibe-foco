@@ -322,3 +322,87 @@ export interface AdminRoomSummary {
   updatedAt: number;
   expiresAt: number;
 }
+
+export type SceneArchetype = 'interior' | 'cabinet' | 'panorama' | 'street' | 'collage';
+
+export interface ScenePlan {
+  theme: string;
+  title: string;
+  archetype: SceneArchetype;
+  settingDescription: string;
+  thematicObjects: string[];
+  surrealObjects: string[];
+  lettersCovered: string[];
+  imagePrompt: string;
+}
+
+export type FactoryItemStatus =
+  | 'queued'
+  | 'planning'
+  | 'generating'
+  | 'ready'
+  | 'error'
+  | 'published';
+
+export interface FactoryStagingItem {
+  id: string;
+  batchId: string | null;
+  theme: string;
+  title: string;
+  targetCollection: string | null;
+  status: FactoryItemStatus;
+  error?: string;
+  plan?: ScenePlan;
+  imageFile?: string;
+  previewUrl?: string;
+  thumbUrl?: string;
+  width?: number;
+  height?: number;
+  sizeBytes?: number;
+  textModel: string;
+  imageModel: string;
+  createdAt: number;
+  updatedAt: number;
+  publishedCollection?: string;
+  publishedFilename?: string;
+  publishedImageId?: string;
+}
+
+export type FactoryBatchStatus = 'running' | 'completed' | 'cancelled' | 'failed';
+
+export interface FactoryBatchJob {
+  id: string;
+  name: string;
+  targetCollection: string;
+  status: FactoryBatchStatus;
+  itemIds: string[];
+  total: number;
+  completed: number;
+  failed: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface FactoryImageMetadata {
+  imageId: string;
+  filename: string;
+  collectionFolder: string;
+  theme: string;
+  title: string;
+  plan: ScenePlan;
+  textModel: string;
+  imageModel: string;
+  width?: number;
+  height?: number;
+  sizeBytes?: number;
+  createdAt: number;
+  publishedAt: number;
+}
+
+export interface FactoryStatusResponse {
+  configured: boolean;
+  textModel: string;
+  imageModel: string;
+  stagingItems: FactoryStagingItem[];
+  batches: FactoryBatchJob[];
+}

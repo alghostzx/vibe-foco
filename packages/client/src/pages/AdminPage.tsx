@@ -14,15 +14,20 @@ import {
   X,
   ExternalLink,
   Maximize2,
+  FolderPlus,
+  Pencil,
+  Sparkles,
 } from 'lucide-react';
 import {
   buildImageVariantUrl,
   type AdminImageDetail,
   type AdminRoomSummary,
+  type FactoryImageMetadata,
   type ImageAsset,
   type ImageCacheStats,
   type ImageCollectionGroup,
 } from '@vibe-foco/shared';
+import { ImageFactoryPanel } from '../components/admin/ImageFactoryPanel.js';
 import { BrandLogo } from '../components/common/BrandLogo.js';
 
 interface AdminStatus {
@@ -61,9 +66,19 @@ export const AdminPage: React.FC = () => {
   const [rebuildingCache, setRebuildingCache] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Rich read-only Collection Browser & Lightbox state
+  // Collection Browser, Management & Lightbox state
   const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<AdminImageDetail | null>(null);
+  const [lightboxMeta, setLightboxMeta] = useState<FactoryImageMetadata | null>(null);
+  const [stagingPreview, setStagingPreview] = useState<{
+    title: string;
+    url: string;
+    subtitle?: string;
+  } | null>(null);
+  const [newCollectionName, setNewCollectionName] = useState('');
+  const [creatingCollection, setCreatingCollection] = useState(false);
+  const [renamingLabel, setRenamingLabel] = useState('');
+  const [editingImageName, setEditingImageName] = useState(false);
 
   const loadData = useCallback(async () => {
     setBusy(true);
@@ -114,12 +129,35 @@ export const AdminPage: React.FC = () => {
 
   // Close lightbox on Escape key
   useEffect(() => {
-    if (!lightboxImage) return;
+    if (!lightboxImage && !stagingPreview) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxImage(null);
+      if (e.key === 'Escape') {
+        setLightboxImage(null);
+        setStagingPreview(null);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, [lightboxImage, stagingPreview]);
+
+  // Fetch optional AI generation metadata when opening a published image in lightbox
+  useEffect(() => {
+    setLightboxMeta(null);
+    setEditingImageName(false);
+    if (!lightboxImage) return;
+    setRenamingLabel(lightboxImage.label);
+    let active = true;
+    void (async () => {
+      const res = await fetch(`/admin/api/factory/metadata/${encodeURIComponent(lightboxImage.id)}`);
+      if (!res.ok || !active) return;
+      const data = await res.json().catch(() => null);
+      if (active && data?.metadata) {
+        setLightboxMeta(data.metadata as FactoryImageMetadata);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [lightboxImage]);
 
   const detailById = useMemo(() => {
@@ -203,6 +241,75 @@ export const AdminPage: React.FC = () => {
   const handleLogout = async () => {
     await fetch('/admin/api/logout', { method: 'POST' });
     setAuthenticated(false);
+  };
+
+  const handleCreateCollection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCollectionName.trim()) return;
+    setCreatingCollection(true);
+    try {
+      const res = await fetch('/admin/api/collections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newCollectionName.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setNewCollectionName('');
+        setFeedback(`Coleção "${data.folderName}" criada com sucesso.`);
+        await loadData();
+      } else {
+        setFeedback(data.message ?? 'Erro ao criar coleção.');
+      }
+    } finally {
+      setCreatingCollection(false);
+    }
+  };
+
+  const handleDeleteCollection = async (col: ImageCollectionGroup) => {
+    if (
+      !window.confirm(
+        `Excluir a coleção "${col.name}" e todas as suas ${col.images.length} imagem(ns)? Esta ação não pode ser desfeita.`,
+      )
+    ) {
+      return;
+    }
+    const res = await fetch(`/admin/api/collections/${encodeURIComponent(col.id)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      if (selectedCollectionId === col.id) setSelectedCollectionId(null);
+      setFeedback(`Coleção "${col.name}" excluída.`);
+      await loadData();
+    }
+  };
+
+  const handleRenameImage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lightboxImage || !renamingLabel.trim()) return;
+    const res = await fetch(`/admin/api/images/${encodeURIComponent(lightboxImage.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label: renamingLabel.trim() }),
+    });
+    if (res.ok) {
+      setEditingImageName(false);
+      setLightboxImage(null);
+      setFeedback(`Imagem renomeada para "${renamingLabel.trim()}".`);
+      await loadData();
+    }
+  };
+
+  const handleDeleteImage = async (img: AdminImageDetail) => {
+    if (!window.confirm(`Excluir permanentemente a imagem "${img.label}"?`)) return;
+    const res = await fetch(`/admin/api/images/${encodeURIComponent(img.id)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      setLightboxImage(null);
+      setFeedback(`Imagem "${img.label}" excluída.`);
+      await loadData();
+    }
   };
 
   if (!authChecked) {
@@ -331,6 +438,13 @@ export const AdminPage: React.FC = () => {
             </div>
           </div>
         )}
+
+        {/* AI Image Factory Section */}
+        <ImageFactoryPanel
+          onPublished={loadData}
+          onFeedback={setFeedback}
+          onOpenPreview={(title, url, subtitle) => setStagingPreview({ title, url, subtitle })}
+        />
 
         {/* Cache Management Section */}
         {cache && (
@@ -465,25 +579,41 @@ export const AdminPage: React.FC = () => {
           )}
         </section>
 
-        {/* Read-Only Rich Collection Browser */}
+        {/* Collection Browser & Management */}
         {status?.collections && (
           <section
             data-testid="admin-collection-browser"
             className="party-card rounded-3xl p-6 space-y-5"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-xl font-bold flex items-center gap-2">
                   <FolderOpen className="w-5 h-5 text-brand-gold" />
-                  Navegador de Coleções ({status.collections.length})
+                  Coleções & Imagens ({status.collections.length})
                 </h2>
                 <p className="text-xs text-cream/65 mt-0.5">
-                  Clique em uma coleção para inspecionar miniaturas, resoluções e abrir preview.
+                  Crie coleções, inspecione miniaturas, renomeie ou exclua imagens e veja o roteiro IA.
                 </p>
               </div>
-              <span className="text-xs text-cream/60 font-mono truncate max-w-xs">
-                {status.imagesDir}
-              </span>
+              <form onSubmit={handleCreateCollection} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  data-testid="input-new-collection"
+                  value={newCollectionName}
+                  onChange={(e) => setNewCollectionName(e.target.value)}
+                  placeholder="Nova coleção..."
+                  className="rounded-xl bg-plum-950/80 border border-white/20 px-3 py-1.5 text-xs text-cream focus:outline-none focus:border-brand-gold"
+                />
+                <button
+                  type="submit"
+                  data-testid="btn-create-collection"
+                  disabled={creatingCollection || !newCollectionName.trim()}
+                  className="cursor-pointer rounded-xl bg-brand-gold hover:bg-yellow-300 text-plum-950 font-bold px-3 py-1.5 text-xs inline-flex items-center gap-1 disabled:opacity-50"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                  Criar
+                </button>
+              </form>
             </div>
 
             {status.collections.length === 0 ? (
@@ -542,17 +672,29 @@ export const AdminPage: React.FC = () => {
                     data-testid="admin-collection-grid"
                     className="space-y-3 pt-4 border-t border-white/10"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="font-display text-lg font-bold text-brand-gold">
                         {activeCollection.name} ({activeCollection.images.length})
                       </h3>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedCollectionId(null)}
-                        className="cursor-pointer text-xs font-bold text-cream/70 hover:text-cream underline"
-                      >
-                        Fechar coleção
-                      </button>
+                      <div className="flex items-center gap-3">
+                        {!activeCollection.isLoose && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteCollection(activeCollection)}
+                            className="cursor-pointer rounded-lg bg-red-500/20 hover:bg-red-500/35 border border-red-400/40 px-2.5 py-1 text-xs font-bold text-red-200 inline-flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Excluir Coleção
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCollectionId(null)}
+                          className="cursor-pointer text-xs font-bold text-cream/70 hover:text-cream underline"
+                        >
+                          Fechar coleção
+                        </button>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
@@ -638,16 +780,57 @@ export const AdminPage: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
             className="party-card rounded-3xl max-w-5xl w-full max-h-[92vh] overflow-hidden flex flex-col border-2 border-white/20"
           >
-            <div className="px-5 py-3.5 flex items-center justify-between gap-3 border-b border-white/10">
-              <div className="min-w-0">
-                <h3 className="font-display text-xl font-bold text-cream truncate">
-                  {lightboxImage.label}
-                </h3>
+            <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b border-white/10">
+              <div className="min-w-0 flex-1">
+                {editingImageName ? (
+                  <form onSubmit={handleRenameImage} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={renamingLabel}
+                      onChange={(e) => setRenamingLabel(e.target.value)}
+                      autoFocus
+                      className="rounded-lg bg-plum-950 border border-brand-gold px-3 py-1 text-sm text-cream"
+                    />
+                    <button
+                      type="submit"
+                      className="cursor-pointer rounded-lg bg-brand-gold text-plum-950 font-bold px-3 py-1 text-xs"
+                    >
+                      Salvar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingImageName(false)}
+                      className="cursor-pointer text-xs text-cream/70 hover:text-cream"
+                    >
+                      Cancelar
+                    </button>
+                  </form>
+                ) : (
+                  <h3 className="font-display text-xl font-bold text-cream truncate flex items-center gap-2">
+                    {lightboxImage.label}
+                    <button
+                      type="button"
+                      onClick={() => setEditingImageName(true)}
+                      title="Renomear imagem"
+                      className="cursor-pointer rounded-lg bg-white/10 hover:bg-white/20 p-1 text-cream/80"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  </h3>
+                )}
                 <p className="text-xs text-cream/70 font-mono truncate">
                   {lightboxImage.collectionName} / {lightboxImage.filename}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteImage(lightboxImage)}
+                  className="cursor-pointer rounded-xl bg-red-500/20 hover:bg-red-500/40 border border-red-400/40 px-3 py-1.5 text-xs font-bold text-red-100 inline-flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Excluir
+                </button>
                 <a
                   href={buildImageVariantUrl(lightboxImage.url, 'original')}
                   target="_blank"
@@ -707,6 +890,61 @@ export const AdminPage: React.FC = () => {
                   </span>
                 ))}
               </div>
+            </div>
+            {lightboxMeta && (
+              <div className="px-5 py-3 border-t border-white/10 bg-plum-950/60 text-xs space-y-1">
+                <div className="font-bold text-brand-gold flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Gerada pela Fábrica IA — Tema: "{lightboxMeta.theme}" ({lightboxMeta.imageModel})
+                </div>
+                <div className="text-cream/75">
+                  {lightboxMeta.plan.thematicObjects.length + lightboxMeta.plan.surrealObjects.length}{' '}
+                  objetos • {lightboxMeta.plan.lettersCovered.length} letras PT-BR:{' '}
+                  <span className="font-mono text-emerald-300">
+                    {lightboxMeta.plan.lettersCovered.join(' ')}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Staging High-Res Preview Modal */}
+      {stagingPreview && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setStagingPreview(null)}
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="party-card rounded-3xl max-w-5xl w-full max-h-[92vh] overflow-hidden flex flex-col border-2 border-brand-gold/40"
+          >
+            <div className="px-5 py-3.5 flex items-center justify-between gap-3 border-b border-white/10">
+              <div className="min-w-0">
+                <h3 className="font-display text-xl font-bold text-cream truncate">
+                  {stagingPreview.title}
+                </h3>
+                {stagingPreview.subtitle && (
+                  <p className="text-xs text-cream/70 truncate">{stagingPreview.subtitle}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setStagingPreview(null)}
+                className="cursor-pointer rounded-xl bg-white/10 hover:bg-red-500/40 p-2 text-cream"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 bg-plum-950/90 flex items-center justify-center p-4 overflow-hidden">
+              <img
+                src={stagingPreview.url}
+                alt={stagingPreview.title}
+                className="max-w-full max-h-[75vh] object-contain rounded-xl"
+              />
             </div>
           </div>
         </div>

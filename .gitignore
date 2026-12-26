@@ -10,6 +10,8 @@ packages/*/dist/
 data/*.db
 data/*.db-shm
 data/*.db-wal
+data/cache/
+data/factory/
 *.log
 
 # Environment files
@@ -28,3 +30,6 @@ blob-report/
 Thumbs.db
 .vscode/
 .idea/
+
+# Secrets
+GEMINI_API_KEY

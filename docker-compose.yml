@@ -21,6 +21,10 @@ services:
       MAX_DEVICES_PER_ROOM: "${MAX_DEVICES_PER_ROOM:-30}"
       # Deixe vazio quando /admin estiver protegido por Authelia no Nginx
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+      # Fábrica de Imagens IA (Google Gemini API)
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GEMINI_TEXT_MODEL: "${GEMINI_TEXT_MODEL:-gemini-3.5-flash}"
+      GEMINI_IMAGE_MODEL: "${GEMINI_IMAGE_MODEL:-gemini-3-pro-image-preview}"
     volumes:
       - ./data:/data
     security_opt:
