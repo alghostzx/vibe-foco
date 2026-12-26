@@ -13,6 +13,7 @@ import type {
 } from '@vibe-foco/shared';
 import type { CollectionManager } from './collectionManager.js';
 import {
+  buildDiversityGuidance,
   buildMasterImagePrompt,
   computeCoveredLettersPtBr,
   STAGE1_PLANNER_SYSTEM_PROMPT,
@@ -168,15 +169,18 @@ export class ImageFactoryService {
   /**
    * Stage 1: Expands a word, phrase, or expression into a dense Focus-style ScenePlan.
    */
-  async planScene(theme: string): Promise<ScenePlan> {
+  async planScene(theme: string, options: { avoidObjects?: string[] } = {}): Promise<ScenePlan> {
+    const diversityHint = buildDiversityGuidance(options.avoidObjects);
     const userPrompt = [
       `Tema / palavra / expressão do usuário: "${theme.trim()}"`,
       '',
-      'Crie o roteiro completo da prancha Focus em JSON seguindo todas as regras:',
-      '- 32 a 42 objetos temáticos concretos em Português;',
-      '- 16 a 22 objetos/animais surreais/inusitados em Português;',
-      '- Cobertura máxima de letras do alfabeto em Português (meta >= 20 letras distintas);',
-      '- Prompt em inglês ("imagePrompt") detalhando Primeiro Plano, Plano Médio e Fundo/Parte Superior com todos os objetos claramente posicionados e separados.',
+      'Crie o roteiro completo da pintura Focus em JSON seguindo todas as regras:',
+      '- 32 a 40 objetos temáticos concretos em Português;',
+      '- 16 a 22 objetos/animais surreais/inusitados ORIGINAIS em Português;',
+      '- Cobertura orgânica de 18 a 22 letras distintas em Português (sem forçar objetos clichês);',
+      '- Prompt em inglês ("imagePrompt") descrevendo uma pintura realista a óleo e airbrush SEM CONTORNOS, detalhando Primeiro Plano, Plano Médio e Fundo/Parte Superior com iluminação, materiais reais e todos os objetos bem separados.',
+      '',
+      diversityHint,
     ].join('\n');
 
     const raw = await this.geminiClient.generateJson<unknown>(
@@ -478,6 +482,26 @@ export class ImageFactoryService {
     }
   }
 
+  private collectRecentAvoidObjects(currentItem: FactoryStagingItem): string[] {
+    const siblings = Array.from(this.items.values())
+      .filter((other) => other.id !== currentItem.id && other.plan)
+      .sort((a, b) => {
+        const sameBatchA = a.batchId && a.batchId === currentItem.batchId ? 1 : 0;
+        const sameBatchB = b.batchId && b.batchId === currentItem.batchId ? 1 : 0;
+        if (sameBatchA !== sameBatchB) return sameBatchB - sameBatchA;
+        return b.createdAt - a.createdAt;
+      })
+      .slice(0, 6);
+
+    const seen = new Set<string>();
+    for (const s of siblings) {
+      for (const obj of s.plan?.surrealObjects ?? []) {
+        seen.add(obj.trim());
+      }
+    }
+    return Array.from(seen).slice(0, 80);
+  }
+
   private async runTask(item: FactoryStagingItem, skipPlanning: boolean): Promise<void> {
     try {
       let plan = item.plan;
@@ -486,7 +510,8 @@ export class ImageFactoryService {
         item.updatedAt = Date.now();
         this.persistState();
 
-        plan = await this.planScene(item.theme);
+        const avoidObjects = this.collectRecentAvoidObjects(item);
+        plan = await this.planScene(item.theme, { avoidObjects });
         item.plan = plan;
         item.title = plan.title || item.theme;
         item.updatedAt = Date.now();

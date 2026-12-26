@@ -20,8 +20,8 @@ const EnvSchema = z.object({
   ADMIN_PASSWORD: z.string().default(''),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_API_KEY_FILE: z.string().optional(),
-  GEMINI_TEXT_MODEL: z.string().default('gemini-3.5-flash'),
-  GEMINI_IMAGE_MODEL: z.string().default('gemini-3-pro-image-preview'),
+  GEMINI_TEXT_MODEL: z.string().default('gemini-4-neon'),
+  GEMINI_IMAGE_MODEL: z.string().default('gemini-nano-banana-3'),
   CLIENT_DIST_DIR: z.string().optional(),
   /** Optional override for automated tests (shorter countdown/grace/scoring timers) */
   COUNTDOWN_MS: z.coerce.number().int().min(50).max(10000).default(3000),

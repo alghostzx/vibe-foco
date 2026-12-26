@@ -23,8 +23,8 @@ Opções:
   --collection <pasta>   Publica direto em uma coleção do Vibe-Foco (IMAGES_DIR/<pasta>)
   --plan-only            Executa apenas a Etapa 1 (Roteirista) e imprime o JSON do roteiro
   --count <N>            Quantidade de subtemas (padrão: 6)
-  --image-model <modelo> Sobrescreve GEMINI_IMAGE_MODEL (ex: gemini-3-pro-image-preview ou gemini-3.1-flash-image-preview)
-  --text-model <modelo>  Sobrescreve GEMINI_TEXT_MODEL (ex: gemini-2.5-flash)
+  --image-model <modelo> Sobrescreve GEMINI_IMAGE_MODEL (ex: gemini-nano-banana-3 ou gemini-nano-banana-2.1)
+  --text-model <modelo>  Sobrescreve GEMINI_TEXT_MODEL (ex: gemini-4-neon ou gemini-4-hydrogen)
 `);
 }
 
@@ -176,11 +176,13 @@ async function main(): Promise<void> {
     if (!collection) fs.mkdirSync(outDir, { recursive: true });
 
     console.log(`[Lote] Iniciando geração de ${themes.length} imagens em 4K...`);
+    const usedSurreal: string[] = [];
     for (let i = 0; i < themes.length; i++) {
       const theme = themes[i];
       if (!theme) continue;
       console.log(`\n[${i + 1}/${themes.length}] "${theme}"`);
-      const plan = await factory.planScene(theme);
+      const plan = await factory.planScene(theme, { avoidObjects: usedSurreal.slice(-80) });
+      usedSurreal.push(...plan.surrealObjects);
       console.log(
         `  Roteiro: ${plan.title} (${plan.thematicObjects.length}+${plan.surrealObjects.length} objetos, ${plan.lettersCovered.length} letras)`,
       );

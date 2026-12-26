@@ -10,7 +10,11 @@ import { ImageCatalog } from '../imageCatalog.js';
 import { ImageProcessor } from '../imageProcessor.js';
 import { CollectionManager, sanitizeFilesystemName } from './collectionManager.js';
 import { ImageFactoryService } from './factoryService.js';
-import { buildMasterImagePrompt, computeCoveredLettersPtBr } from './focusStyleGuide.js';
+import {
+  buildDiversityGuidance,
+  buildMasterImagePrompt,
+  computeCoveredLettersPtBr,
+} from './focusStyleGuide.js';
 import { GeminiClient } from './geminiClient.js';
 
 async function makeTinyPngBuffer(width = 64, height = 48): Promise<Buffer> {
@@ -96,9 +100,16 @@ describe('ImageFactory & CollectionManager', () => {
       imagePrompt: 'Detailed wooden cabinet scene with compass and zebra.',
     });
     expect(prompt).toContain('Editrice Giochi');
+    expect(prompt).toContain('COMPLETELY LINELESS RENDERING');
     expect(prompt).toContain('STRICTLY NO black ink outlines');
     expect(prompt).toContain('STRICTLY NO readable text');
     expect(prompt).toContain('Detailed wooden cabinet scene');
+
+    const diversity = buildDiversityGuidance(['Abacaxi', 'Acordeão']);
+    expect(diversity).toContain('zebra');
+    expect(diversity).toContain('xilofone');
+    expect(diversity).toContain('Abacaxi');
+    expect(diversity).toContain('Acordeão');
   });
 
   it('sanitizes names and performs safe collection/image CRUD', async () => {
