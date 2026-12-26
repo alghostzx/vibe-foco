@@ -143,7 +143,7 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedIm
           </span>
         </div>
 
-        <div className="flex-1 overflow-y-auto space-y-2 pr-1 scroll-smooth">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden space-y-2 px-1.5 py-1.5 scroll-smooth">
           {words.length === 0 ? (
             <div className="text-center text-cream/50 text-sm py-8 font-semibold">
               Nenhuma palavra enviada.
@@ -161,11 +161,10 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedIm
                     else wordRefs.current.delete(w.id);
                   }}
                   layout
-                  animate={isCurrent ? { scale: 1.02 } : { scale: 1 }}
                   data-review-active={isCurrent ? 'true' : 'false'}
                   className={`rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 border-2 transition ${
                     isCurrent
-                      ? 'bg-brand-gold/25 border-brand-gold shadow-lg'
+                      ? 'bg-brand-gold/25 border-brand-gold ring-2 ring-brand-gold/35 shadow-[0_0_16px_rgba(255,209,102,0.22)]'
                       : w.status === 'BLOCKED'
                         ? 'bg-plum-950/40 border-red-500/30 opacity-65'
                         : w.autoConfirmedMatch && w.status === 'APPROVED'
