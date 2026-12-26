@@ -2,12 +2,15 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ClientRoomSnapshot } from '@vibe-foco/shared';
+import { AutoFitWord } from './common/AutoFitWord.js';
+import { FullscreenButton } from './common/FullscreenButton.js';
 import { HostLobbyControls } from './play/HostLobbyControls.js';
 import { MobileReviewHost } from './play/MobileReviewHost.js';
 import { MobileReviewPlayer } from './play/MobileReviewPlayer.js';
 import { TvGameOver } from './tv/TvGameOver.js';
 import { TvLobby } from './tv/TvLobby.js';
 import { TvPlaying } from './tv/TvPlaying.js';
+import { TvReview } from './tv/TvReview.js';
 import { TvScoring } from './tv/TvScoring.js';
 
 function baseSnapshot(overrides: Partial<ClientRoomSnapshot> = {}): ClientRoomSnapshot {
@@ -304,5 +307,120 @@ describe('Mobile Host & Review Controls', () => {
     render(<MobileReviewPlayer snapshot={snap} onSendEmote={onSendEmote} />);
     fireEvent.click(screen.getByTestId('btn-emote-laugh'));
     expect(onSendEmote).toHaveBeenCalledWith('laugh');
+  });
+
+  it('shows the complete dual-team word list in MobileReviewHost during REVIEW, auto-scrolls TvReview, renders Auto-confirmada, and toggles Fullscreen', () => {
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    const snap = baseSnapshot({
+      phase: 'REVIEW',
+      viewerRole: 'HOST',
+      selfDeviceId: 'dev_1',
+      currentRound: {
+        roundNumber: 1,
+        letter: 'A',
+        imageId: 'img-1',
+        imageUrl: '/api/images/img-1',
+        durationMs: 60_000,
+        remainingMs: 0,
+        phaseEndsAt: null,
+        wordCountA: 2,
+        wordCountB: 2,
+        wordsA: [
+          {
+            id: 'w1',
+            teamId: 'A',
+            deviceId: 'dev_1',
+            originalText: 'água',
+            displayText: 'água',
+            normalizedKey: 'agua',
+            status: 'APPROVED',
+            autoConfirmedMatch: true,
+            submittedAt: 1,
+            typingDurationMs: 500,
+            charCount: 4,
+          },
+          {
+            id: 'w2',
+            teamId: 'A',
+            deviceId: 'dev_1',
+            originalText: 'abacaxi',
+            displayText: 'abacaxi',
+            normalizedKey: 'abacaxi',
+            status: 'PENDING',
+            submittedAt: 2,
+            typingDurationMs: 600,
+            charCount: 7,
+          },
+        ],
+        wordsB: [
+          {
+            id: 'w3',
+            teamId: 'B',
+            deviceId: 'dev_2',
+            originalText: 'agua',
+            displayText: 'agua',
+            normalizedKey: 'agua',
+            status: 'APPROVED',
+            autoConfirmedMatch: true,
+            submittedAt: 3,
+            typingDurationMs: 500,
+            charCount: 4,
+          },
+          {
+            id: 'w4',
+            teamId: 'B',
+            deviceId: 'dev_2',
+            originalText: 'anel',
+            displayText: 'anel',
+            normalizedKey: 'anel',
+            status: 'PENDING',
+            submittedAt: 4,
+            typingDurationMs: 600,
+            charCount: 4,
+          },
+        ],
+        graceSubmittedDeviceIds: [],
+        reviewCursor: { teamOrder: ['A', 'B'], teamIndex: 0, wordIndex: 1 },
+        scoring: null,
+        letterRollNonce: 1,
+        imageRollNonce: 1,
+      },
+    });
+
+    // Host sees the full word list of BOTH teams during REVIEW
+    render(
+      <MobileReviewHost
+        snapshot={snap}
+        onReviewDecision={vi.fn(async () => ({}))}
+        onStartScoring={vi.fn()}
+      />,
+    );
+    const fullList = screen.getByTestId('host-full-word-list');
+    expect(fullList).toHaveTextContent('água');
+    expect(fullList).toHaveTextContent('abacaxi');
+    expect(fullList).toHaveTextContent('agua');
+    expect(fullList).toHaveTextContent('anel');
+
+    // TV review shows Auto-confirmada badges and triggers scrollIntoView for active word
+    render(<TvReview snapshot={snap} emotes={[]} />);
+    expect(screen.getByTestId('auto-confirmed-w1')).toHaveTextContent('Auto-confirmada');
+    expect(screen.getByTestId('auto-confirmed-w3')).toHaveTextContent('Auto-confirmada');
+    expect(scrollIntoViewMock).toHaveBeenCalled();
+
+    // AutoFitWord renders complete text without truncation
+    render(<AutoFitWord text="anticonstitucionalissimo" />);
+    expect(screen.getByText('anticonstitucionalissimo')).toBeInTheDocument();
+
+    // FullscreenButton invokes requestFullscreen
+    const reqFs = vi.fn(async () => undefined);
+    Object.defineProperty(document.documentElement, 'requestFullscreen', {
+      configurable: true,
+      value: reqFs,
+    });
+    render(<FullscreenButton variant="tv" />);
+    fireEvent.click(screen.getByTestId('btn-fullscreen-tv'));
+    expect(reqFs).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Check, X, Pencil, Sparkles, Play } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, X, Pencil, Sparkles, Play, Link2, ListChecks } from 'lucide-react';
 import {
   getTeamColor,
   MAX_WORD_LENGTH,
@@ -8,7 +8,10 @@ import {
   type SubmittedWord,
   type TeamId,
 } from '@vibe-foco/shared';
+import { useViewportMetrics } from '../../hooks/useViewport.js';
+import { AutoFitWord } from '../common/AutoFitWord.js';
 import { SheriffBadge } from '../common/BrandLogo.js';
+import { FullscreenButton } from '../common/FullscreenButton.js';
 
 interface MobileReviewHostProps {
   snapshot: ClientRoomSnapshot;
@@ -27,18 +30,36 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
   onStartScoring,
 }) => {
   const round = snapshot.currentRound;
+  const viewport = useViewportMetrics();
   const [editingWord, setEditingWord] = useState<SubmittedWord | null>(null);
   const [correctionInput, setCorrectionInput] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [listFilter, setListFilter] = useState<'ALL' | TeamId>('ALL');
 
-  if (!round) return null;
+  const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   const isFinalTouches = snapshot.phase === 'FINAL_TOUCHES';
-  const cursor = round.reviewCursor;
+  const cursor = round?.reviewCursor ?? null;
   const activeTeamId = cursor ? cursor.teamOrder[cursor.teamIndex] : null;
-  const activeList = activeTeamId === 'A' ? round.wordsA : activeTeamId === 'B' ? round.wordsB : [];
+  const activeList =
+    round && activeTeamId === 'A'
+      ? round.wordsA
+      : round && activeTeamId === 'B'
+        ? round.wordsB
+        : [];
   const currentWord = cursor ? activeList[cursor.wordIndex] ?? null : null;
+
+  // Keep the host's complete reference list auto-scrolled to the word currently under review
+  useEffect(() => {
+    if (!currentWord?.id) return;
+    const el = itemRefs.current.get(currentWord.id);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [currentWord?.id]);
+
+  if (!round) return null;
 
   const runDecision = async (
     mode: 'review' | 'finalTouch',
@@ -68,59 +89,100 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
     }
   };
 
+  const renderStatusPill = (w: SubmittedWord) => {
+    if (w.status === 'APPROVED' && w.autoConfirmedMatch) {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-teal-500/25 border border-teal-300 px-2 py-0.5 text-[10px] font-bold text-teal-100 shrink-0">
+          <Link2 className="w-3 h-3" />
+          Auto
+        </span>
+      );
+    }
+    if (w.status === 'APPROVED') {
+      return (
+        <span className="rounded-full bg-emerald-500/25 border border-emerald-400 px-2 py-0.5 text-[10px] font-bold text-emerald-200 shrink-0">
+          Aprovada
+        </span>
+      );
+    }
+    if (w.status === 'BLOCKED') {
+      return (
+        <span className="rounded-full bg-red-500/25 border border-red-400 px-2 py-0.5 text-[10px] font-bold text-red-200 shrink-0">
+          Bloqueada
+        </span>
+      );
+    }
+    if (w.status === 'CORRECTED') {
+      return (
+        <span className="rounded-full bg-cyan-500/25 border border-cyan-300 px-2 py-0.5 text-[10px] font-bold text-cyan-100 shrink-0">
+          Corrigida
+        </span>
+      );
+    }
+    return (
+      <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-cream/60 shrink-0">
+        Pendente
+      </span>
+    );
+  };
+
+  const visibleTeams: TeamId[] = listFilter === 'ALL' ? ['A', 'B'] : [listFilter];
+
   return (
     <div
       data-testid="mobile-review-host"
-      className="min-h-screen stage-spotlight px-4 py-5 flex flex-col gap-4"
+      className="app-viewport stage-spotlight px-3.5 py-3 flex flex-col gap-3 overflow-hidden"
     >
-      <header className="party-card rounded-2xl p-3.5 flex items-center justify-between border-brand-gold/50">
-        <div className="flex items-center gap-2.5">
-          <SheriffBadge className="w-6 h-6" />
-          <div>
-            <div className="font-display text-lg font-bold text-brand-gold leading-tight">
+      {/* Header */}
+      <header className="party-card rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 border-brand-gold/50 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <SheriffBadge className="w-6 h-6 shrink-0" />
+          <div className="min-w-0">
+            <div className="font-display text-base font-bold text-brand-gold leading-tight truncate">
               {isFinalTouches ? 'Ajustes Finais' : 'Apuração — Anfitrião'}
             </div>
-            <div className="text-xs text-cream/70">
+            <div className="text-[11px] text-cream/70 font-bold">
               Rodada {round.roundNumber} • Letra {round.letter}
             </div>
           </div>
         </div>
+        <FullscreenButton variant="mobile" />
       </header>
 
       {notice && (
         <div
           role="alert"
           data-testid="review-notice"
-          className="rounded-2xl bg-amber-500/20 border border-amber-400/60 px-4 py-3 text-sm font-bold text-amber-100"
+          className="rounded-2xl bg-amber-500/20 border border-amber-400/60 px-3.5 py-2 text-xs font-bold text-amber-100 shrink-0"
         >
           {notice}
         </div>
       )}
 
-      {/* WORD-BY-WORD REVIEW */}
+      {/* ACTIVE WORD ACTION PAD (during word-by-word REVIEW) */}
       {!isFinalTouches && currentWord && activeTeamId && (
-        <div className="flex-1 flex flex-col justify-center gap-5">
+        <section className="space-y-2.5 shrink-0">
           <div
-            className="rounded-3xl p-6 text-center border-2 space-y-2"
+            className="rounded-2xl p-3.5 text-center border-2 space-y-1"
             style={{
               backgroundColor: `${getTeamColor(snapshot.teams[activeTeamId].colorId).primary}22`,
               borderColor: getTeamColor(snapshot.teams[activeTeamId].colorId).primary,
             }}
           >
-            <div className="text-xs uppercase tracking-widest font-bold text-cream/75">
+            <div className="text-[11px] uppercase tracking-widest font-bold text-cream/75">
               {snapshot.teams[activeTeamId].name} • Palavra {(cursor?.wordIndex ?? 0) + 1} de{' '}
               {activeList.length}
             </div>
-            <div
-              data-testid="host-review-word"
-              className="font-display text-4xl font-bold text-cream break-words"
-            >
-              {currentWord.displayText}
+            <div data-testid="host-review-word" className="px-1">
+              <AutoFitWord
+                text={currentWord.displayText}
+                className="font-display text-3xl font-bold text-cream"
+              />
             </div>
           </div>
 
           {editingWord?.id === currentWord.id ? (
-            <div className="party-card rounded-2xl p-4 space-y-3">
+            <div className="party-card rounded-2xl p-3 space-y-2.5">
               <label className="text-xs font-bold text-cream/80 block">
                 Corrigir palavra (deve começar com "{round.letter}"):
               </label>
@@ -130,13 +192,14 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
                 maxLength={MAX_WORD_LENGTH}
                 onChange={(e) => setCorrectionInput(e.target.value)}
                 data-testid="input-correction"
-                className="w-full rounded-xl bg-plum-950/85 border-2 border-brand-teal px-4 py-3 font-bold text-cream"
+                autoFocus
+                className="w-full rounded-xl bg-plum-950/85 border-2 border-brand-teal px-3.5 py-2.5 font-bold text-cream"
               />
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setEditingWord(null)}
-                  className="cursor-pointer rounded-xl bg-white/10 py-3 font-bold text-sm text-cream"
+                  className="cursor-pointer rounded-xl bg-white/10 py-2.5 font-bold text-sm text-cream"
                 >
                   Cancelar
                 </button>
@@ -147,166 +210,231 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
                   onClick={() =>
                     void runDecision('review', currentWord.id, 'correct', correctionInput)
                   }
-                  className="cursor-pointer rounded-xl bg-brand-teal py-3 font-display font-bold text-white"
+                  className="cursor-pointer rounded-xl bg-brand-teal py-2.5 font-display font-bold text-white"
                 >
                   Salvar e Aprovar
                 </button>
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 disabled={busy}
                 data-testid="btn-review-approve"
                 onClick={() => void runDecision('review', currentWord.id, 'approve')}
-                className="cursor-pointer rounded-2xl bg-emerald-500 hover:bg-emerald-400 py-4 font-display text-2xl font-bold text-plum-950 tile-shadow flex items-center justify-center gap-2"
+                className="cursor-pointer rounded-2xl bg-emerald-500 hover:bg-emerald-400 py-3 font-display text-base font-bold text-plum-950 tile-shadow flex items-center justify-center gap-1"
               >
-                <Check className="w-7 h-7 stroke-[3]" />
+                <Check className="w-5 h-5 stroke-[3]" />
                 Aprovar
               </button>
 
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  disabled={busy}
-                  data-testid="btn-review-block"
-                  onClick={() => void runDecision('review', currentWord.id, 'block')}
-                  className="cursor-pointer rounded-2xl bg-red-500 hover:bg-red-400 py-4 font-display text-xl font-bold text-white tile-shadow flex items-center justify-center gap-1.5"
-                >
-                  <X className="w-6 h-6 stroke-[3]" />
-                  Bloquear
-                </button>
+              <button
+                type="button"
+                disabled={busy}
+                data-testid="btn-review-block"
+                onClick={() => void runDecision('review', currentWord.id, 'block')}
+                className="cursor-pointer rounded-2xl bg-red-500 hover:bg-red-400 py-3 font-display text-base font-bold text-white tile-shadow flex items-center justify-center gap-1"
+              >
+                <X className="w-5 h-5 stroke-[3]" />
+                Bloquear
+              </button>
 
-                <button
-                  type="button"
-                  disabled={busy}
-                  data-testid="btn-review-correct"
-                  onClick={() => {
-                    setEditingWord(currentWord);
-                    setCorrectionInput(currentWord.displayText);
-                  }}
-                  className="cursor-pointer rounded-2xl bg-brand-teal hover:bg-cyan-500 py-4 font-display text-xl font-bold text-white tile-shadow flex items-center justify-center gap-1.5"
-                >
-                  <Pencil className="w-5 h-5" />
-                  Corrigir
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={busy}
+                data-testid="btn-review-correct"
+                onClick={() => {
+                  setEditingWord(currentWord);
+                  setCorrectionInput(currentWord.displayText);
+                }}
+                className="cursor-pointer rounded-2xl bg-brand-teal hover:bg-cyan-500 py-3 font-display text-base font-bold text-white tile-shadow flex items-center justify-center gap-1"
+              >
+                <Pencil className="w-4 h-4" />
+                Corrigir
+              </button>
             </div>
           )}
-        </div>
+        </section>
       )}
 
-      {/* FINAL TOUCHES */}
-      {isFinalTouches && (
-        <div className="flex-1 flex flex-col gap-4">
-          <p className="text-xs text-cream/80 font-semibold">
-            Toque em qualquer palavra abaixo para alterar o status ou corrigir antes de iniciar a contagem animada na TV.
-          </p>
+      {/* COMPLETE WORD LIST REFERENCE (always visible during REVIEW and FINAL_TOUCHES!) */}
+      {!viewport.keyboardOpen && (
+        <section
+          data-testid="host-full-word-list"
+          className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden"
+        >
+          <div className="flex items-center justify-between gap-2 shrink-0">
+            <div className="text-xs font-bold text-cream/85 flex items-center gap-1.5">
+              <ListChecks className="w-4 h-4 text-brand-gold" />
+              Lista Completa ({round.wordsA.length + round.wordsB.length})
+            </div>
+            <div className="flex gap-1 bg-plum-950/70 rounded-xl p-0.5 border border-white/10 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setListFilter('ALL')}
+                className={`cursor-pointer rounded-lg px-2.5 py-1 ${
+                  listFilter === 'ALL' ? 'bg-brand-gold text-plum-950' : 'text-cream/70'
+                }`}
+              >
+                Ambas
+              </button>
+              <button
+                type="button"
+                onClick={() => setListFilter('A')}
+                className={`cursor-pointer rounded-lg px-2.5 py-1 ${
+                  listFilter === 'A' ? 'bg-brand-gold text-plum-950' : 'text-cream/70'
+                }`}
+              >
+                Eq. A ({round.wordsA.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setListFilter('B')}
+                className={`cursor-pointer rounded-lg px-2.5 py-1 ${
+                  listFilter === 'B' ? 'bg-brand-gold text-plum-950' : 'text-cream/70'
+                }`}
+              >
+                Eq. B ({round.wordsB.length})
+              </button>
+            </div>
+          </div>
 
-          <div className="flex-1 space-y-4 overflow-y-auto pb-20">
-            {(['A', 'B'] as TeamId[]).map((tid) => {
+          <div className="flex-1 overflow-y-auto space-y-3 pr-0.5 pb-2">
+            {visibleTeams.map((tid) => {
               const team = snapshot.teams[tid];
+              const palette = getTeamColor(team.colorId);
               const words = tid === 'A' ? round.wordsA : round.wordsB;
-              return (
-                <div key={tid} className="party-card rounded-2xl p-3.5 space-y-2">
-                  <div className="font-display text-base font-bold text-cream">{team.name}</div>
-                  {words.length === 0 ? (
-                    <div className="text-xs text-cream/50">Nenhuma palavra.</div>
-                  ) : (
-                    words.map((w) => (
-                      <div
-                        key={w.id}
-                        className="rounded-xl bg-plum-950/70 border border-white/10 p-2.5 space-y-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={`font-bold text-sm ${
-                              w.status === 'BLOCKED' ? 'line-through text-red-300' : 'text-cream'
-                            }`}
-                          >
-                            {w.displayText}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => void runDecision('finalTouch', w.id, 'approve')}
-                              className={`cursor-pointer rounded-lg px-2 py-1 text-xs font-bold ${
-                                w.status === 'APPROVED'
-                                  ? 'bg-emerald-500 text-plum-950'
-                                  : 'bg-white/10 text-cream'
-                              }`}
-                            >
-                              ✓
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void runDecision('finalTouch', w.id, 'block')}
-                              className={`cursor-pointer rounded-lg px-2 py-1 text-xs font-bold ${
-                                w.status === 'BLOCKED'
-                                  ? 'bg-red-500 text-white'
-                                  : 'bg-white/10 text-cream'
-                              }`}
-                            >
-                              ✕
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingWord(w);
-                                setCorrectionInput(w.displayText);
-                              }}
-                              className={`cursor-pointer rounded-lg px-2 py-1 text-xs font-bold ${
-                                w.status === 'CORRECTED'
-                                  ? 'bg-brand-teal text-white'
-                                  : 'bg-white/10 text-cream'
-                              }`}
-                            >
-                              <Sparkles className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
 
-                        {editingWord?.id === w.id && (
-                          <div className="flex gap-2 pt-1">
-                            <input
-                              type="text"
-                              value={correctionInput}
-                              maxLength={MAX_WORD_LENGTH}
-                              onChange={(e) => setCorrectionInput(e.target.value)}
-                              className="flex-1 rounded-lg bg-plum-900 border border-brand-teal px-2.5 py-1.5 text-xs font-bold text-cream"
+              return (
+                <div
+                  key={tid}
+                  className="party-card rounded-2xl p-3 space-y-1.5"
+                  style={{ borderColor: `${palette.primary}66` }}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-display text-sm font-bold text-cream">{team.name}</span>
+                    <span className="text-[11px] font-bold text-cream/65">
+                      {words.length} {words.length === 1 ? 'palavra' : 'palavras'}
+                    </span>
+                  </div>
+
+                  {words.length === 0 ? (
+                    <div className="text-xs text-cream/50 py-1">Nenhuma palavra.</div>
+                  ) : (
+                    words.map((w) => {
+                      const isActive = currentWord?.id === w.id;
+                      return (
+                        <div
+                          key={w.id}
+                          ref={(node) => {
+                            if (node) itemRefs.current.set(w.id, node);
+                            else itemRefs.current.delete(w.id);
+                          }}
+                          className={`rounded-xl border px-2.5 py-2 space-y-1.5 transition ${
+                            isActive
+                              ? 'bg-brand-gold/25 border-brand-gold'
+                              : w.autoConfirmedMatch && w.status === 'APPROVED'
+                                ? 'bg-teal-950/45 border-teal-400/35'
+                                : 'bg-plum-950/70 border-white/10'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <AutoFitWord
+                              text={w.displayText}
+                              className={`font-bold text-sm ${
+                                w.status === 'BLOCKED' ? 'line-through text-red-300' : 'text-cream'
+                              }`}
                             />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void runDecision('finalTouch', w.id, 'correct', correctionInput)
-                              }
-                              className="cursor-pointer rounded-lg bg-brand-teal px-3 py-1.5 text-xs font-bold text-white"
-                            >
-                              OK
-                            </button>
+
+                            {isFinalTouches ? (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => void runDecision('finalTouch', w.id, 'approve')}
+                                  className={`cursor-pointer rounded-lg px-2 py-1 text-xs font-bold ${
+                                    w.status === 'APPROVED'
+                                      ? 'bg-emerald-500 text-plum-950'
+                                      : 'bg-white/10 text-cream'
+                                  }`}
+                                >
+                                  ✓
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void runDecision('finalTouch', w.id, 'block')}
+                                  className={`cursor-pointer rounded-lg px-2 py-1 text-xs font-bold ${
+                                    w.status === 'BLOCKED'
+                                      ? 'bg-red-500 text-white'
+                                      : 'bg-white/10 text-cream'
+                                  }`}
+                                >
+                                  ✕
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingWord(w);
+                                    setCorrectionInput(w.displayText);
+                                  }}
+                                  className={`cursor-pointer rounded-lg px-2 py-1 text-xs font-bold ${
+                                    w.status === 'CORRECTED'
+                                      ? 'bg-brand-teal text-white'
+                                      : 'bg-white/10 text-cream'
+                                  }`}
+                                >
+                                  <Sparkles className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              renderStatusPill(w)
+                            )}
                           </div>
-                        )}
-                      </div>
-                    ))
+
+                          {isFinalTouches && editingWord?.id === w.id && (
+                            <div className="flex gap-2 pt-1">
+                              <input
+                                type="text"
+                                value={correctionInput}
+                                maxLength={MAX_WORD_LENGTH}
+                                onChange={(e) => setCorrectionInput(e.target.value)}
+                                className="flex-1 rounded-lg bg-plum-900 border border-brand-teal px-2.5 py-1.5 text-xs font-bold text-cream"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void runDecision('finalTouch', w.id, 'correct', correctionInput)
+                                }
+                                className="cursor-pointer rounded-lg bg-brand-teal px-3 py-1.5 text-xs font-bold text-white"
+                              >
+                                OK
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
                   )}
                 </div>
               );
             })}
           </div>
+        </section>
+      )}
 
-          <div className="fixed bottom-0 left-0 right-0 p-4 bg-plum-950/95 border-t border-white/15">
-            <button
-              type="button"
-              data-testid="btn-start-scoring"
-              onClick={onStartScoring}
-              className="w-full max-w-md mx-auto cursor-pointer rounded-2xl bg-brand-gold hover:bg-yellow-300 py-4 font-display text-xl font-bold text-plum-950 tile-shadow flex items-center justify-center gap-2"
-            >
-              <Play className="w-6 h-6 fill-current" />
-              Iniciar Contagem Animada!
-            </button>
-          </div>
-        </div>
+      {/* FINAL TOUCHES CTA */}
+      {isFinalTouches && (
+        <footer className="shrink-0 pt-1">
+          <button
+            type="button"
+            data-testid="btn-start-scoring"
+            onClick={onStartScoring}
+            className="w-full cursor-pointer rounded-2xl bg-brand-gold hover:bg-yellow-300 py-3.5 font-display text-lg font-bold text-plum-950 tile-shadow flex items-center justify-center gap-2"
+          >
+            <Play className="w-5 h-5 fill-current" />
+            Iniciar Contagem Animada!
+          </button>
+        </footer>
       )}
     </div>
   );

@@ -15,15 +15,16 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
     const admin = await adminCtx.newPage();
 
     try {
-      // 1. TV creates a new room
+      // 1. TV creates a new room & exposes Fullscreen button
       await tv.goto('/');
       await tv.getByTestId('btn-start-tv').click();
       const codeEl = tv.getByTestId('tv-room-code');
       await expect(codeEl).toBeVisible();
+      await expect(tv.getByTestId('btn-fullscreen-tv')).toBeVisible();
       const roomCode = (await codeEl.textContent())!.trim();
       expect(roomCode).toMatch(/^[A-Z0-9]{6}$/);
 
-      // 2. Host joins via /join/:code (Team A)
+      // 2. Host joins via /join/:code (Team A) & exposes Fullscreen button
       await host.goto(`/join/${roomCode}`);
       await host.getByTestId('icon-opt-fox').click();
       await host.getByTestId('wizard-next-1').click();
@@ -31,6 +32,7 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await host.getByTestId('wizard-next-2').click();
       await host.getByTestId('wizard-pick-team-A').click();
       await expect(host.getByTestId('btn-host-start-match')).toBeVisible();
+      await expect(host.getByTestId('btn-fullscreen-mobile')).toBeVisible();
 
       // 3. Player B joins via /join/:code (Team B)
       await playerB.goto(`/join/${roomCode}`);
@@ -95,12 +97,17 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await expect(host.getByTestId('mobile-review-host')).toBeVisible({ timeout: 45_000 });
       await expect(playerB.getByTestId('mobile-review-player')).toBeVisible();
 
+      // Identical words ('água' & 'agua') are auto-confirmed on TV, and Host sees the full list
+      await expect(tv.getByText('Auto-confirmada').first()).toBeVisible();
+      await expect(host.getByTestId('host-full-word-list')).toContainText('abacaxi');
+      await expect(host.getByTestId('host-full-word-list')).toContainText('anel');
+
       // Player B fires a whimsical emote -> TV renders it
       await playerB.getByTestId('btn-emote-fire').click();
       await expect(tv.getByText('Genial!')).toBeVisible();
 
-      // Host approves all 4 words word-by-word
-      for (let i = 0; i < 4; i++) {
+      // Host approves only the 2 remaining pending words ('abacaxi' and 'anel')
+      for (let i = 0; i < 2; i++) {
         await host.getByTestId('btn-review-approve').click();
       }
 

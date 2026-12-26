@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle2, XCircle, Sparkles, SlidersHorizontal } from 'lucide-react';
+import { CheckCircle2, XCircle, Sparkles, SlidersHorizontal, Link2 } from 'lucide-react';
 import {
   getDeviceIcon,
   getTeamColor,
@@ -9,6 +9,8 @@ import {
   type SubmittedWord,
   type TeamId,
 } from '@vibe-foco/shared';
+import { useViewportMetrics } from '../../hooks/useViewport.js';
+import { AutoFitWord } from '../common/AutoFitWord.js';
 
 interface TvReviewProps {
   snapshot: ClientRoomSnapshot;
@@ -17,21 +19,49 @@ interface TvReviewProps {
 
 export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
   const round = snapshot.currentRound;
-  if (!round) return null;
+  const viewport = useViewportMetrics();
+  const wordRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   const isFinalTouches = snapshot.phase === 'FINAL_TOUCHES';
-  const cursor = round.reviewCursor;
+  const cursor = round?.reviewCursor ?? null;
   const activeTeamId = cursor ? cursor.teamOrder[cursor.teamIndex] : null;
   const activeWordList =
-    activeTeamId === 'A' ? round.wordsA : activeTeamId === 'B' ? round.wordsB : [];
+    round && activeTeamId === 'A'
+      ? round.wordsA
+      : round && activeTeamId === 'B'
+        ? round.wordsB
+        : [];
   const activeWord = cursor ? activeWordList[cursor.wordIndex] ?? null : null;
 
+  // Automatically scroll the word list on TV to keep the word under review centered
+  useEffect(() => {
+    if (!activeWord?.id) return;
+    const el = wordRefs.current.get(activeWord.id);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    }
+  }, [activeWord?.id]);
+
+  if (!round) return null;
+
+  const isStacked = viewport.aspectRatio < 1.15 || viewport.width < 880;
   const deviceMap = new Map(snapshot.devices.map((d) => [d.id, d]));
 
   const renderStatusStamp = (word: SubmittedWord) => {
+    if (word.status === 'APPROVED' && word.autoConfirmedMatch) {
+      return (
+        <span
+          data-testid={`auto-confirmed-${word.id}`}
+          className="inline-flex items-center gap-1 rounded-full bg-teal-500/25 border border-teal-300 px-2.5 py-0.5 text-xs font-bold text-teal-100 whitespace-nowrap"
+        >
+          <Link2 className="w-3.5 h-3.5" />
+          Auto-confirmada
+        </span>
+      );
+    }
     if (word.status === 'APPROVED') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/25 border border-emerald-400 px-2.5 py-0.5 text-xs font-bold text-emerald-200">
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/25 border border-emerald-400 px-2.5 py-0.5 text-xs font-bold text-emerald-200 whitespace-nowrap">
           <CheckCircle2 className="w-3.5 h-3.5" />
           Aprovada
         </span>
@@ -39,7 +69,7 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
     }
     if (word.status === 'BLOCKED') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-red-500/25 border border-red-400 px-2.5 py-0.5 text-xs font-bold text-red-200">
+        <span className="inline-flex items-center gap-1 rounded-full bg-red-500/25 border border-red-400 px-2.5 py-0.5 text-xs font-bold text-red-200 whitespace-nowrap">
           <XCircle className="w-3.5 h-3.5" />
           Bloqueada
         </span>
@@ -47,14 +77,14 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
     }
     if (word.status === 'CORRECTED') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-cyan-500/25 border border-cyan-300 px-2.5 py-0.5 text-xs font-bold text-cyan-100">
+        <span className="inline-flex items-center gap-1 rounded-full bg-cyan-500/25 border border-cyan-300 px-2.5 py-0.5 text-xs font-bold text-cyan-100 whitespace-nowrap">
           <Sparkles className="w-3.5 h-3.5" />
           Corrigida e Aprovada
         </span>
       );
     }
     return (
-      <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold text-cream/60">
+      <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold text-cream/60 whitespace-nowrap">
         Aguardando
       </span>
     );
@@ -67,20 +97,22 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
 
     return (
       <div
-        className="rounded-3xl p-4 border-2 flex flex-col gap-3 min-h-0 overflow-hidden"
+        className="rounded-3xl p-3.5 border-2 flex flex-col gap-2.5 min-h-0 min-w-0 overflow-hidden"
         style={{ backgroundColor: `${palette.primary}18`, borderColor: `${palette.primary}88` }}
       >
-        <div className="flex items-center justify-between">
-          <h3 className="font-display text-xl font-bold text-cream truncate">{team.name}</h3>
+        <div className="flex items-center justify-between gap-2 shrink-0">
+          <h3 className="font-display text-lg xl:text-xl font-bold text-cream truncate">
+            {team.name}
+          </h3>
           <span
-            className="rounded-full px-3 py-0.5 text-xs font-bold"
+            className="rounded-full px-3 py-0.5 text-xs font-bold shrink-0"
             style={{ backgroundColor: palette.primary, color: palette.textOnPrimary }}
           >
             {words.length} {words.length === 1 ? 'palavra' : 'palavras'}
           </span>
         </div>
 
-        <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+        <div className="flex-1 overflow-y-auto space-y-2 pr-1 scroll-smooth">
           {words.length === 0 ? (
             <div className="text-center text-cream/50 text-sm py-8 font-semibold">
               Nenhuma palavra enviada.
@@ -93,25 +125,31 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
               return (
                 <motion.div
                   key={w.id}
+                  ref={(node) => {
+                    if (node) wordRefs.current.set(w.id, node);
+                    else wordRefs.current.delete(w.id);
+                  }}
                   layout
-                  animate={isCurrent ? { scale: 1.03 } : { scale: 1 }}
-                  className={`rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 border-2 transition ${
+                  animate={isCurrent ? { scale: 1.02 } : { scale: 1 }}
+                  data-review-active={isCurrent ? 'true' : 'false'}
+                  className={`rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 border-2 transition ${
                     isCurrent
                       ? 'bg-brand-gold/25 border-brand-gold shadow-lg'
                       : w.status === 'BLOCKED'
                         ? 'bg-plum-950/40 border-red-500/30 opacity-65'
-                        : 'bg-plum-950/70 border-white/10'
+                        : w.autoConfirmedMatch && w.status === 'APPROVED'
+                          ? 'bg-teal-950/45 border-teal-400/40'
+                          : 'bg-plum-950/70 border-white/10'
                   }`}
                 >
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
                     {icon && <span className="text-lg shrink-0">{icon.emoji}</span>}
-                    <span
-                      className={`font-display text-lg font-bold truncate ${
+                    <AutoFitWord
+                      text={w.displayText}
+                      className={`font-display text-base xl:text-lg font-bold ${
                         w.status === 'BLOCKED' ? 'line-through text-red-200/80' : 'text-cream'
                       }`}
-                    >
-                      {w.displayText}
-                    </span>
+                    />
                   </div>
                   <div className="shrink-0">{renderStatusStamp(w)}</div>
                 </motion.div>
@@ -124,18 +162,18 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
   };
 
   return (
-    <div className="relative h-screen stage-spotlight p-5 flex flex-col gap-4 overflow-hidden">
+    <div className="relative app-viewport stage-spotlight p-4 xl:p-5 flex flex-col gap-3.5 overflow-hidden">
       {/* Header */}
-      <header className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-brand-tangerine font-display text-3xl font-bold flex items-center justify-center text-white">
+      <header className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-11 h-11 rounded-2xl bg-brand-tangerine font-display text-2xl font-bold flex items-center justify-center text-white shrink-0">
             {round.letter}
           </div>
-          <div>
-            <h1 className="font-display text-2xl xl:text-3xl font-bold text-cream flex items-center gap-2">
+          <div className="min-w-0">
+            <h1 className="font-display text-xl xl:text-3xl font-bold text-cream flex items-center gap-2">
               {isFinalTouches ? (
                 <>
-                  <SlidersHorizontal className="w-6 h-6 text-brand-gold" />
+                  <SlidersHorizontal className="w-5 h-5 xl:w-6 xl:h-6 text-brand-gold shrink-0" />
                   Ajustes Finais do Anfitrião
                 </>
               ) : (
@@ -145,7 +183,7 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
             <p className="text-xs sm:text-sm text-cream/70 font-semibold">
               {isFinalTouches
                 ? 'O anfitrião pode revisar qualquer palavra antes de iniciar a contagem animada!'
-                : 'Listas 100% públicas! Jogadores podem mandar reações pelo celular.'}
+                : 'Palavras idênticas já vêm auto-confirmadas! Jogadores podem mandar reações pelo celular.'}
             </p>
           </div>
         </div>
@@ -156,22 +194,29 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
             initial={{ scale: 0.85, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             data-testid="tv-review-current-word"
-            className="party-card rounded-2xl px-6 py-2.5 border-brand-gold text-center"
+            className="party-card rounded-2xl px-5 py-2 border-brand-gold text-center max-w-md min-w-[200px]"
           >
             <div className="text-[11px] uppercase tracking-widest text-brand-gold font-bold">
               Em Conferência
             </div>
-            <div className="font-display text-3xl font-bold text-cream">
-              {activeWord.displayText}
-            </div>
+            <AutoFitWord
+              text={activeWord.displayText}
+              className="font-display text-2xl xl:text-3xl font-bold text-cream"
+            />
           </motion.div>
         )}
       </header>
 
-      {/* Main Split: Static Proof Image + Public Dual Lists */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-0">
-        <div className="lg:col-span-5 flex items-center justify-center min-h-0">
-          <div className="w-full aspect-[4/3] max-h-full rounded-3xl overflow-hidden border-4 border-white/15 bg-plum-950/90 flex items-center justify-center shadow-xl">
+      {/* Main Split: Static Proof Image + Public Dual Lists (adapts for TV mirroring) */}
+      <div
+        className={`flex-1 min-h-0 flex gap-4 ${isStacked ? 'flex-col' : 'flex-row'}`}
+      >
+        <div
+          className={`flex items-center justify-center min-h-0 min-w-0 ${
+            isStacked ? 'h-[34%] shrink-0' : 'w-[38%] xl:w-[40%] shrink-0'
+          }`}
+        >
+          <div className="max-w-full max-h-full aspect-[4/3] h-full rounded-3xl overflow-hidden border-4 border-white/15 bg-plum-950/90 flex items-center justify-center shadow-xl">
             {round.imageUrl && (
               <img
                 src={round.imageUrl}
@@ -183,7 +228,7 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes }) => {
           </div>
         </div>
 
-        <div className="lg:col-span-7 grid grid-cols-2 gap-4 min-h-0">
+        <div className="flex-1 grid grid-cols-2 gap-3.5 min-h-0 min-w-0">
           {renderTeamList('A')}
           {renderTeamList('B')}
         </div>

@@ -279,12 +279,17 @@ describe('gameEngine — Review, Corrections, Final Touches, Antimatter Scoring 
     enterGracePeriod(room, 5000, 124_000);
     endGracePeriod(room, 129_000);
 
-    // Round 1 starts with Team A
+    // Round 1 starts with Team A — identical 'água'/'agua' are auto-confirmed & skipped!
     expect(room.phase).toBe('REVIEW');
     expect(room.currentRound?.reviewCursor?.teamOrder).toEqual(['A', 'B']);
+    expect(wA1.status).toBe('APPROVED');
+    expect(wA1.autoConfirmedMatch).toBe(true);
+    expect(wB1.status).toBe('APPROVED');
+    expect(wB1.autoConfirmedMatch).toBe(true);
+    // Cursor automatically starts at wA2 (index 1) skipping auto-confirmed wA1
+    expect(room.currentRound?.reviewCursor?.wordIndex).toBe(1);
 
-    // Review Team A
-    reviewCurrentWord(room, host.id, { wordId: wA1.id, action: 'approve' });
+    // Review Team A remaining pending words (wA2, wA3, wA4)
     // Correction must keep starting letter 'A'
     expect(() =>
       reviewCurrentWord(room, host.id, {
@@ -307,8 +312,7 @@ describe('gameEngine — Review, Corrections, Final Touches, Antimatter Scoring 
     expect(dupRes.removedAsDuplicate).toBe(true);
     reviewCurrentWord(room, host.id, { wordId: wA4.id, action: 'approve' });
 
-    // Review Team B
-    reviewCurrentWord(room, host.id, { wordId: wB1.id, action: 'approve' });
+    // Review Team B remaining pending words (wB1 was auto-confirmed & skipped -> wB2, wB3)
     reviewCurrentWord(room, host.id, { wordId: wB2.id, action: 'approve' });
     const lastRes = reviewCurrentWord(room, host.id, { wordId: wB3.id, action: 'block' });
     expect(lastRes.movedToFinalTouches).toBe(true);
@@ -416,5 +420,26 @@ describe('gameEngine — Review, Corrections, Final Touches, Antimatter Scoring 
     expect(breakdown.annihilatedPairs).toHaveLength(0);
     expect(breakdown.roundPointsA).toBe(1);
     expect(breakdown.roundPointsB).toBe(0);
+  });
+
+  it('auto-confirms identical words across both teams and jumps straight to FINAL_TOUCHES when none are pending', () => {
+    const { room, host, p2 } = setupRoomWithTwoPlayers();
+    startMatch(room, host.id, VALID_IMG_IDS, 1000);
+    pickRoundLetter(room, host.id, 'manual', 'G', 1000);
+    startCountdown(room, host.id, 3000, 1000);
+    beginPlaying(room, 4000);
+
+    const wA = submitWord(room, host.id, 'guarda-chuva', 1000, 5000);
+    const wB = submitWord(room, p2.id, 'guarda chuva', 1100, 5100);
+
+    enterGracePeriod(room, 5000, 124_000);
+    endGracePeriod(room, 129_000);
+
+    expect(wA.status).toBe('APPROVED');
+    expect(wA.autoConfirmedMatch).toBe(true);
+    expect(wB.status).toBe('APPROVED');
+    expect(wB.autoConfirmedMatch).toBe(true);
+    expect(room.phase).toBe('FINAL_TOUCHES');
+    expect(room.currentRound?.reviewCursor).toBeNull();
   });
 });

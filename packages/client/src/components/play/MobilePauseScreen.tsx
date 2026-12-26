@@ -1,6 +1,7 @@
 import React from 'react';
 import { PauseCircle, Play } from 'lucide-react';
 import { SheriffBadge } from '../common/BrandLogo.js';
+import { FullscreenButton } from '../common/FullscreenButton.js';
 
 interface MobilePauseScreenProps {
   isHost: boolean;
@@ -18,8 +19,11 @@ export const MobilePauseScreen: React.FC<MobilePauseScreenProps> = ({
   return (
     <div
       data-testid="mobile-pause-screen"
-      className="min-h-screen stage-spotlight flex flex-col items-center justify-center p-6 text-center gap-6"
+      className="relative app-viewport stage-spotlight flex flex-col items-center justify-center p-6 text-center gap-6"
     >
+      <div className="absolute top-4 right-4">
+        <FullscreenButton variant="mobile" />
+      </div>
       <div className="w-24 h-24 rounded-full bg-brand-gold/20 border-4 border-brand-gold flex items-center justify-center">
         <PauseCircle className="w-12 h-12 text-brand-gold" />
       </div>

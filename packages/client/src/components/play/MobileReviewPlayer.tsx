@@ -5,6 +5,8 @@ import {
   REVIEW_EMOTES,
   type ClientRoomSnapshot,
 } from '@vibe-foco/shared';
+import { AutoFitWord } from '../common/AutoFitWord.js';
+import { FullscreenButton } from '../common/FullscreenButton.js';
 
 interface MobileReviewPlayerProps {
   snapshot: ClientRoomSnapshot;
@@ -35,18 +37,25 @@ export const MobileReviewPlayer: React.FC<MobileReviewPlayerProps> = ({
   return (
     <div
       data-testid="mobile-review-player"
-      className="min-h-screen stage-spotlight px-4 py-6 flex flex-col justify-between gap-6"
+      className="app-viewport stage-spotlight px-4 py-5 flex flex-col justify-between gap-4 overflow-y-auto"
     >
+      <div className="flex justify-end shrink-0">
+        <FullscreenButton variant="mobile" />
+      </div>
+
       {/* Current Word Highlight */}
-      <div className="party-card rounded-3xl p-6 text-center space-y-2 border-brand-gold/40">
+      <div className="party-card rounded-3xl p-5 text-center space-y-2 border-brand-gold/40">
         <div className="text-xs uppercase tracking-widest font-bold text-brand-gold">
           {snapshot.phase === 'FINAL_TOUCHES' ? 'Ajustes Finais' : 'Em Apuração na TV'}
         </div>
-        <div className="font-display text-3xl font-bold text-cream">
-          {currentWord
-            ? currentWord.displayText
-            : 'Anfitrião finalizando a conferência...'}
-        </div>
+        <AutoFitWord
+          text={
+            currentWord
+              ? currentWord.displayText
+              : 'Anfitrião finalizando a conferência...'
+          }
+          className="font-display text-3xl font-bold text-cream"
+        />
         {activeTeamId && (
           <div className="text-xs font-bold text-cream/70">
             {snapshot.teams[activeTeamId].name}

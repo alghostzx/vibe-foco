@@ -7,6 +7,7 @@ import {
   type ClientRoomSnapshot,
   type TeamId,
 } from '@vibe-foco/shared';
+import { useViewportMetrics } from '../../hooks/useViewport.js';
 import { SheriffBadge } from '../common/BrandLogo.js';
 
 interface TvPlayingProps {
@@ -15,6 +16,7 @@ interface TvPlayingProps {
 
 export const TvPlaying: React.FC<TvPlayingProps> = ({ snapshot }) => {
   const round = snapshot.currentRound;
+  const viewport = useViewportMetrics();
   const [secondsLeft, setSecondsLeft] = useState(
     round ? Math.ceil(round.remainingMs / 1000) : 0,
   );
@@ -45,7 +47,7 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({ snapshot }) => {
     return (
       <div
         data-testid="tv-paused-overlay"
-        className="min-h-screen stage-spotlight flex flex-col items-center justify-center p-8 text-center gap-6"
+        className="app-viewport stage-spotlight flex flex-col items-center justify-center p-8 text-center gap-6"
       >
         <motion.div
           animate={{ scale: [1, 1.07, 1] }}
@@ -54,8 +56,8 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({ snapshot }) => {
         >
           <PauseCircle className="w-16 h-16 text-brand-gold" />
         </motion.div>
-        <h1 className="font-display text-6xl font-bold text-cream">JOGO PAUSADO</h1>
-        <p className="text-xl text-cream/75 font-semibold max-w-lg">
+        <h1 className="font-display text-5xl sm:text-6xl font-bold text-cream">JOGO PAUSADO</h1>
+        <p className="text-lg sm:text-xl text-cream/75 font-semibold max-w-lg">
           A imagem e todos os celulares estão ocultos até o anfitrião retomar a rodada.
         </p>
         <div className="party-card rounded-2xl px-6 py-3 font-display text-2xl text-brand-gold">
@@ -68,6 +70,8 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({ snapshot }) => {
   const isGrace = snapshot.phase === 'GRACE_PERIOD';
   const isDanger = !isGrace && secondsLeft <= 10;
   const isWarning = !isGrace && !isDanger && secondsLeft <= 30;
+  // Adaptive mirroring layout: stack cleanly if mirrored on portrait/narrow displays
+  const isStacked = viewport.aspectRatio < 1.15 || viewport.width < 820;
 
   const timerColorClass = isGrace
     ? 'text-red-300 border-red-400 bg-red-500/25'
@@ -102,99 +106,113 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({ snapshot }) => {
 
     return (
       <div
-        className="rounded-2xl p-3.5 border-2 space-y-2"
+        className="rounded-2xl p-3 border-2 space-y-1.5 min-w-0"
         style={{ backgroundColor: `${palette.primary}20`, borderColor: `${palette.primary}99` }}
       >
         <div className="flex items-center justify-between gap-2">
-          <div className="font-display text-lg font-bold truncate text-cream">{team.name}</div>
+          <div className="font-display text-base xl:text-lg font-bold truncate text-cream">
+            {team.name}
+          </div>
           <div
-            className="rounded-xl px-2.5 py-0.5 font-display text-xl font-bold"
+            className="rounded-xl px-2.5 py-0.5 font-display text-lg xl:text-xl font-bold shrink-0"
             style={{ backgroundColor: palette.primary, color: palette.textOnPrimary }}
           >
             {team.score}
           </div>
         </div>
-        <div className="flex items-center gap-1.5 text-sm font-bold text-cream/90">
-          <MessageSquareText className="w-4 h-4" />
+        <div className="flex items-center gap-1.5 text-xs xl:text-sm font-bold text-cream/90">
+          <MessageSquareText className="w-4 h-4 shrink-0" />
           <span data-testid={`tv-wordcount-${teamId}`}>
             {wordCount} {wordCount === 1 ? 'palavra' : 'palavras'}
           </span>
         </div>
-        <div className="flex flex-wrap gap-1.5 pt-1">
-          {players.map((p) => (
-            <span
-              key={p.key}
-              className="inline-flex items-center gap-1 rounded-full bg-plum-950/70 px-2.5 py-0.5 text-xs font-bold text-cream/90"
-            >
-              <span>{p.icon.emoji}</span>
-              <span>{p.name}</span>
-              {p.isHost && <SheriffBadge className="w-3.5 h-3.5" />}
-            </span>
-          ))}
-        </div>
+        {!viewport.isShortViewport && (
+          <div className="flex flex-wrap gap-1 pt-0.5">
+            {players.map((p) => (
+              <span
+                key={p.key}
+                className="inline-flex items-center gap-1 rounded-full bg-plum-950/70 px-2 py-0.5 text-xs font-bold text-cream/90"
+              >
+                <span>{p.icon.emoji}</span>
+                <span>{p.name}</span>
+                {p.isHost && <SheriffBadge className="w-3.5 h-3.5" />}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     );
   };
 
   return (
-    <div className="h-screen stage-spotlight p-4 xl:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 overflow-hidden">
-      {/* Left: Prominent 4:3 Image Frame (object-contain with themed backdrop) */}
-      <div className="lg:col-span-8 xl:col-span-9 flex items-center justify-center min-h-0">
-        <div className="relative w-full h-full max-h-full aspect-[4/3] mx-auto rounded-3xl overflow-hidden border-4 border-white/15 bg-plum-950/90 shadow-2xl flex items-center justify-center">
-          {isGrace || !round.imageUrl ? (
-            <motion.div
-              initial={{ scale: 0.85, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              data-testid="tv-grace-banner"
-              className="p-8 text-center space-y-4"
-            >
-              <div className="text-7xl">⏰</div>
-              <h2 className="font-display text-5xl font-bold text-brand-gold">
-                TEMPO ESGOTADO!
-              </h2>
-              <p className="text-xl text-cream/80 font-semibold max-w-md mx-auto">
-                Quem já estava digitando tem <strong>{secondsLeft}s</strong> para finalizar e enviar a palavra!
-              </p>
-            </motion.div>
-          ) : (
-            <img
-              src={round.imageUrl}
-              alt="Imagem da rodada"
-              data-testid="tv-round-image"
-              className="w-full h-full object-contain select-none"
-              draggable={false}
-            />
-          )}
+    <div
+      className={`app-viewport stage-spotlight p-3 sm:p-4 xl:p-6 overflow-hidden flex gap-4 ${
+        isStacked ? 'flex-col' : 'flex-row'
+      }`}
+    >
+      {/* Left / Top: Prominent 4:3 Image Frame (fluidly scales for mirrored TVs without clipping) */}
+      <div className="flex-1 min-w-0 min-h-0 flex items-center justify-center">
+        <div className="relative w-full h-full max-h-full max-w-full flex items-center justify-center">
+          <div className="relative max-w-full max-h-full aspect-[4/3] h-full rounded-3xl overflow-hidden border-4 border-white/15 bg-plum-950/90 shadow-2xl flex items-center justify-center">
+            {isGrace || !round.imageUrl ? (
+              <motion.div
+                initial={{ scale: 0.85, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                data-testid="tv-grace-banner"
+                className="p-6 text-center space-y-3"
+              >
+                <div className="text-6xl">⏰</div>
+                <h2 className="font-display text-4xl xl:text-5xl font-bold text-brand-gold">
+                  TEMPO ESGOTADO!
+                </h2>
+                <p className="text-base xl:text-xl text-cream/80 font-semibold max-w-md mx-auto">
+                  Quem já estava digitando tem <strong>{secondsLeft}s</strong> para finalizar e enviar a palavra!
+                </p>
+              </motion.div>
+            ) : (
+              <img
+                src={round.imageUrl}
+                alt="Imagem da rodada"
+                data-testid="tv-round-image"
+                className="w-full h-full object-contain select-none"
+                draggable={false}
+              />
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Right Sidebar */}
-      <aside className="lg:col-span-4 xl:col-span-3 flex flex-col justify-between gap-3 min-h-0 overflow-y-auto">
+      {/* Right / Bottom Sidebar */}
+      <aside
+        className={`flex flex-col justify-between gap-3 min-h-0 overflow-y-auto shrink-0 ${
+          isStacked ? 'w-full' : 'w-[280px] lg:w-[320px] xl:w-[360px]'
+        }`}
+      >
         {/* Round badge + Letter + Timer */}
-        <div className="party-card rounded-3xl p-4 space-y-3 text-center">
+        <div className="party-card rounded-3xl p-3.5 space-y-2.5 text-center">
           <div className="text-xs font-bold uppercase tracking-widest text-cream/70">
             Rodada {round.roundNumber}
           </div>
 
-          <div className="flex items-center justify-center gap-4">
-            <div className="flex flex-col items-center">
+          <div className="flex items-center justify-center gap-3">
+            <div className="flex flex-col items-center shrink-0">
               <span className="text-[11px] uppercase font-bold text-cream/60">Letra</span>
               <div
                 data-testid="tv-active-letter"
-                className="w-20 h-20 rounded-2xl bg-gradient-to-br from-brand-magenta to-brand-tangerine font-display text-5xl font-bold text-white flex items-center justify-center tile-shadow"
+                className="w-16 h-16 xl:w-20 xl:h-20 rounded-2xl bg-gradient-to-br from-brand-magenta to-brand-tangerine font-display text-4xl xl:text-5xl font-bold text-white flex items-center justify-center tile-shadow"
               >
                 {round.letter}
               </div>
             </div>
 
-            <div className="flex flex-col items-center flex-1">
+            <div className="flex flex-col items-center flex-1 min-w-0">
               <span className="text-[11px] uppercase font-bold text-cream/60 flex items-center gap-1">
                 <Timer className="w-3.5 h-3.5" />
                 {isGrace ? 'Tempo Extra' : 'Tempo'}
               </span>
               <div
                 data-testid="tv-timer"
-                className={`mt-1 w-full rounded-2xl border-2 py-3 font-display text-4xl xl:text-5xl font-bold tabular-nums ${timerColorClass}`}
+                className={`mt-1 w-full rounded-2xl border-2 py-2.5 font-display text-3xl xl:text-5xl font-bold tabular-nums ${timerColorClass}`}
               >
                 {isGrace ? `${secondsLeft}s` : formatClock(secondsLeft)}
               </div>
@@ -203,7 +221,13 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({ snapshot }) => {
         </div>
 
         {/* Teams */}
-        <div className="space-y-3 flex-1 flex flex-col justify-center">
+        <div
+          className={
+            isStacked
+              ? 'grid grid-cols-2 gap-3'
+              : 'space-y-3 flex-1 flex flex-col justify-center'
+          }
+        >
           {renderTeamRoster('A')}
           {renderTeamRoster('B')}
         </div>

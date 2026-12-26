@@ -11,9 +11,9 @@
   * Criação de sala aberta com **código alfanumérico de 6 caracteres** (alfabeto sem caracteres ambíguos como `0/O/1/I/L`), *rate-limit* por IP, teto global de salas simultâneas e expiração automática (TTL).
   * Tokens criptográficos aleatórios por TV e por aparelho; toda ação de anfitrião é validada no servidor.
   * Headers de segurança (`Helmet`/CSP), CORS restrito ao domínio configurado, sanitização anti-XSS e *rate-limit* para entrada, envio de palavras e emotes.
-* **Tela Principal (TV):** Display 100% passivo após selecionar o modo televisão. Zero interação com cursor/mouse durante o jogo e **zero controles de volume no app** (volume 100% controlado pelo controle remoto da própria TV).
+* **Tela Principal (TV):** Display 100% passivo após selecionar o modo televisão (apenas um botão discreto de **tela cheia** no canto, com redimensionamento inteligente para espelhamento de tela em diferentes proporções) e **zero controles de volume no app** (volume 100% controlado pelo controle remoto da própria TV).
   * **Reconexão da TV:** Identificador local (cookie/`localStorage`) para reconexão automática caso recarregue ou perca a rede, além de um botão de **reconectar / recuperar sessão** usando o próprio código alfanumérico de **6 caracteres** como fallback.
-* **Clientes (Celulares):** Acessam o mesmo endereço web para criar/configurar a sala (se anfitrião) e enviar respostas.
+* **Clientes (Celulares):** Acessam o mesmo endereço web para criar/configurar a sala (se anfitrião) e enviar respostas, com botão de **tela cheia** e redimensionamento inteligente via `visualViewport` acompanhando o aparecimento/desaparecimento do teclado virtual.
 * **Painel Admin (`/admin`):** Bloco separado concentrado estritamente sob `/admin` e `/admin/api/*` (protegido por **Authelia no Nginx**, com suporte opcional a senha interna via variável de ambiente `ADMIN_PASSWORD` caso hospedado sem Authelia). Permite listar salas ativas/ociosas, encerrar sessões zumbis e recarregar a pasta de imagens sem reiniciar o container.
 
 ## 2. Entrada, Sala e Sessões
@@ -114,8 +114,10 @@
   * As **listas das duas equipes ficam 100% públicas** na tela (já que não é mais possível enviar palavras).
   * A **imagem volta a aparecer estática** na TV para servir de consulta/prova caso haja contestação (sem zoom ou recursos extras).
   * **Celulares não-anfitrião e emotes:** Durante a conferência, os celulares que **não são o anfitrião** exibem a palavra atualmente em destaque na apuração + botões de **emotes/reações** que disparam animações flutuantes na TV para dar um clima leve e festivo (*whimsical*).
-* **Ordem de conferência:** Passagem **palavra a palavra**, alternando a cada rodada qual equipe é conferida primeiro. (Se não houver nenhuma palavra enviada na rodada, pula direto para o resumo entre rodadas).
-* **Controle da apuração:** O ritmo e as decisões ficam integralmente a cargo do **anfitrião** (para ambas as equipes).
+* **Auto-confirmação de palavras idênticas:** Palavras equivalentes (após normalização) submetidas pelas **duas equipes** já chegam **automaticamente confirmadas** (`Auto-confirmada`) e são puladas na conferência palavra a palavra (indo direto para *Final Touches* se todas forem idênticas, onde ainda podem ser contestadas/alteradas pelo anfitrião).
+* **Exibição e auto-scroll na TV:** As palavras na tela de conferência/resultados aparecem **por inteiro** (com quebra de linha natural, e efeito de deslizar de um lado para o outro em palavras únicas compridas demais que não cabem nem com quebra de linha), e a lista rola automaticamente acompanhando a palavra atualmente em conferência pelo anfitrião.
+* **Ordem de conferência:** Passagem **palavra a palavra** pelas palavras pendentes, alternando a cada rodada qual equipe é conferida primeiro. (Se não houver nenhuma palavra enviada na rodada, pula direto para o resumo entre rodadas).
+* **Controle da apuração:** O ritmo e as decisões ficam integralmente a cargo do **anfitrião** (para ambas as equipes), que visualiza também a **lista completa das palavras de ambas as equipes** no próprio celular durante toda a conferência para facilitar a checagem de repetições, plurais e variações.
 * **Ações e selos visuais por palavra:**
   * **Aprovar** → recebe selo **Aprovada**.
   * **Eliminar** → recebe selo **Bloqueada** (descarta palavra contestada ou inválida).

@@ -43,3 +43,30 @@
 .tile-shadow {
   box-shadow: 0 6px 0 rgba(0, 0, 0, 0.32), 0 12px 24px rgba(0, 0, 0, 0.25);
 }
+
+.app-viewport {
+  height: var(--app-vh, 100dvh);
+  min-height: var(--app-vh, 100dvh);
+}
+
+.app-min-viewport {
+  min-height: var(--app-vh, 100dvh);
+}
+
+@keyframes word-pingpong {
+  0%, 16% {
+    transform: translateX(0);
+  }
+  46%, 62% {
+    transform: translateX(var(--marquee-shift, 0px));
+  }
+  92%, 100% {
+    transform: translateX(0);
+  }
+}
+
+.word-pingpong {
+  animation-name: word-pingpong;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}

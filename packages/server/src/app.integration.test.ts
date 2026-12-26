@@ -176,10 +176,16 @@ describe('Integration: Full Multi-Client Match, Pause Security, Emotes & Adoptio
     const g2 = await pB.emitWithAck('word:submit', { text: 'amora', typingDurationMs: 900 });
     expect(g2.ok).toBe(false);
 
-    // 7. Auto-transitions to REVIEW after grace ends
+    // 7. Auto-transitions to REVIEW after grace ends; identical 'água'/'agua' are auto-confirmed!
     const reviewSnap = await waitForSnapshot(host, (s) => s.phase === 'REVIEW');
     expect(reviewSnap.currentRound?.wordsA).toHaveLength(2);
     expect(reviewSnap.currentRound?.wordsB).toHaveLength(2);
+    const autoA = reviewSnap.currentRound!.wordsA.find((w) => w.normalizedKey === 'agua');
+    const autoB = reviewSnap.currentRound!.wordsB.find((w) => w.normalizedKey === 'agua');
+    expect(autoA?.status).toBe('APPROVED');
+    expect(autoA?.autoConfirmedMatch).toBe(true);
+    expect(autoB?.status).toBe('APPROVED');
+    expect(autoB?.autoConfirmedMatch).toBe(true);
 
     // Emotes: non-host succeeds and TV receives emoteBurst; host is rejected
     const emoteReceived = new Promise<EmoteBurstEvent>((resolve) =>
@@ -190,8 +196,13 @@ describe('Integration: Full Multi-Client Match, Pause Security, Emotes & Adoptio
     const burst = await emoteReceived;
     expect(burst.emoteId).toBe('fire');
 
-    // Approve all 4 words -> FINAL_TOUCHES
-    for (const w of [...reviewSnap.currentRound!.wordsA, ...reviewSnap.currentRound!.wordsB]) {
+    // Only the 2 PENDING words ('abacaxi' and 'anel') need manual approval -> FINAL_TOUCHES
+    const pendingWords = [
+      ...reviewSnap.currentRound!.wordsA,
+      ...reviewSnap.currentRound!.wordsB,
+    ].filter((w) => w.status === 'PENDING');
+    expect(pendingWords).toHaveLength(2);
+    for (const w of pendingWords) {
       expect(
         (await host.emitWithAck('host:reviewWord', { wordId: w.id, action: 'approve' })).ok,
       ).toBe(true);

@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Atom, Sparkles } from 'lucide-react';
 import { getTeamColor, type ClientRoomSnapshot } from '@vibe-foco/shared';
 import { soundManager } from '../../audio/soundManager.js';
+import { AutoFitWord } from '../common/AutoFitWord.js';
 
 interface TvScoringProps {
   snapshot: ClientRoomSnapshot;
@@ -54,7 +55,7 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
   return (
     <div
       data-testid="tv-scoring-screen"
-      className="min-h-screen stage-spotlight p-8 flex flex-col justify-between gap-6"
+      className="app-min-viewport stage-spotlight p-6 xl:p-8 flex flex-col justify-between gap-6"
     >
       <header className="text-center space-y-2">
         <div className="inline-flex items-center gap-2 rounded-full bg-brand-magenta/25 border border-brand-magenta px-4 py-1.5 font-display text-lg font-bold text-pink-100">
@@ -94,17 +95,17 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
                 initial={{ x: -160, rotate: -6 }}
                 animate={{ x: 18, rotate: 0 }}
                 transition={{ duration: 0.45, ease: 'easeIn' }}
-                className="rounded-3xl px-8 py-5 font-display text-4xl font-bold text-white shadow-2xl"
+                className="rounded-3xl px-6 py-4 max-w-[42%] font-display text-3xl xl:text-4xl font-bold text-white shadow-2xl text-center"
                 style={{ backgroundColor: colorA.primary }}
               >
-                {activePair.wordA.displayText}
+                <AutoFitWord text={activePair.wordA.displayText} />
               </motion.div>
 
               <motion.div
                 initial={{ scale: 0, rotate: -90 }}
                 animate={{ scale: [0, 1.5, 1], rotate: 0 }}
                 transition={{ delay: 0.35, duration: 0.35 }}
-                className="text-6xl z-10"
+                className="text-6xl z-10 shrink-0"
               >
                 💥
               </motion.div>
@@ -113,10 +114,10 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
                 initial={{ x: 160, rotate: 6 }}
                 animate={{ x: -18, rotate: 0 }}
                 transition={{ duration: 0.45, ease: 'easeIn' }}
-                className="rounded-3xl px-8 py-5 font-display text-4xl font-bold text-white shadow-2xl"
+                className="rounded-3xl px-6 py-4 max-w-[42%] font-display text-3xl xl:text-4xl font-bold text-white shadow-2xl text-center"
                 style={{ backgroundColor: colorB.primary }}
               >
-                {activePair.wordB.displayText}
+                <AutoFitWord text={activePair.wordB.displayText} />
               </motion.div>
             </motion.div>
           ) : (

@@ -51,6 +51,8 @@ export interface SubmittedWord {
   /** Duration from first keystroke to submit in milliseconds (used for CPS MVP) */
   typingDurationMs: number;
   charCount: number;
+  /** True when both teams submitted the exact same normalized word and it was auto-confirmed */
+  autoConfirmedMatch?: boolean;
   annihilated?: boolean;
 }
 

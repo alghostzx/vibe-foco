@@ -7,6 +7,7 @@ import {
   type EmoteBurstEvent,
 } from '@vibe-foco/shared';
 import { soundManager } from '../audio/soundManager.js';
+import { FullscreenButton } from '../components/common/FullscreenButton.js';
 import { TvCountdown } from '../components/tv/TvCountdown.js';
 import { TvGameOver } from '../components/tv/TvGameOver.js';
 import { TvInterRound } from '../components/tv/TvInterRound.js';
@@ -193,27 +194,36 @@ export const TvPage: React.FC = () => {
     );
   }
 
-  switch (snapshot.phase) {
-    case 'LOBBY':
-      return <TvLobby snapshot={snapshot} />;
-    case 'ROUND_PREP':
-      return <TvRoundPrep snapshot={snapshot} />;
-    case 'COUNTDOWN':
-      return <TvCountdown snapshot={snapshot} />;
-    case 'PLAYING':
-    case 'PAUSED':
-    case 'GRACE_PERIOD':
-      return <TvPlaying snapshot={snapshot} />;
-    case 'REVIEW':
-    case 'FINAL_TOUCHES':
-      return <TvReview snapshot={snapshot} emotes={emotes} />;
-    case 'SCORING':
-      return <TvScoring snapshot={snapshot} />;
-    case 'INTER_ROUND':
-      return <TvInterRound snapshot={snapshot} />;
-    case 'GAME_OVER':
-      return <TvGameOver snapshot={snapshot} />;
-    default:
-      return null;
-  }
+  const renderPhase = () => {
+    switch (snapshot.phase) {
+      case 'LOBBY':
+        return <TvLobby snapshot={snapshot} />;
+      case 'ROUND_PREP':
+        return <TvRoundPrep snapshot={snapshot} />;
+      case 'COUNTDOWN':
+        return <TvCountdown snapshot={snapshot} />;
+      case 'PLAYING':
+      case 'PAUSED':
+      case 'GRACE_PERIOD':
+        return <TvPlaying snapshot={snapshot} />;
+      case 'REVIEW':
+      case 'FINAL_TOUCHES':
+        return <TvReview snapshot={snapshot} emotes={emotes} />;
+      case 'SCORING':
+        return <TvScoring snapshot={snapshot} />;
+      case 'INTER_ROUND':
+        return <TvInterRound snapshot={snapshot} />;
+      case 'GAME_OVER':
+        return <TvGameOver snapshot={snapshot} />;
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div className="relative w-full app-min-viewport overflow-x-hidden">
+      {renderPhase()}
+      <FullscreenButton variant="tv" />
+    </div>
+  );
 };

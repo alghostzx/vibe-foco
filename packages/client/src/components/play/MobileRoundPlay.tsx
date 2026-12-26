@@ -7,7 +7,9 @@ import {
   type ClientRoomSnapshot,
   type TeamId,
 } from '@vibe-foco/shared';
+import { useViewportMetrics } from '../../hooks/useViewport.js';
 import { SheriffBadge } from '../common/BrandLogo.js';
+import { FullscreenButton } from '../common/FullscreenButton.js';
 
 interface MobileRoundPlayProps {
   snapshot: ClientRoomSnapshot;
@@ -27,6 +29,7 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
   const round = snapshot.currentRound;
   const team = snapshot.teams[teamId];
   const palette = getTeamColor(team.colorId);
+  const viewport = useViewportMetrics();
 
   const [text, setText] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'error' | 'ok'; msg: string } | null>(null);
@@ -113,41 +116,50 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
     <div
       data-testid="mobile-round-play"
       style={{ backgroundColor: palette.lightBg, color: palette.textOnLight }}
-      className="min-h-screen flex flex-col"
+      className="app-viewport flex flex-col overflow-hidden"
     >
-      {/* Top Team Bar */}
+      {/* Top Team Bar (compacts smoothly when virtual keyboard opens) */}
       <header
         style={{ backgroundColor: palette.primary, color: palette.textOnPrimary }}
-        className="px-4 py-3 flex items-center justify-between shadow-md"
+        className={`px-3.5 flex items-center justify-between shadow-md shrink-0 transition-all ${
+          viewport.keyboardOpen ? 'py-1.5' : 'py-3'
+        }`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-white text-plum-950 font-display text-2xl font-bold flex items-center justify-center shrink-0">
+          <div
+            className={`rounded-xl bg-white text-plum-950 font-display font-bold flex items-center justify-center shrink-0 transition-all ${
+              viewport.keyboardOpen ? 'w-8 h-8 text-lg' : 'w-10 h-10 text-2xl'
+            }`}
+          >
             {round.letter}
           </div>
           <div className="min-w-0">
-            <div className="font-display text-base font-bold truncate flex items-center gap-1.5">
+            <div className="font-display text-sm sm:text-base font-bold truncate flex items-center gap-1.5">
               {team.name}
               {isHost && <SheriffBadge className="w-4 h-4 shrink-0" />}
             </div>
-            <div className="text-xs opacity-90 font-bold">
+            <div className="text-[11px] opacity-90 font-bold">
               Rodada {round.roundNumber} • {myWords.length}{' '}
               {myWords.length === 1 ? 'palavra' : 'palavras'}
             </div>
           </div>
         </div>
 
-        {/* Host-only Pause button (explicitly NO end-round-early button) */}
-        {isHost && snapshot.phase === 'PLAYING' && (
-          <button
-            type="button"
-            data-testid="btn-host-pause"
-            onClick={onPause}
-            className="cursor-pointer rounded-xl bg-black/25 hover:bg-black/35 px-3 py-2 text-xs font-bold text-white flex items-center gap-1.5 shrink-0"
-          >
-            <Pause className="w-4 h-4" />
-            Pausar
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Host-only Pause button (explicitly NO end-round-early button) */}
+          {isHost && snapshot.phase === 'PLAYING' && (
+            <button
+              type="button"
+              data-testid="btn-host-pause"
+              onClick={onPause}
+              className="cursor-pointer rounded-xl bg-black/25 hover:bg-black/35 px-2.5 py-2 text-xs font-bold text-white flex items-center gap-1 shrink-0"
+            >
+              <Pause className="w-4 h-4" />
+              Pausar
+            </button>
+          )}
+          <FullscreenButton variant="light" />
+        </div>
       </header>
 
       {/* Grace Time Alert Banner */}

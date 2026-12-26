@@ -18,6 +18,7 @@ import {
   type TeamId,
 } from '@vibe-foco/shared';
 import { BrandLogo, SheriffBadge } from '../components/common/BrandLogo.js';
+import { FullscreenButton } from '../components/common/FullscreenButton.js';
 import { HostLobbyControls } from '../components/play/HostLobbyControls.js';
 import { JoinWizard } from '../components/play/JoinWizard.js';
 import { MobilePauseScreen } from '../components/play/MobilePauseScreen.js';
@@ -264,7 +265,7 @@ export const PlayPage: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen stage-spotlight px-4 py-5 flex flex-col items-center">
+    <div className="app-min-viewport stage-spotlight px-4 py-5 flex flex-col items-center">
       <div className="w-full max-w-md space-y-5">
         {/* Identity Header */}
         <header className="flex items-center justify-between gap-2">
@@ -281,14 +282,17 @@ export const PlayPage: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleLeaveRoom}
-            title="Sair da sala"
-            className="cursor-pointer rounded-xl bg-white/10 hover:bg-red-500/30 p-2 text-cream/80"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <FullscreenButton variant="mobile" />
+            <button
+              type="button"
+              onClick={handleLeaveRoom}
+              title="Sair da sala"
+              className="cursor-pointer rounded-xl bg-white/10 hover:bg-red-500/30 p-2 text-cream/80"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </header>
 
         {/* LOBBY */}

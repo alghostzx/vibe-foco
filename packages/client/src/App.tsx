@@ -1,11 +1,15 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useViewportMetrics } from './hooks/useViewport.js';
 import { AdminPage } from './pages/AdminPage.js';
 import { HomePage } from './pages/HomePage.js';
 import { PlayPage } from './pages/PlayPage.js';
 import { TvPage } from './pages/TvPage.js';
 
 export const App: React.FC = () => {
+  // Continuously synchronizes --app-vh / --app-vw with visualViewport & fullscreen resizes
+  useViewportMetrics();
+
   return (
     <BrowserRouter>
       <Routes>

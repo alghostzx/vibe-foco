@@ -594,6 +594,25 @@ export function submitWord(
   return word;
 }
 
+function findNextPendingCursor(
+  round: ActiveRoundState,
+  teamOrder: [TeamId, TeamId],
+  startTeamIndex: 0 | 1,
+  startWordIndex: number,
+): ReviewCursor | null {
+  for (let ti = startTeamIndex; ti <= 1; ti++) {
+    const teamIdx = ti as 0 | 1;
+    const list = getTeamWordList(round, teamOrder[teamIdx]);
+    const wStart = ti === startTeamIndex ? startWordIndex : 0;
+    for (let wi = wStart; wi < list.length; wi++) {
+      if (list[wi]?.status === 'PENDING') {
+        return { teamOrder, teamIndex: teamIdx, wordIndex: wi };
+      }
+    }
+  }
+  return null;
+}
+
 export function endGracePeriod(room: ServerRoomState, now = Date.now()): void {
   if (room.phase !== 'GRACE_PERIOD' || !room.currentRound) {
     throw new EngineError('INVALID_PHASE', 'A rodada não está no tempo extra.');
@@ -626,17 +645,38 @@ export function endGracePeriod(room: ServerRoomState, now = Date.now()): void {
     return;
   }
 
+  // Auto-confirm identical words submitted by both teams (same normalizedKey)
+  const keysA = new Set(round.wordsA.map((w) => w.normalizedKey));
+  const keysB = new Set(round.wordsB.map((w) => w.normalizedKey));
+  const sharedKeys = new Set<string>();
+  for (const key of keysA) {
+    if (keysB.has(key)) sharedKeys.add(key);
+  }
+  for (const w of round.wordsA) {
+    if (sharedKeys.has(w.normalizedKey)) {
+      w.status = 'APPROVED';
+      w.autoConfirmedMatch = true;
+    }
+  }
+  for (const w of round.wordsB) {
+    if (sharedKeys.has(w.normalizedKey)) {
+      w.status = 'APPROVED';
+      w.autoConfirmedMatch = true;
+    }
+  }
+
   const teamOrder: [TeamId, TeamId] =
     round.roundNumber % 2 === 1 ? ['A', 'B'] : ['B', 'A'];
-  const firstList = teamOrder[0] === 'A' ? round.wordsA : round.wordsB;
-  const cursor: ReviewCursor = {
-    teamOrder,
-    teamIndex: firstList.length > 0 ? 0 : 1,
-    wordIndex: 0,
-  };
+  const firstPending = findNextPendingCursor(round, teamOrder, 0, 0);
 
-  round.reviewCursor = cursor;
-  room.phase = 'REVIEW';
+  if (!firstPending) {
+    // All submitted words were identical matches across both teams -> go straight to FINAL_TOUCHES
+    round.reviewCursor = null;
+    room.phase = 'FINAL_TOUCHES';
+  } else {
+    round.reviewCursor = firstPending;
+    room.phase = 'REVIEW';
+  }
   room.updatedAt = now;
 }
 
@@ -727,24 +767,13 @@ export function reviewCurrentWord(
     params.correctedText,
   );
 
-  // Advance cursor
+  // Advance cursor to next PENDING word (skipping auto-confirmed matches)
   const nextWordIdx = removedAsDuplicate ? cursor.wordIndex : cursor.wordIndex + 1;
-  const updatedCurrentList = getTeamWordList(round, expectedTeamId);
+  const nextPending = findNextPendingCursor(round, cursor.teamOrder, cursor.teamIndex, nextWordIdx);
 
   let movedToFinalTouches = false;
-  if (nextWordIdx < updatedCurrentList.length) {
-    cursor.wordIndex = nextWordIdx;
-  } else if (cursor.teamIndex === 0) {
-    const secondTeamId = cursor.teamOrder[1];
-    const secondList = getTeamWordList(round, secondTeamId);
-    if (secondList.length > 0) {
-      cursor.teamIndex = 1;
-      cursor.wordIndex = 0;
-    } else {
-      round.reviewCursor = null;
-      room.phase = 'FINAL_TOUCHES';
-      movedToFinalTouches = true;
-    }
+  if (nextPending) {
+    round.reviewCursor = nextPending;
   } else {
     round.reviewCursor = null;
     room.phase = 'FINAL_TOUCHES';
