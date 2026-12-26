@@ -122,6 +122,10 @@ export const ImageFactoryPanel: React.FC<ImageFactoryPanelProps> = ({
   }, [hasActiveWork, loadFactory]);
 
   const folderOptions = factory?.collectionFolders ?? [];
+  const visibleBatches = useMemo(
+    () => (factory?.batches ?? []).filter((b) => b.total > 0),
+    [factory?.batches],
+  );
 
   const handleGenerateSingle = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -618,13 +622,13 @@ export const ImageFactoryPanel: React.FC<ImageFactoryPanelProps> = ({
       </datalist>
 
       {/* Active / Recent Batches */}
-      {factory && (factory.batches?.length ?? 0) > 0 && (
+      {factory && visibleBatches.length > 0 && (
         <div className="space-y-2.5 pt-2 border-t border-white/10">
           <h3 className="text-xs font-bold uppercase tracking-wider text-cream/70">
-            Lotes Recentes ({factory.batches.length})
+            Lotes Recentes ({visibleBatches.length})
           </h3>
           <div className="space-y-2">
-            {factory.batches.slice(0, 5).map(renderBatchCard)}
+            {visibleBatches.slice(0, 5).map(renderBatchCard)}
           </div>
         </div>
       )}

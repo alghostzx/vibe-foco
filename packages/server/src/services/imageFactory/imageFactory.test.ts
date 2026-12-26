@@ -252,9 +252,53 @@ describe('ImageFactory & CollectionManager', () => {
     expect(statusAfter.batches[0]?.status).toBe('completed');
     expect(statusAfter.batches[0]?.completed).toBe(2);
 
-    // Discard staging item
+    // Discard first batch item -> batch shrinks to 1/1
     expect(factory.discardItem(batch.itemIds[0]!)).toBe(true);
     expect(factory.getStagingItem(batch.itemIds[0]!)).toBeUndefined();
+    expect(factory.getStatus().batches).toHaveLength(1);
+    expect(factory.getStatus().batches[0]?.total).toBe(1);
+
+    // Publish and clear the last batch item -> empty 0/0 batch is automatically removed
+    factory.publishItem(batch.itemIds[1]!, { collectionFolder: 'Coleção-Lote' });
+    expect(factory.discardItem(batch.itemIds[1]!)).toBe(true);
+    expect(factory.getStatus().batches).toHaveLength(0);
+
+    // Legacy persisted state with empty 0/0 batches is pruned on startup
+    const stateFile = path.join(factoryDir, 'state.json');
+    fs.writeFileSync(
+      stateFile,
+      JSON.stringify({
+        version: 1,
+        stagingItems: [],
+        batches: [
+          {
+            id: 'bat_empty',
+            name: 'Natal e Ano Novo',
+            targetCollection: 'Natal e Ano Novo',
+            status: 'completed',
+            itemIds: [],
+            total: 0,
+            completed: 0,
+            failed: 0,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          },
+        ],
+      }),
+      'utf8',
+    );
+    const reloadedFactory = new ImageFactoryService({
+      factoryDir,
+      geminiClient: gemini,
+      collectionManager: manager,
+      textModel: 'gemini-text',
+      imageModel: 'gemini-image-4k',
+    });
+    expect(reloadedFactory.getStatus().batches).toHaveLength(0);
+    const persistedAfter = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as {
+      batches: unknown[];
+    };
+    expect(persistedAfter.batches).toHaveLength(0);
 
     processor.shutdown();
   });

@@ -99,21 +99,38 @@ export class ImageFactoryService {
     if (!fs.existsSync(this.statePath)) return;
     try {
       const raw = JSON.parse(fs.readFileSync(this.statePath, 'utf8')) as PersistedFactoryState;
+      let stateChanged = false;
       for (const item of raw.stagingItems ?? []) {
         // Recover items interrupted mid-generation before restart
         if (item.status === 'queued' || item.status === 'planning' || item.status === 'generating') {
           item.status = 'error';
           item.error = 'Geração interrompida pelo reinício do servidor. Clique em Regerar.';
           item.updatedAt = Date.now();
+          stateChanged = true;
         }
         this.items.set(item.id, item);
       }
       for (const batch of raw.batches ?? []) {
+        const remainingIds = (batch.itemIds ?? []).filter((id) => this.items.has(id));
+        if (remainingIds.length === 0) {
+          stateChanged = true;
+          continue;
+        }
+        if (remainingIds.length !== (batch.itemIds?.length ?? 0) || batch.total !== remainingIds.length) {
+          batch.itemIds = remainingIds;
+          batch.total = remainingIds.length;
+          stateChanged = true;
+        }
         if (batch.status === 'running') {
           batch.status = 'failed';
           batch.updatedAt = Date.now();
+          stateChanged = true;
         }
         this.batches.set(batch.id, batch);
+        this.recomputeBatchCounters(batch.id);
+      }
+      if (stateChanged) {
+        this.persistState();
       }
     } catch {
       // Ignore corrupt state file and start clean
@@ -437,6 +454,15 @@ export class ImageFactoryService {
     const batch = this.batches.get(batchId);
     if (!batch) return;
 
+    batch.itemIds = batch.itemIds.filter((id) => this.items.has(id));
+    batch.total = batch.itemIds.length;
+
+    if (batch.itemIds.length === 0) {
+      this.batches.delete(batchId);
+      this.cancelledBatches.delete(batchId);
+      return;
+    }
+
     let completed = 0;
     let failed = 0;
     let pending = 0;
@@ -648,12 +674,7 @@ export class ImageFactoryService {
     const batchId = item.batchId;
     this.items.delete(id);
     if (batchId) {
-      const batch = this.batches.get(batchId);
-      if (batch) {
-        batch.itemIds = batch.itemIds.filter((itemId) => itemId !== id);
-        batch.total = batch.itemIds.length;
-        this.recomputeBatchCounters(batchId);
-      }
+      this.recomputeBatchCounters(batchId);
     }
     this.persistState();
     return true;
