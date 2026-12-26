@@ -8,17 +8,19 @@ interface BrandLogoProps {
 export const BrandLogo: React.FC<BrandLogoProps> = ({ size = 'md', className = '' }) => {
   const sizeClass =
     size === 'sm'
-      ? 'h-12 max-w-[230px]'
+      ? 'h-12 max-w-[220px]'
       : size === 'lg'
-        ? 'h-32 sm:h-44 max-w-[580px]'
-        : 'h-20 sm:h-24 max-w-[360px]';
+        ? 'h-32 sm:h-44 max-w-[540px]'
+        : 'h-20 sm:h-24 max-w-[340px]';
 
   return (
-    <div className={`relative inline-flex items-center justify-center ${className}`}>
+    <div
+      className={`relative inline-flex items-center justify-center overflow-hidden rounded-2xl ${className}`}
+    >
       <img
-        src="/brand/logo.svg"
+        src="/brand/logo.jpg"
         alt="Vibe-Foco"
-        className={`${sizeClass} w-auto object-contain drop-shadow-[0_10px_24px_rgba(0,0,0,0.45)]`}
+        className={`${sizeClass} w-auto object-cover rounded-2xl shadow-xl border border-white/10`}
         draggable={false}
       />
     </div>
