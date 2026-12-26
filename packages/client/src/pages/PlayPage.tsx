@@ -13,9 +13,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  buildImageVariantUrl,
   FULL_ALPHABET,
   getDeviceIcon,
   getTeamColor,
+  IMAGE_VARIANT_LABELS,
   normalizeRoomCode,
   type ClientRoomSnapshot,
   type TeamId,
@@ -474,7 +476,12 @@ export const PlayPage: React.FC = () => {
                             : 'border-white/15'
                         }`}
                       >
-                        <img src={img.url} alt={img.label} className="w-full h-full object-cover" />
+                        <img
+                          src={img.thumbUrl ?? buildImageVariantUrl(img.url, 'thumb')}
+                          alt={img.label}
+                          className="w-full h-full object-cover"
+                          loading="lazy"
+                        />
                         <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-1 py-0.5 text-[9px] font-bold text-white truncate">
                           {img.label}
                         </span>
@@ -499,6 +506,9 @@ export const PlayPage: React.FC = () => {
                             <>
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               Cena pronta na TV
+                              {tvPreloadStatus.resolvedVariant
+                                ? ` (${IMAGE_VARIANT_LABELS[tvPreloadStatus.resolvedVariant]})`
+                                : ''}
                             </>
                           ) : (
                             <>

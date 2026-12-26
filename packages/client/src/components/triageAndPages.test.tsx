@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ClientRoomSnapshot } from '@vibe-foco/shared';
 import { AdminPage } from '../pages/AdminPage.js';
 import { HomePage } from '../pages/HomePage.js';
+import { HostLobbyControls } from './play/HostLobbyControls.js';
 import { JoinWizard } from './play/JoinWizard.js';
 import { MobileReviewHost } from './play/MobileReviewHost.js';
 import { TvCountdown } from './tv/TvCountdown.js';
@@ -366,66 +367,144 @@ describe('Triage UI, TV Screens, JoinWizard, HomePage & AdminPage', () => {
     fireEvent.click(screen.getByTestId('btn-join-room'));
     expect(screen.getByRole('alert')).toHaveTextContent(/código válido/i);
 
-    // AdminPage authenticated view with collections & active room
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) => {
-        if (url === '/admin/api/auth-status') {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({ passwordRequired: false, authenticated: true, remoteUser: 'admin' }),
-          };
-        }
-        if (url === '/admin/api/status') {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              uptimeSeconds: 100,
-              memoryMb: 42,
-              activeRooms: 1,
-              maxConcurrentRooms: 20,
-              roomTtlHours: 4,
-              imagesCount: 12,
-              imagesDir: '/data/images',
-              images: [],
-              collections: [
-                {
-                  id: 'col-demo',
-                  name: 'Coleção de Demonstração',
-                  isLoose: false,
-                  images: [{ id: 'i1', sizeBytes: 1024 * 1024 }],
-                },
-              ],
-            }),
-          };
-        }
+    // AdminPage authenticated view with cache telemetry, collections browser & lightbox
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/admin/api/auth-status') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ passwordRequired: false, authenticated: true, remoteUser: 'admin' }),
+        };
+      }
+      if (url === '/admin/api/cache/rebuild' && init?.method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true }),
+        };
+      }
+      if (url === '/admin/api/status') {
         return {
           ok: true,
           status: 200,
           json: async () => ({
-            rooms: [
+            uptimeSeconds: 100,
+            memoryMb: 42,
+            activeRooms: 1,
+            maxConcurrentRooms: 20,
+            roomTtlHours: 4,
+            imagesCount: 1,
+            imagesDir: '/data/images',
+            images: [],
+            collections: [
               {
-                code: 'A7K9M2',
-                phase: 'LOBBY',
-                tvConnected: true,
-                connectedDevices: 2,
-                totalDevices: 2,
-                totalPeople: 3,
-                roundNumber: 0,
-                createdAt: Date.now(),
-                updatedAt: Date.now(),
-                expiresAt: Date.now() + 10000,
+                id: 'col-demo',
+                name: 'Coleção de Demonstração',
+                isLoose: false,
+                images: [
+                  {
+                    id: 'i1',
+                    filename: '01-cozinha.jpg',
+                    label: 'Cozinha',
+                    url: '/api/images/i1',
+                    thumbUrl: '/api/images/i1?variant=thumb',
+                    collectionId: 'col-demo',
+                    collectionName: 'Coleção de Demonstração',
+                    sizeBytes: 1024 * 1024,
+                  },
+                ],
               },
             ],
+            imageDetails: [
+              {
+                id: 'i1',
+                filename: '01-cozinha.jpg',
+                label: 'Cozinha',
+                url: '/api/images/i1',
+                thumbUrl: '/api/images/i1?variant=thumb',
+                collectionId: 'col-demo',
+                collectionName: 'Coleção de Demonstração',
+                sizeBytes: 1024 * 1024,
+                width: 1920,
+                height: 1440,
+                cachedBytes: 240 * 1024,
+                cachedVariants: ['thumb', 'eco', 'hd', 'uhd'],
+              },
+            ],
+            cache: {
+              cacheDir: '/data/cache/images',
+              totalFiles: 3,
+              totalBytes: 240 * 1024,
+              queuePending: 0,
+              queueProcessed: 4,
+              queueTotal: 4,
+              processing: false,
+              lastCompletedAt: Date.now(),
+            },
           }),
         };
-      }),
-    );
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          rooms: [
+            {
+              code: 'A7K9M2',
+              phase: 'LOBBY',
+              tvConnected: true,
+              connectedDevices: 2,
+              totalDevices: 2,
+              totalPeople: 3,
+              roundNumber: 0,
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+              expiresAt: Date.now() + 10000,
+            },
+          ],
+        }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
 
     render(<AdminPage />);
     await waitFor(() => expect(screen.getByTestId('admin-room-A7K9M2')).toBeInTheDocument());
-    expect(screen.getByText('Coleção de Demonstração')).toBeInTheDocument();
+    expect(screen.getByTestId('admin-cache-section')).toHaveTextContent('3 arquivos');
+
+    // Open collection browser -> see thumbnail with resolution -> open & close lightbox
+    fireEvent.click(screen.getByTestId('admin-collection-btn-col-demo'));
+    expect(screen.getByTestId('admin-collection-grid')).toHaveTextContent('1920×1440');
+    fireEvent.click(screen.getByTestId('admin-thumb-i1'));
+    expect(screen.getByTestId('admin-image-lightbox')).toHaveTextContent('1920 × 1440 px');
+    fireEvent.click(screen.getByTestId('btn-close-lightbox'));
+    expect(screen.queryByTestId('admin-image-lightbox')).not.toBeInTheDocument();
+
+    // Trigger cache rebuild
+    fireEvent.click(screen.getByTestId('btn-rebuild-cache'));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith('/admin/api/cache/rebuild', { method: 'POST' }),
+    );
+  });
+
+  it('allows Host to choose TV image quality profile and renders lightweight thumbnails in HostLobbyControls', () => {
+    const onUpdateSettings = vi.fn();
+    render(
+      <HostLobbyControls
+        snapshot={makeSnapshot({ phase: 'LOBBY', viewerRole: 'HOST', selfDeviceId: 'dev_1' })}
+        onUpdateTeam={vi.fn()}
+        onUpdateSettings={onUpdateSettings}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Tempo/i }));
+    fireEvent.click(screen.getByTestId('btn-tv-quality-eco'));
+    expect(onUpdateSettings).toHaveBeenCalledWith({ tvImageQuality: 'eco' });
+
+    fireEvent.click(screen.getByRole('button', { name: /Imagens/i }));
+    const thumbImg = screen.getByAltText('Cozinha') as HTMLImageElement;
+    expect(thumbImg.getAttribute('src')).toContain('?variant=thumb');
   });
 });

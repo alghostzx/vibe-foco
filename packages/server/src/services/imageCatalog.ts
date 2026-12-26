@@ -211,11 +211,13 @@ export class ImageCatalog {
         : formatCollectionName(item.folderPosix);
 
       const id = makeStableImageId(item.relativePosixPath);
+      const baseUrl = `/api/images/${encodeURIComponent(id)}`;
       const asset: ImageAsset = {
         id,
         filename: item.filename,
         label: formatImageLabel(item.filename),
-        url: `/api/images/${encodeURIComponent(id)}`,
+        url: baseUrl,
+        thumbUrl: `${baseUrl}?variant=thumb`,
         collectionId,
         collectionName,
         sizeBytes: stat.size,
@@ -245,6 +247,15 @@ export class ImageCatalog {
 
   list(): ImageAsset[] {
     return this.orderedAssets;
+  }
+
+  listEntries(): ResolvedImageFile[] {
+    const ordered: ResolvedImageFile[] = [];
+    for (const asset of this.orderedAssets) {
+      const entry = this.entries.get(asset.id);
+      if (entry) ordered.push(entry);
+    }
+    return ordered;
   }
 
   listCollections(): ImageCollectionGroup[] {

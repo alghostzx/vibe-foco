@@ -11,7 +11,11 @@ import {
   savePlayerSession,
   saveTvSession,
 } from '../lib/socket.js';
-import { useTvImagePreloader, type TvImagePreloaderState } from './useTvImagePreloader.js';
+import {
+  resolveTvImageProfile,
+  useTvImagePreloader,
+  type TvImagePreloaderState,
+} from './useTvImagePreloader.js';
 import { syncViewportCssVars, useViewportMetrics } from './useViewport.js';
 import { isIosDevice, isStandalonePwa, useWakeLock } from './useWakeLock.js';
 
@@ -89,7 +93,44 @@ afterEach(() => {
 });
 
 describe('Client Hooks & Browser Utilities', () => {
-  it('preloads active round image first and background images next in useTvImagePreloader, revoking blobs on cleanup', async () => {
+  it('resolves TV image profile from screen resolution, network speed, RAM, and manual quality overrides', () => {
+    expect(
+      resolveTvImageProfile('auto', { screenWidth: 1280, innerWidth: 1280, devicePixelRatio: 1 }),
+    ).toEqual({ variant: 'eco', lowMemoryMode: false });
+
+    expect(
+      resolveTvImageProfile('auto', { screenWidth: 1920, innerWidth: 1920, devicePixelRatio: 1 }),
+    ).toEqual({ variant: 'hd', lowMemoryMode: false });
+
+    expect(
+      resolveTvImageProfile('auto', { screenWidth: 3840, innerWidth: 3840, devicePixelRatio: 1 }),
+    ).toEqual({ variant: 'uhd', lowMemoryMode: false });
+
+    // Slow network or <=2GB RAM drops auto to eco + lowMemoryMode
+    expect(
+      resolveTvImageProfile('auto', {
+        screenWidth: 3840,
+        innerWidth: 3840,
+        devicePixelRatio: 1,
+        saveData: true,
+      }),
+    ).toEqual({ variant: 'eco', lowMemoryMode: true });
+
+    expect(
+      resolveTvImageProfile('auto', {
+        screenWidth: 1920,
+        innerWidth: 1920,
+        devicePixelRatio: 1,
+        deviceMemory: 2,
+      }),
+    ).toEqual({ variant: 'eco', lowMemoryMode: true });
+
+    expect(
+      resolveTvImageProfile('original', { screenWidth: 1920, innerWidth: 1920, devicePixelRatio: 1 }),
+    ).toEqual({ variant: 'original', lowMemoryMode: false });
+  });
+
+  it('preloads active round image first and limits lookahead to 2 upcoming scenes in eco mode', async () => {
     const createUrlMock = vi.fn(() => `blob:mock-${createUrlMock.mock.calls.length + 1}`);
     const revokeUrlMock = vi.fn();
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createUrlMock });
@@ -98,13 +139,12 @@ describe('Client Hooks & Browser Utilities', () => {
     const fetchMock = vi.fn(async () => ({
       ok: true,
       status: 200,
-      headers: new Headers({ 'content-type': 'image/jpeg', 'content-length': '4' }),
+      headers: new Headers({ 'content-type': 'image/webp', 'content-length': '4' }),
       body: null,
-      blob: async () => new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' }),
+      blob: async () => new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/webp' }),
     }));
     vi.stubGlobal('fetch', fetchMock);
 
-    // Mock Image.decode so decodeImageUrl resolves deterministically in jsdom
     class MockImage {
       src = '';
       decoding = 'async';
@@ -123,14 +163,40 @@ describe('Client Hooks & Browser Utilities', () => {
       return null;
     };
 
-    const { rerender, unmount } = render(<Harness snap={makePreloadSnapshot()} />);
+    const fiveImages = Array.from({ length: 5 }, (_, idx) => ({
+      id: `img-${idx + 1}`,
+      filename: `0${idx + 1}.jpg`,
+      label: `Cena ${idx + 1}`,
+      url: `/api/images/img-${idx + 1}`,
+      collectionId: 'col-1',
+      collectionName: 'Demo',
+      sizeBytes: 100,
+    }));
 
+    const { rerender, unmount } = render(
+      <Harness
+        snap={makePreloadSnapshot({
+          settings: {
+            roundDurationSeconds: 120,
+            selectedImageIds: fiveImages.map((i) => i.id),
+            showRulesReminder: true,
+            tvImageQuality: 'eco',
+          },
+          availableImages: fiveImages,
+        })}
+      />,
+    );
+
+    // Eco mode caps preload queue to active (img-1) + max 2 upcoming (img-2, img-3) = 3 total!
     await waitFor(() => {
-      expect(latestState?.status.preloadedCount).toBe(2);
+      expect(latestState?.status.preloadedCount).toBe(3);
     });
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/images/img-1', expect.any(Object));
-    expect(fetchMock).toHaveBeenCalledWith('/api/images/img-2', expect.any(Object));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledWith('/api/images/img-1?variant=eco', expect.any(Object));
+    expect(fetchMock).toHaveBeenCalledWith('/api/images/img-2?variant=eco', expect.any(Object));
+    expect(fetchMock).toHaveBeenCalledWith('/api/images/img-3?variant=eco', expect.any(Object));
+    expect(latestState!.status.resolvedVariant).toBe('eco');
     expect(latestState!.status.activeReady).toBe(true);
     expect(latestState!.status.activePercent).toBe(100);
     expect(latestState!.resolveSrc('img-1', '/api/images/img-1')).toMatch(/^blob:mock-/);
@@ -138,7 +204,7 @@ describe('Client Hooks & Browser Utilities', () => {
 
     // Returning to LOBBY clears cache and revokes object URLs
     rerender(<Harness snap={makePreloadSnapshot({ phase: 'LOBBY', currentRound: null })} />);
-    expect(revokeUrlMock).toHaveBeenCalledTimes(2);
+    expect(revokeUrlMock).toHaveBeenCalledTimes(3);
     unmount();
   });
 

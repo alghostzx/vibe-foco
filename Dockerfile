@@ -40,14 +40,14 @@ COPY --from=builder /app/prod /app
 COPY --from=builder /app/packages/client/dist /app/client/dist
 COPY data/images /app/default-images
 
-# Prepare writable data dir and seed default images if volume is empty
-RUN mkdir -p /data/images && \
+# Prepare writable data & image cache dirs and seed default images if volume is empty
+RUN mkdir -p /data/images /data/cache/images && \
     chown -R node:node /app /data
 
 COPY --chown=node:node <<'EOF' /app/entrypoint.sh
 #!/bin/sh
 set -e
-mkdir -p "${IMAGES_DIR:-/data/images}"
+mkdir -p "${IMAGES_DIR:-/data/images}" "${IMAGE_CACHE_DIR:-/data/cache/images}"
 if [ -z "$(ls -A "${IMAGES_DIR:-/data/images}" 2>/dev/null)" ] && [ -d /app/default-images ]; then
   cp -Rn /app/default-images/. "${IMAGES_DIR:-/data/images}/" 2>/dev/null || true
 fi

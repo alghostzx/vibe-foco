@@ -192,3 +192,59 @@ export const REVIEW_EMOTES: readonly ReviewEmoteOption[] = [
 export function getReviewEmote(emoteId: string): ReviewEmoteOption | undefined {
   return REVIEW_EMOTES.find((e) => e.id === emoteId);
 }
+
+export interface TvImageQualityOption {
+  id: 'auto' | 'eco' | 'hd' | 'uhd' | 'original';
+  label: string;
+  shortLabel: string;
+  hint: string;
+}
+
+export const TV_IMAGE_QUALITY_OPTIONS: readonly TvImageQualityOption[] = [
+  {
+    id: 'auto',
+    label: 'Automático',
+    shortLabel: 'Auto',
+    hint: 'Ajusta pela tela da TV e velocidade da rede',
+  },
+  {
+    id: 'eco',
+    label: 'Econômico (720p)',
+    shortLabel: '720p',
+    hint: 'Ideal para TVs fracas ou internet lenta',
+  },
+  {
+    id: 'hd',
+    label: 'Full HD (1080p)',
+    shortLabel: '1080p',
+    hint: 'Equilíbrio ideal para a maioria das TVs',
+  },
+  {
+    id: 'uhd',
+    label: 'Ultra (4K)',
+    shortLabel: '4K',
+    hint: 'Máxima nitidez para telas 4K',
+  },
+  {
+    id: 'original',
+    label: 'Original',
+    shortLabel: 'Original',
+    hint: 'Arquivo bruto sem redução ou recompressão',
+  },
+] as const;
+
+export const IMAGE_VARIANT_LABELS: Record<'thumb' | 'eco' | 'hd' | 'uhd' | 'original', string> = {
+  thumb: 'Miniatura',
+  eco: 'Econômico 720p',
+  hd: 'Full HD 1080p',
+  uhd: 'Ultra 4K',
+  original: 'Original',
+};
+
+export function buildImageVariantUrl(
+  baseUrl: string,
+  variant: 'thumb' | 'eco' | 'hd' | 'uhd' | 'original',
+): string {
+  const clean = baseUrl.split('?')[0] ?? baseUrl;
+  return `${clean}?variant=${variant}`;
+}

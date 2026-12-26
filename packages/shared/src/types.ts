@@ -47,14 +47,38 @@ export const DEFAULT_DEMO_COLLECTION_FOLDER = 'Coleção-de-Demonstração';
 export const LOOSE_IMAGES_COLLECTION_ID = 'imagens-avulsas';
 export const LOOSE_IMAGES_COLLECTION_NAME = 'Imagens Avulsas';
 
+export type ImageVariant = 'thumb' | 'eco' | 'hd' | 'uhd' | 'original';
+
+export type TvImageQuality = 'auto' | 'eco' | 'hd' | 'uhd' | 'original';
+
 export interface ImageAsset {
   id: string;
   filename: string;
   label: string;
   url: string;
+  /** Lightweight 400px thumbnail URL for mobile pickers and admin browser */
+  thumbUrl?: string;
   collectionId: string;
   collectionName: string;
   sizeBytes?: number;
+  width?: number;
+  height?: number;
+}
+
+export interface ImageCacheStats {
+  cacheDir: string;
+  totalFiles: number;
+  totalBytes: number;
+  queuePending: number;
+  queueProcessed: number;
+  queueTotal: number;
+  processing: boolean;
+  lastCompletedAt: number | null;
+}
+
+export interface AdminImageDetail extends ImageAsset {
+  cachedBytes: number;
+  cachedVariants: Exclude<ImageVariant, 'original'>[];
 }
 
 export interface ImageCollectionGroup {
@@ -72,6 +96,8 @@ export interface TvPreloadStatus {
   /** Number of selected pool images currently cached & decoded in TV memory */
   preloadedCount: number;
   totalSelectedCount: number;
+  /** Effective variant selected by the TV (e.g. eco, hd, uhd, original) */
+  resolvedVariant?: ImageVariant;
 }
 
 export interface TeamConfig {
@@ -164,6 +190,7 @@ export interface RoomSettings {
   roundDurationSeconds: number;
   selectedImageIds: string[];
   showRulesReminder: boolean;
+  tvImageQuality?: TvImageQuality;
 }
 
 export interface DeviceStatSummary {

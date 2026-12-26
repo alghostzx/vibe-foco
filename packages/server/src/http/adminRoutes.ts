@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { ServerConfig } from '../config.js';
 import type { ImageCatalog } from '../services/imageCatalog.js';
+import type { ImageProcessor } from '../services/imageProcessor.js';
 import type { RoomManager } from '../services/roomManager.js';
 import { generateToken, timingSafeEqualStr } from '../utils/crypto.js';
 
@@ -16,6 +17,7 @@ export function registerAdminRoutes(
   config: ServerConfig,
   roomManager: RoomManager,
   imageCatalog: ImageCatalog,
+  imageProcessor: ImageProcessor,
 ): void {
   const validSessions = new Map<string, number>();
   const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -93,6 +95,8 @@ export function registerAdminRoutes(
   app.get('/admin/api/status', { preHandler: requireAdminAuth }, async () => {
     roomManager.sweepExpiredRooms();
     const rooms = roomManager.listAdminSummaries();
+    const entries = imageCatalog.listEntries();
+    const imageDetails = await imageProcessor.getAdminImageDetails(entries);
     return {
       uptimeSeconds: Math.round(process.uptime()),
       memoryMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
@@ -103,6 +107,8 @@ export function registerAdminRoutes(
       imagesDir: imageCatalog.directory,
       images: imageCatalog.list(),
       collections: imageCatalog.listCollections(),
+      imageDetails,
+      cache: imageProcessor.getStats(),
     };
   });
 
@@ -131,11 +137,27 @@ export function registerAdminRoutes(
 
   app.post('/admin/api/images/reload', { preHandler: requireAdminAuth }, async () => {
     const images = imageCatalog.reload();
+    const entries = imageCatalog.listEntries();
+    const orphansRemoved = imageProcessor.cleanupOrphans(entries);
+    if (config.enableImageWarmup) {
+      void imageProcessor.enqueueWarmup(entries);
+    }
     return {
       ok: true,
       imagesCount: images.length,
+      orphansRemoved,
       images,
       collections: imageCatalog.listCollections(),
+      cache: imageProcessor.getStats(),
+    };
+  });
+
+  app.post('/admin/api/cache/rebuild', { preHandler: requireAdminAuth }, async () => {
+    const entries = imageCatalog.listEntries();
+    void imageProcessor.rebuildCache(entries);
+    return {
+      ok: true,
+      cache: imageProcessor.getStats(),
     };
   });
 }

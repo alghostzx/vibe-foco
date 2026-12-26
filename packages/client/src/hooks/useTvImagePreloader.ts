@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ClientRoomSnapshot, ImageAsset, TvPreloadStatus } from '@vibe-foco/shared';
+import {
+  buildImageVariantUrl,
+  type ClientRoomSnapshot,
+  type ImageAsset,
+  type ImageVariant,
+  type TvImageQuality,
+  type TvPreloadStatus,
+} from '@vibe-foco/shared';
 
 interface CacheEntry {
   id: string;
+  variant: ImageVariant;
   url: string;
   objectUrl: string | null;
   decodedImage: HTMLImageElement | null;
@@ -12,12 +20,82 @@ interface CacheEntry {
 
 export interface TvImagePreloaderState {
   status: TvPreloadStatus;
-  /** Returns the preloaded blob objectUrl if ready, or the fallback HTTP url */
+  resolvedVariant: ImageVariant;
+  /** Returns the preloaded blob objectUrl if ready, or the variant-resolved HTTP url */
   resolveSrc: (imageId: string | null | undefined, fallbackUrl: string | null | undefined) => string | null;
   /** True when the given imageId is downloaded and decoded in TV memory */
   isReady: (imageId: string | null | undefined) => boolean;
   /** Download + decode progress (0..100) for the given imageId */
   getPercent: (imageId: string | null | undefined) => number;
+}
+
+interface NetworkInformationLike {
+  saveData?: boolean;
+  effectiveType?: string;
+}
+
+export interface TvHardwareSignals {
+  screenWidth: number;
+  innerWidth: number;
+  devicePixelRatio: number;
+  deviceMemory?: number;
+  saveData?: boolean;
+  effectiveType?: string;
+}
+
+export function readBrowserHardwareSignals(): TvHardwareSignals {
+  if (typeof window === 'undefined') {
+    return { screenWidth: 1920, innerWidth: 1920, devicePixelRatio: 1 };
+  }
+  const nav = navigator as Navigator & {
+    deviceMemory?: number;
+    connection?: NetworkInformationLike;
+  };
+  return {
+    screenWidth: window.screen?.width ?? 0,
+    innerWidth: window.innerWidth || 1280,
+    devicePixelRatio: window.devicePixelRatio || 1,
+    deviceMemory: nav.deviceMemory,
+    saveData: nav.connection?.saveData,
+    effectiveType: nav.connection?.effectiveType,
+  };
+}
+
+/**
+ * Resolves the effective TV image variant and whether RAM-saving preload windowing
+ * should be enabled (max 2 upcoming scenes on eco / low-RAM / slow connections).
+ */
+export function resolveTvImageProfile(
+  quality: TvImageQuality | undefined,
+  signals: TvHardwareSignals = readBrowserHardwareSignals(),
+): { variant: ImageVariant; lowMemoryMode: boolean } {
+  const slowNet = Boolean(
+    signals.saveData ||
+      (signals.effectiveType && ['slow-2g', '2g', '3g'].includes(signals.effectiveType)),
+  );
+  const lowRam = typeof signals.deviceMemory === 'number' && signals.deviceMemory <= 2;
+  const constrained = slowNet || lowRam;
+
+  if (quality && quality !== 'auto') {
+    return {
+      variant: quality,
+      lowMemoryMode: quality === 'eco' || constrained,
+    };
+  }
+
+  if (constrained) {
+    return { variant: 'eco', lowMemoryMode: true };
+  }
+
+  const baseW = Math.max(signals.screenWidth, signals.innerWidth);
+  const effectiveWidth = baseW * Math.min(Math.max(signals.devicePixelRatio, 1), 2);
+  if (effectiveWidth <= 1366) {
+    return { variant: 'eco', lowMemoryMode: false };
+  }
+  if (effectiveWidth <= 2200) {
+    return { variant: 'hd', lowMemoryMode: false };
+  }
+  return { variant: 'uhd', lowMemoryMode: false };
 }
 
 const EMPTY_STATUS: TvPreloadStatus = {
@@ -26,7 +104,10 @@ const EMPTY_STATUS: TvPreloadStatus = {
   activeReady: true,
   preloadedCount: 0,
   totalSelectedCount: 0,
+  resolvedVariant: 'hd',
 };
+
+const LOW_MEMORY_MAX_AHEAD = 2;
 
 async function decodeImageUrl(src: string): Promise<HTMLImageElement | null> {
   if (typeof Image === 'undefined') return null;
@@ -59,16 +140,20 @@ async function decodeImageUrl(src: string): Promise<HTMLImageElement | null> {
 
 async function fetchAndDecodeImage(
   asset: ImageAsset,
+  targetUrl: string,
   onProgress: (percent: number) => void,
   signal: AbortSignal,
 ): Promise<{ objectUrl: string | null; decodedImage: HTMLImageElement | null }> {
-  // Gracefully support non-browser / jsdom environments where createObjectURL or fetch may not exist
-  if (typeof fetch !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+  if (
+    typeof fetch !== 'function' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
     onProgress(100);
     return { objectUrl: null, decodedImage: null };
   }
 
-  const res = await fetch(asset.url, { signal, credentials: 'same-origin' });
+  const res = await fetch(targetUrl, { signal, credentials: 'same-origin' });
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
@@ -106,7 +191,7 @@ async function fetchAndDecodeImage(
         }
       }
     }
-    const contentType = res.headers.get('content-type') || 'image/jpeg';
+    const contentType = res.headers.get('content-type') || 'image/webp';
     blob = new Blob(chunks, { type: contentType });
   } else {
     onProgress(60);
@@ -131,12 +216,13 @@ async function fetchAndDecodeImage(
 }
 
 /**
- * Progressive high-resolution image preloader for TV mode:
+ * Adaptive high-resolution image preloader for TV mode:
+ * - Resolves effective variant (eco/hd/uhd/original) from Host settings + TV screen/network.
  * - Immediately prioritizes and streams the active round's image with byte-level
  *   progress + GPU decode as soon as the match enters ROUND_PREP.
- * - Sequentially preloads the remaining selected pool images in the background
- *   during rounds and reviews without saturating bandwidth.
- * - Releases object URLs for already-played images to keep TV RAM bounded.
+ * - Sequentially preloads remaining selected scenes in background (capped at 2 ahead
+ *   in eco / low-RAM / saveData mode so weaker TVs never run out of memory).
+ * - Evicts and revokes object URLs for already-played images.
  */
 export function useTvImagePreloader(
   snapshot: ClientRoomSnapshot | null,
@@ -148,17 +234,28 @@ export function useTvImagePreloader(
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;
 
+  const qualitySetting = snapshot?.settings.tvImageQuality ?? 'auto';
+  const profile = resolveTvImageProfile(qualitySetting);
+  const resolvedVariant = profile.variant;
+  const lowMemoryMode = profile.lowMemoryMode;
+
   const [, setVersion] = useState(0);
-  const [status, setStatus] = useState<TvPreloadStatus>(EMPTY_STATUS);
+  const [status, setStatus] = useState<TvPreloadStatus>({
+    ...EMPTY_STATUS,
+    resolvedVariant,
+  });
   const lastReportedRef = useRef<string>('');
 
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
+  const resolvedVariantRef = useRef<ImageVariant>(resolvedVariant);
+  resolvedVariantRef.current = resolvedVariant;
 
   const computeAndPublishStatus = useCallback(() => {
     const snap = snapshotRef.current;
+    const variant = resolvedVariantRef.current;
     if (!snap || snap.phase === 'LOBBY' || snap.phase === 'GAME_OVER') {
-      setStatus(EMPTY_STATUS);
+      setStatus({ ...EMPTY_STATUS, resolvedVariant: variant });
       return;
     }
 
@@ -168,21 +265,26 @@ export function useTvImagePreloader(
 
     let preloadedCount = 0;
     for (const id of selectedSet) {
-      if (cacheRef.current.get(id)?.status === 'ready') {
+      const entry = cacheRef.current.get(id);
+      if (entry?.status === 'ready' && entry.variant === variant) {
         preloadedCount += 1;
       }
     }
 
+    const activeMatchesVariant = activeEntry?.variant === variant;
     const next: TvPreloadStatus = {
       activeImageId: activeId,
-      activePercent: activeId ? (activeEntry?.percent ?? 0) : 100,
-      activeReady: activeId ? activeEntry?.status === 'ready' || activeEntry?.status === 'error' : true,
+      activePercent: activeId ? (activeMatchesVariant ? activeEntry?.percent ?? 0 : 0) : 100,
+      activeReady: activeId
+        ? Boolean(activeMatchesVariant && (activeEntry?.status === 'ready' || activeEntry?.status === 'error'))
+        : true,
       preloadedCount,
       totalSelectedCount: selectedSet.size,
+      resolvedVariant: variant,
     };
 
     setStatus(next);
-    const key = `${next.activeImageId}:${next.activePercent}:${next.activeReady}:${next.preloadedCount}:${next.totalSelectedCount}`;
+    const key = `${next.activeImageId}:${next.activePercent}:${next.activeReady}:${next.preloadedCount}:${next.totalSelectedCount}:${next.resolvedVariant}`;
     if (key !== lastReportedRef.current) {
       lastReportedRef.current = key;
       onStatusChangeRef.current?.(next);
@@ -199,7 +301,6 @@ export function useTvImagePreloader(
     lastReportedRef.current = '';
   }, []);
 
-  // Revoke everything on unmount
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
@@ -216,18 +317,17 @@ export function useTvImagePreloader(
   useEffect(() => {
     const snap = snapshotRef.current;
 
-    // Reset cache when returning to LOBBY or closing room
     if (!snap || !roomCode || phase === 'LOBBY' || phase === 'GAME_OVER') {
       abortRef.current?.abort();
       clearCache();
-      setStatus(EMPTY_STATUS);
+      setStatus({ ...EMPTY_STATUS, resolvedVariant });
       return;
     }
 
-    // Evict already-played images that are no longer needed on screen (keep current round image!)
+    // Evict played images or entries cached under an outdated quality variant
     const usedSet = new Set(snap.usedImageIds);
     for (const [id, entry] of cacheRef.current.entries()) {
-      if (usedSet.has(id) && id !== activeImageId) {
+      if ((usedSet.has(id) && id !== activeImageId) || entry.variant !== resolvedVariant) {
         if (entry.objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
           URL.revokeObjectURL(entry.objectUrl);
         }
@@ -237,7 +337,7 @@ export function useTvImagePreloader(
 
     const assetMap = new Map(snap.availableImages.map((img) => [img.id, img]));
 
-    // Build priority queue: active round image FIRST, then remaining unused selected images
+    // Build priority queue: active round image FIRST, then upcoming unused selected images
     const queue: ImageAsset[] = [];
     const seen = new Set<string>();
 
@@ -249,16 +349,18 @@ export function useTvImagePreloader(
       }
     }
 
+    let upcomingAdded = 0;
     for (const id of snap.settings.selectedImageIds) {
       if (seen.has(id) || usedSet.has(id)) continue;
+      if (lowMemoryMode && upcomingAdded >= LOW_MEMORY_MAX_AHEAD) break;
       const asset = assetMap.get(id);
       if (asset) {
         queue.push(asset);
         seen.add(id);
+        upcomingAdded += 1;
       }
     }
 
-    // Cancel any previous sequential loop and start with fresh priority order
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -271,15 +373,17 @@ export function useTvImagePreloader(
         if (controller.signal.aborted || runId !== activeRunIdRef.current) return;
 
         const existing = cacheRef.current.get(asset.id);
-        if (existing?.status === 'ready') continue;
+        if (existing?.status === 'ready' && existing.variant === resolvedVariant) continue;
 
+        const targetUrl = buildImageVariantUrl(asset.url, resolvedVariant);
         const entry: CacheEntry = {
           id: asset.id,
-          url: asset.url,
+          variant: resolvedVariant,
+          url: targetUrl,
           objectUrl: null,
           decodedImage: null,
           status: 'loading',
-          percent: existing?.percent ?? 2,
+          percent: existing?.variant === resolvedVariant ? existing.percent : 2,
         };
         cacheRef.current.set(asset.id, entry);
         computeAndPublishStatus();
@@ -287,10 +391,11 @@ export function useTvImagePreloader(
         try {
           const { objectUrl, decodedImage } = await fetchAndDecodeImage(
             asset,
+            targetUrl,
             (pct) => {
               if (controller.signal.aborted || runId !== activeRunIdRef.current) return;
               const cur = cacheRef.current.get(asset.id);
-              if (cur && cur.status === 'loading') {
+              if (cur && cur.status === 'loading' && cur.variant === resolvedVariant) {
                 cur.percent = pct;
                 computeAndPublishStatus();
               }
@@ -307,7 +412,8 @@ export function useTvImagePreloader(
 
           cacheRef.current.set(asset.id, {
             id: asset.id,
-            url: asset.url,
+            variant: resolvedVariant,
+            url: targetUrl,
             objectUrl,
             decodedImage,
             status: 'ready',
@@ -319,10 +425,10 @@ export function useTvImagePreloader(
           if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
             return;
           }
-          // On fetch error, fall back to letting <img> load the HTTP URL normally
           cacheRef.current.set(asset.id, {
             id: asset.id,
-            url: asset.url,
+            variant: resolvedVariant,
+            url: targetUrl,
             objectUrl: null,
             decodedImage: null,
             status: 'error',
@@ -339,18 +445,29 @@ export function useTvImagePreloader(
     return () => {
       controller.abort();
     };
-  }, [roomCode, phase, activeImageId, selectedIdsKey, usedIdsKey, clearCache, computeAndPublishStatus]);
+  }, [
+    roomCode,
+    phase,
+    activeImageId,
+    selectedIdsKey,
+    usedIdsKey,
+    resolvedVariant,
+    lowMemoryMode,
+    clearCache,
+    computeAndPublishStatus,
+  ]);
 
   const resolveSrc = useCallback(
     (imageId: string | null | undefined, fallbackUrl: string | null | undefined): string | null => {
       if (!imageId && !fallbackUrl) return null;
       if (imageId) {
         const entry = cacheRef.current.get(imageId);
-        if (entry?.status === 'ready' && entry.objectUrl) {
+        if (entry?.status === 'ready' && entry.variant === resolvedVariantRef.current && entry.objectUrl) {
           return entry.objectUrl;
         }
       }
-      return fallbackUrl ?? null;
+      if (!fallbackUrl) return null;
+      return buildImageVariantUrl(fallbackUrl, resolvedVariantRef.current);
     },
     [],
   );
@@ -358,13 +475,16 @@ export function useTvImagePreloader(
   const isReady = useCallback((imageId: string | null | undefined): boolean => {
     if (!imageId) return true;
     const entry = cacheRef.current.get(imageId);
-    return entry?.status === 'ready' || entry?.status === 'error';
+    if (!entry || entry.variant !== resolvedVariantRef.current) return false;
+    return entry.status === 'ready' || entry.status === 'error';
   }, []);
 
   const getPercent = useCallback((imageId: string | null | undefined): number => {
     if (!imageId) return 100;
-    return cacheRef.current.get(imageId)?.percent ?? 0;
+    const entry = cacheRef.current.get(imageId);
+    if (!entry || entry.variant !== resolvedVariantRef.current) return 0;
+    return entry.percent;
   }, []);
 
-  return { status, resolveSrc, isReady, getPercent };
+  return { status, resolvedVariant, resolveSrc, isReady, getPercent };
 }

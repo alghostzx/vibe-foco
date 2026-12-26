@@ -24,6 +24,7 @@ import {
   type TeamId,
   type TriageDecisionAction,
   type TriagePair,
+  type TvImageQuality,
   type ViewerRole,
 } from '@vibe-foco/shared';
 import {
@@ -79,6 +80,7 @@ export function createInitialRoomState(
       roundDurationSeconds: DEFAULT_ROUND_SECONDS,
       selectedImageIds: initialSelectedIds,
       showRulesReminder: true,
+      tvImageQuality: 'auto',
     },
     usedLetters: [],
     usedImageIds: [],
@@ -217,6 +219,7 @@ export function updateRoomSettings(
     roundDurationSeconds?: number;
     selectedImageIds?: string[];
     showRulesReminder?: boolean;
+    tvImageQuality?: TvImageQuality;
   },
   validImageIds: ReadonlySet<string>,
   now = Date.now(),
@@ -245,6 +248,9 @@ export function updateRoomSettings(
   }
   if (patch.showRulesReminder !== undefined) {
     room.settings.showRulesReminder = patch.showRulesReminder;
+  }
+  if (patch.tvImageQuality !== undefined) {
+    room.settings.tvImageQuality = patch.tvImageQuality;
   }
   room.updatedAt = now;
 }
