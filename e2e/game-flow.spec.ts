@@ -157,4 +157,95 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await adminCtx.close();
     }
   });
+
+  test('2-stage PT-BR word triage (same-team duplicate + cross-team variant), TV preload bar, and collection picker', async ({
+    browser,
+  }) => {
+    const tvCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const hostCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const playerBCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+
+    const tv = await tvCtx.newPage();
+    const host = await hostCtx.newPage();
+    const playerB = await playerBCtx.newPage();
+
+    try {
+      await tv.goto('/');
+      await tv.getByTestId('btn-start-tv').click();
+      const roomCode = (await tv.getByTestId('tv-room-code').textContent())!.trim();
+
+      // Host joins Team A
+      await host.goto(`/join/${roomCode}`);
+      await host.getByTestId('icon-opt-fox').click();
+      await host.getByTestId('wizard-next-1').click();
+      await host.getByTestId('wizard-player-name-0').fill('Alice');
+      await host.getByTestId('wizard-next-2').click();
+      await host.getByTestId('wizard-pick-team-A').click();
+
+      // Player B joins Team B
+      await playerB.goto(`/join/${roomCode}`);
+      await playerB.getByTestId('icon-opt-robot').click();
+      await playerB.getByTestId('wizard-next-1').click();
+      await playerB.getByTestId('wizard-player-name-0').fill('Bruno');
+      await playerB.getByTestId('wizard-next-2').click();
+      await playerB.getByTestId('wizard-pick-team-B').click();
+
+      // Verify folder collection UI in Host Lobby Images tab
+      await host.getByRole('button', { name: /Imagens/i }).click();
+      await expect(host.getByText('Coleção de Demonstração')).toBeVisible();
+
+      // Set 30s round and start match
+      await host.getByRole('button', { name: /Tempo/i }).click();
+      await host.locator('input[type="range"]').fill('30');
+      await host.getByTestId('btn-host-start-match').click();
+
+      // Verify TV preload bar reaches 100% and host receives ready status
+      await expect(tv.getByTestId('tv-preload-bar')).toBeVisible();
+      await expect(tv.getByTestId('tv-preload-bar')).toContainText('100%', { timeout: 15_000 });
+      await expect(host.getByTestId('host-tv-preload-status')).toContainText(/Cena pronta na TV/i);
+
+      // Select letter R and start countdown
+      await host.getByRole('button', { name: /Escolher Letra/i }).click();
+      await host.getByTestId('pick-letter-R').click();
+      await host.getByTestId('btn-start-countdown').click();
+
+      await expect(tv.getByTestId('tv-round-image')).toBeVisible();
+
+      // Team A submits "roda" and "rodinha" (triggers Stage 1A same-team triage)
+      await host.getByTestId('input-round-word').fill('roda');
+      await host.getByTestId('btn-submit-word').click();
+      await host.getByTestId('input-round-word').fill('rodinha');
+      await host.getByTestId('btn-submit-word').click();
+
+      // Team B submits "roda da bicicleta" (triggers Stage 1B cross-team triage)
+      await playerB.getByTestId('input-round-word').fill('roda da bicicleta');
+      await playerB.getByTestId('btn-submit-word').click();
+
+      // Wait for 30s round + grace period -> enters Stage 1A TRIAGE!
+      await expect(host.getByTestId('host-triage-pad')).toBeVisible({ timeout: 45_000 });
+      await expect(tv.getByTestId('tv-triage-card')).toContainText('roda');
+      await expect(tv.getByTestId('tv-triage-card')).toContainText('rodinha');
+
+      // Player B sends emoji reaction during TRIAGE -> TV renders pure clown emoji
+      await playerB.getByTestId('btn-emote-clown').click();
+      await expect(tv.getByTestId('tv-floating-emote').first()).toHaveText('🤡');
+
+      // Stage 1A: Host keeps "roda" (blocks "rodinha") -> moves to Stage 1B ("roda" vs "roda da bicicleta")
+      await host.getByTestId('btn-triage-keep-first').click();
+      await expect(tv.getByTestId('tv-triage-card')).toContainText('roda da bicicleta');
+
+      // Stage 1B: Host confirms they are the same -> no pending words left -> straight to FINAL_TOUCHES!
+      await host.getByTestId('btn-triage-same').click();
+      await expect(host.getByTestId('btn-start-scoring')).toBeVisible();
+
+      // Scoring shows "roda ↔ roda da bicicleta" in antimatter annihilation!
+      await host.getByTestId('btn-start-scoring').click();
+      await expect(tv.getByTestId('tv-scoring-screen')).toBeVisible();
+      await expect(tv.getByText(/roda ↔ roda da bicicleta/i)).toBeVisible();
+    } finally {
+      await tvCtx.close();
+      await hostCtx.close();
+      await playerBCtx.close();
+    }
+  });
 });

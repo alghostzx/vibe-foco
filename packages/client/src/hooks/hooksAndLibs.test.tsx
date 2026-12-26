@@ -1,0 +1,252 @@
+import React from 'react';
+import { render, act, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ClientRoomSnapshot, TvPreloadStatus } from '@vibe-foco/shared';
+import { soundManager } from '../audio/soundManager.js';
+import {
+  clearPlayerSession,
+  clearTvSession,
+  loadPlayerSession,
+  loadTvSession,
+  savePlayerSession,
+  saveTvSession,
+} from '../lib/socket.js';
+import { useTvImagePreloader, type TvImagePreloaderState } from './useTvImagePreloader.js';
+import { syncViewportCssVars, useViewportMetrics } from './useViewport.js';
+import { isIosDevice, isStandalonePwa, useWakeLock } from './useWakeLock.js';
+
+function makePreloadSnapshot(overrides: Partial<ClientRoomSnapshot> = {}): ClientRoomSnapshot {
+  return {
+    code: 'A7K9M2',
+    phase: 'ROUND_PREP',
+    viewerRole: 'TV',
+    selfDeviceId: null,
+    tvConnected: true,
+    hostDeviceId: 'dev_1',
+    teams: {
+      A: { id: 'A', name: 'Equipe A', colorId: 'teal', score: 0 },
+      B: { id: 'B', name: 'Equipe B', colorId: 'tangerine', score: 0 },
+    },
+    devices: [],
+    settings: {
+      roundDurationSeconds: 120,
+      selectedImageIds: ['img-1', 'img-2'],
+      showRulesReminder: true,
+    },
+    availableImages: [
+      {
+        id: 'img-1',
+        filename: '01.jpg',
+        label: 'Cena 1',
+        url: '/api/images/img-1',
+        collectionId: 'col-1',
+        collectionName: 'Demo',
+        sizeBytes: 100,
+      },
+      {
+        id: 'img-2',
+        filename: '02.jpg',
+        label: 'Cena 2',
+        url: '/api/images/img-2',
+        collectionId: 'col-1',
+        collectionName: 'Demo',
+        sizeBytes: 100,
+      },
+    ],
+    usedLetters: [],
+    usedImageIds: [],
+    remainingImagesCount: 2,
+    currentRound: {
+      roundNumber: 1,
+      letter: 'A',
+      imageId: 'img-1',
+      imageUrl: '/api/images/img-1',
+      durationMs: 120_000,
+      remainingMs: 120_000,
+      phaseEndsAt: null,
+      wordCountA: 0,
+      wordCountB: 0,
+      wordsA: [],
+      wordsB: [],
+      graceSubmittedDeviceIds: [],
+      triagePair: null,
+      triageRemainingCount: 0,
+      reviewCursor: null,
+      scoring: null,
+      letterRollNonce: 1,
+      imageRollNonce: 1,
+    },
+    lastRoundSummary: null,
+    mvpStats: null,
+    serverNow: Date.now(),
+    ...overrides,
+  };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
+
+describe('Client Hooks & Browser Utilities', () => {
+  it('preloads active round image first and background images next in useTvImagePreloader, revoking blobs on cleanup', async () => {
+    const createUrlMock = vi.fn(() => `blob:mock-${createUrlMock.mock.calls.length + 1}`);
+    const revokeUrlMock = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createUrlMock });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeUrlMock });
+
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'image/jpeg', 'content-length': '4' }),
+      body: null,
+      blob: async () => new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Mock Image.decode so decodeImageUrl resolves deterministically in jsdom
+    class MockImage {
+      src = '';
+      decoding = 'async';
+      complete = true;
+      async decode() {
+        return undefined;
+      }
+    }
+    vi.stubGlobal('Image', MockImage);
+
+    const statuses: TvPreloadStatus[] = [];
+    let latestState: TvImagePreloaderState | null = null;
+
+    const Harness: React.FC<{ snap: ClientRoomSnapshot | null }> = ({ snap }) => {
+      latestState = useTvImagePreloader(snap, (st) => statuses.push(st));
+      return null;
+    };
+
+    const { rerender, unmount } = render(<Harness snap={makePreloadSnapshot()} />);
+
+    await waitFor(() => {
+      expect(latestState?.status.preloadedCount).toBe(2);
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/images/img-1', expect.any(Object));
+    expect(fetchMock).toHaveBeenCalledWith('/api/images/img-2', expect.any(Object));
+    expect(latestState!.status.activeReady).toBe(true);
+    expect(latestState!.status.activePercent).toBe(100);
+    expect(latestState!.resolveSrc('img-1', '/api/images/img-1')).toMatch(/^blob:mock-/);
+    expect(statuses.length).toBeGreaterThan(0);
+
+    // Returning to LOBBY clears cache and revokes object URLs
+    rerender(<Harness snap={makePreloadSnapshot({ phase: 'LOBBY', currentRound: null })} />);
+    expect(revokeUrlMock).toHaveBeenCalledTimes(2);
+    unmount();
+  });
+
+  it('syncs viewport CSS variables and detects virtual keyboard open via visualViewport', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
+    Object.defineProperty(window, 'visualViewport', {
+      configurable: true,
+      value: {
+        width: 390,
+        height: 844,
+        offsetTop: 0,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+
+    const initial = syncViewportCssVars();
+    expect(initial.keyboardOpen).toBe(false);
+    expect(document.documentElement.style.getPropertyValue('--app-vh')).toBe('844px');
+
+    // Simulate soft keyboard shrinking visualViewport height by 320px
+    Object.defineProperty(window, 'visualViewport', {
+      configurable: true,
+      value: {
+        width: 390,
+        height: 524,
+        offsetTop: 12,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+    const withKb = syncViewportCssVars();
+    expect(withKb.keyboardOpen).toBe(true);
+    expect(withKb.offsetTop).toBe(12);
+    expect(document.documentElement.style.getPropertyValue('--app-vh')).toBe('524px');
+
+    let capturedHeight = 0;
+    const VpHarness: React.FC = () => {
+      const m = useViewportMetrics();
+      capturedHeight = m.height;
+      return null;
+    };
+    render(<VpHarness />);
+    expect(capturedHeight).toBe(524);
+  });
+
+  it('acquires and releases screen wake lock and detects iOS/PWA helpers', async () => {
+    const releaseMock = vi.fn(async () => undefined);
+    const requestMock = vi.fn(async () => ({
+      released: false,
+      addEventListener: vi.fn(),
+      release: releaseMock,
+    }));
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: { request: requestMock },
+    });
+
+    const WakeHarness: React.FC<{ enabled: boolean }> = ({ enabled }) => {
+      useWakeLock(enabled);
+      return null;
+    };
+
+    const { unmount } = render(<WakeHarness enabled={true} />);
+    await waitFor(() => expect(requestMock).toHaveBeenCalledWith('screen'));
+    unmount();
+    expect(releaseMock).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X)',
+    });
+    expect(isIosDevice()).toBe(true);
+    expect(isStandalonePwa()).toBe(false);
+  });
+
+  it('persists, loads, clears, and safely handles corrupt localStorage sessions', () => {
+    saveTvSession({ code: 'A7K9M2', tvToken: 'tv-secret' });
+    expect(loadTvSession()).toEqual({ code: 'A7K9M2', tvToken: 'tv-secret' });
+    clearTvSession();
+    expect(loadTvSession()).toBeNull();
+
+    savePlayerSession({ code: 'A7K9M2', deviceId: 'dev_1', deviceToken: 'dev-secret' });
+    expect(loadPlayerSession()).toEqual({
+      code: 'A7K9M2',
+      deviceId: 'dev_1',
+      deviceToken: 'dev-secret',
+    });
+    clearPlayerSession();
+    expect(loadPlayerSession()).toBeNull();
+
+    localStorage.setItem('vibe_foco_tv_session_v1', '{broken-json');
+    expect(loadTvSession()).toBeNull();
+  });
+
+  it('safely unlocks, switches BGM, plays SFX, and stops audio via soundManager', () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async () => undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+
+    act(() => {
+      soundManager.unlock();
+      soundManager.setBgm('lobby');
+      soundManager.setBgm('round');
+      soundManager.playSfx('word-approved');
+      soundManager.playSfx('round-end-buzzer');
+      soundManager.stopAll();
+    });
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
+  });
+});
