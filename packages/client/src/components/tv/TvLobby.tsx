@@ -16,7 +16,8 @@ interface TvLobbyProps {
 }
 
 export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
-  const joinUrl = `${window.location.origin}/join/${snapshot.code}`;
+  const joinOrigin = snapshot.publicOrigin || window.location.origin;
+  const joinUrl = `${joinOrigin}/join/${snapshot.code}`;
 
   const renderTeamColumn = (teamId: TeamId) => {
     const team = snapshot.teams[teamId];

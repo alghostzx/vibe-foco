@@ -397,6 +397,8 @@ export interface ClientRoomSnapshot {
   mvpStats: MatchMvpStats | null;
   streamState?: RoomStreamState;
   streamAvailability?: StreamAvailabilityInfo;
+  /** Public base origin for QR codes when rendered inside internal GPU streamer */
+  publicOrigin?: string;
   serverNow: number;
 }
 

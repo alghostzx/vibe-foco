@@ -59,13 +59,21 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
         fontSrc: ["'self'", 'data:'],
         objectSrc: ["'none'"],
         frameAncestors: ["'none'"],
+        // Do not force HTTPS on internal Docker HTTP (vibe-foco:3000) used by the GPU streamer;
+        // public traffic is already redirected to HTTPS by Nginx.
+        upgradeInsecureRequests: null,
       },
     },
+    hsts: false,
     crossOriginResourcePolicy: { policy: 'same-origin' },
   });
 
+  const allowedOrigins = Array.from(
+    new Set([...config.appOrigins, config.appInternalUrl].filter(Boolean)),
+  );
+
   await fastify.register(cors, {
-    origin: config.nodeEnv === 'development' || config.nodeEnv === 'test' ? true : config.appOrigins,
+    origin: config.nodeEnv === 'development' || config.nodeEnv === 'test' ? true : allowedOrigins,
     credentials: true,
   });
 

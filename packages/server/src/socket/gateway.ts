@@ -91,6 +91,10 @@ export function attachSocketGateway(
   imageCatalog: ImageCatalog,
   streamCoordinator?: StreamCoordinator,
 ): SocketIOServer<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketSession> {
+  const allowedOrigins = Array.from(
+    new Set([...config.appOrigins, config.appInternalUrl].filter(Boolean)),
+  );
+
   const io = new SocketIOServer<
     ClientToServerEvents,
     ServerToClientEvents,
@@ -98,7 +102,7 @@ export function attachSocketGateway(
     SocketSession
   >(httpServer, {
     cors: {
-      origin: config.nodeEnv === 'development' ? true : config.appOrigins,
+      origin: config.nodeEnv === 'development' ? true : allowedOrigins,
       credentials: true,
     },
     maxHttpBufferSize: 16 * 1024, // 16 KB cap per WS message
@@ -139,6 +143,9 @@ export function attachSocketGateway(
     if (streamCoordinator) {
       snapshot.streamState = streamCoordinator.getRoomStreamState(room);
       snapshot.streamAvailability = streamCoordinator.getAvailability();
+    }
+    if (isRenderer && config.appOrigins[0]) {
+      snapshot.publicOrigin = config.appOrigins[0].replace(/\/+$/, '');
     }
     socket.emit('room:state', snapshot);
   };
