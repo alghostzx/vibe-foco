@@ -92,6 +92,7 @@ class TvSoundManager {
   private autoplayListeners = new Set<(blocked: boolean) => void>();
 
   private currentBgmMode: BgmMode = 'none';
+  private pausedForGamePause = false;
   private bgmEl: HTMLAudioElement | null = null;
   private currentTrackUrl: string | null = null;
   private bgmTransitionToken = 0;
@@ -314,7 +315,7 @@ class TvSoundManager {
     void this.loadPlaylists();
 
     const audio = this.ensureBgmElement();
-    if (this.currentBgmMode !== 'none') {
+    if (this.currentBgmMode !== 'none' && !this.pausedForGamePause) {
       const shouldStartOrResume =
         !this.currentTrackUrl || wasBlocked || Boolean(audio?.paused);
       if (shouldStartOrResume) {
@@ -453,7 +454,7 @@ class TvSoundManager {
   }
 
   private playTrackInPersistentElement(scene: ActiveBgmScene): void {
-    if (this.currentBgmMode !== scene) return;
+    if (this.currentBgmMode !== scene || this.pausedForGamePause) return;
     const audio = this.ensureBgmElement();
     if (!audio) return;
 
@@ -465,31 +466,117 @@ class TvSoundManager {
     this.clearStallTimer();
     this.currentTrackUrl = url;
 
+    const attemptPlay = (allowCanPlayRetry: boolean) => {
+      if (this.currentBgmMode !== scene || this.currentTrackUrl !== url || this.pausedForGamePause) {
+        return;
+      }
+      try {
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => {
+              if (
+                this.currentBgmMode === scene &&
+                this.currentTrackUrl === url &&
+                !this.pausedForGamePause
+              ) {
+                this.setAutoplayBlocked(false);
+                this.fadeVolume(audio, targetVolume, FADE_IN_MS);
+              }
+            })
+            .catch((err) => {
+              if (isAutoplayRejection(err)) {
+                this.setAutoplayBlocked(true);
+                return;
+              }
+              // Retry once when media finishes buffering if play() was interrupted by src reload (AbortError)
+              if (
+                allowCanPlayRetry &&
+                this.currentBgmMode === scene &&
+                this.currentTrackUrl === url &&
+                !this.pausedForGamePause
+              ) {
+                const onCanPlay = () => {
+                  audio.removeEventListener('canplay', onCanPlay);
+                  attemptPlay(false);
+                };
+                audio.addEventListener('canplay', onCanPlay, { once: true });
+              }
+            });
+        } else {
+          audio.volume = targetVolume;
+        }
+      } catch {
+        // Ignore in test/jsdom
+      }
+    };
+
     try {
       audio.loop = isSingleTrack;
       audio.src = url;
-      audio.currentTime = 0;
+      if (typeof audio.load === 'function') {
+        audio.load();
+      }
       audio.volume = Math.min(0.06, targetVolume);
+    } catch {
+      // Ignore in test/jsdom
+    }
 
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.then === 'function') {
-        playPromise
-          .then(() => {
-            if (this.currentBgmMode === scene && this.currentTrackUrl === url) {
-              this.setAutoplayBlocked(false);
-              this.fadeVolume(audio, targetVolume, FADE_IN_MS);
-            }
-          })
-          .catch((err) => {
-            if (isAutoplayRejection(err)) {
-              this.setAutoplayBlocked(true);
-            }
-          });
+    attemptPlay(true);
+  }
+
+  /**
+   * Pauses the current BGM track in place (keeping src and playback position)
+   * so resuming after PAUSED -> PLAYING continues smoothly without reloading.
+   */
+  pauseBgm(): void {
+    this.pausedForGamePause = true;
+    this.clearFadeTimer();
+    this.clearStallTimer();
+    if (!this.bgmEl) return;
+    try {
+      this.bgmEl.pause();
+    } catch {
+      // Ignore in test/jsdom
+    }
+  }
+
+  private resumePausedBgm(scene: ActiveBgmScene): void {
+    const audio = this.bgmEl;
+    if (!audio || !this.currentTrackUrl) {
+      this.beginScenePlayback(scene, ++this.bgmTransitionToken);
+      return;
+    }
+    const targetVolume = BGM_TARGET_VOLUME[scene];
+    const url = this.currentTrackUrl;
+    this.clearFadeTimer();
+    this.clearStallTimer();
+    try {
+      audio.volume = Math.min(0.08, targetVolume);
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (
+            this.currentBgmMode === scene &&
+            this.currentTrackUrl === url &&
+            !this.pausedForGamePause
+          ) {
+            this.setAutoplayBlocked(false);
+            this.fadeVolume(audio, targetVolume, FADE_IN_MS);
+          }
+        }).catch((err) => {
+          if (isAutoplayRejection(err)) {
+            this.setAutoplayBlocked(true);
+          } else if (this.currentBgmMode === scene && !this.pausedForGamePause) {
+            // Fallback to a clean track start if the paused element could not resume
+            this.playTrackInPersistentElement(scene);
+          }
+        });
       } else {
         audio.volume = targetVolume;
       }
     } catch {
-      // Ignore in test/jsdom
+      this.playTrackInPersistentElement(scene);
     }
   }
 
@@ -532,15 +619,28 @@ class TvSoundManager {
   }
 
   setBgm(mode: BgmMode): void {
-    if (this.currentBgmMode === mode) return;
-    this.currentBgmMode = mode;
-    const token = ++this.bgmTransitionToken;
-
+    const wasPausedForGame = this.pausedForGamePause;
     if (mode === 'none') {
+      this.pausedForGamePause = false;
+      if (this.currentBgmMode === 'none') return;
+      this.currentBgmMode = 'none';
+      this.bgmTransitionToken += 1;
       this.pausePersistentBgm(true);
       return;
     }
 
+    // Resume exact same track right where it left off after PAUSED -> PLAYING!
+    if (this.currentBgmMode === mode) {
+      if (wasPausedForGame) {
+        this.pausedForGamePause = false;
+        this.resumePausedBgm(mode);
+      }
+      return;
+    }
+
+    this.pausedForGamePause = false;
+    this.currentBgmMode = mode;
+    const token = ++this.bgmTransitionToken;
     this.beginScenePlayback(mode, token);
   }
 

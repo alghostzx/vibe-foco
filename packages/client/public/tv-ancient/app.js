@@ -189,9 +189,12 @@
 
   /* ===== ES5 AUDIO ENGINE (Web Audio SFX Cache + Persistent BGM) ===== */
   var audio = (function () {
+    var SILENT_WAV =
+      'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
     var unlocked = false;
     var blocked = false;
     var currentMode = 'none';
+    var pausedForGame = false;
     var currentUrl = null;
     var bgmEl = null;
     var audioCtx = null;
@@ -321,27 +324,50 @@
       return url;
     }
 
+    function isAutoplayErr(err) {
+      if (!err) return false;
+      if (err.name === 'NotAllowedError') return true;
+      return /NotAllowedError|not allowed|user gesture|autoplay/i.test(String(err));
+    }
+
     function playNext(scene) {
-      if (currentMode !== scene) return;
+      if (currentMode !== scene || pausedForGame) return;
       var el = ensureBgm();
       if (!el) return;
       var url = nextTrack(scene);
       currentUrl = url;
+      function attempt(allowRetry) {
+        if (currentMode !== scene || currentUrl !== url || pausedForGame) return;
+        try {
+          var p = el.play();
+          if (p && typeof p.then === 'function') {
+            p.then(function () {
+              blocked = false;
+              updatePill();
+            }).catch(function (err) {
+              if (isAutoplayErr(err)) {
+                blocked = true;
+                updatePill();
+                return;
+              }
+              if (allowRetry && currentMode === scene && currentUrl === url && !pausedForGame) {
+                var onReady = function () {
+                  el.removeEventListener('canplay', onReady);
+                  attempt(false);
+                };
+                el.addEventListener('canplay', onReady);
+              }
+            });
+          }
+        } catch (_e) { /* ignore */ }
+      }
       try {
         el.loop = playlists[scene].length <= 1;
         el.volume = scene === 'lobby' ? 0.34 : 0.42;
         el.src = url;
-        var p = el.play();
-        if (p && typeof p.then === 'function') {
-          p.then(function () {
-            blocked = false;
-            updatePill();
-          }).catch(function () {
-            blocked = true;
-            updatePill();
-          });
-        }
+        if (el.load) el.load();
       } catch (_e) { /* ignore */ }
+      attempt(true);
     }
 
     function loadPlaylists() {
@@ -390,36 +416,91 @@
       ensureCtx();
       preloadSfx();
       var el = ensureBgm();
-      if (currentMode !== 'none') {
+      if (currentMode !== 'none' && !pausedForGame) {
         if (currentUrl && el && el.paused) {
           try {
             var p = el.play();
             if (p && typeof p.catch === 'function') {
-              p.catch(function () {
-                blocked = true;
-                updatePill();
+              p.catch(function (err) {
+                if (isAutoplayErr(err)) {
+                  blocked = true;
+                  updatePill();
+                }
               });
             }
           } catch (_e) { /* ignore */ }
         } else if (!currentUrl && playlistsReady) {
           playNext(currentMode);
         }
+        return;
+      }
+      // Bless persistent <audio> element synchronously during initial TV click gesture
+      if (el && !currentUrl && !el.src) {
+        try {
+          el.src = SILENT_WAV;
+          el.volume = 0;
+          var prime = el.play();
+          if (prime && typeof prime.then === 'function') {
+            prime.then(function () {
+              if (currentMode === 'none' && !currentUrl) {
+                el.pause();
+              }
+            }).catch(function () { /* ignore */ });
+          }
+        } catch (_e) { /* ignore */ }
+      }
+    }
+
+    function pauseBgm() {
+      pausedForGame = true;
+      if (bgmEl) {
+        try {
+          bgmEl.pause();
+        } catch (_e) { /* ignore */ }
       }
     }
 
     function setBgm(mode) {
-      if (currentMode === mode) return;
-      currentMode = mode;
+      var wasPaused = pausedForGame;
       if (mode === 'none') {
+        pausedForGame = false;
+        currentMode = 'none';
         currentUrl = null;
         if (bgmEl) {
           try {
             bgmEl.pause();
-            bgmEl.currentTime = 0;
           } catch (_e) { /* ignore */ }
         }
         return;
       }
+      if (currentMode === mode) {
+        if (wasPaused) {
+          pausedForGame = false;
+          if (bgmEl && currentUrl) {
+            try {
+              bgmEl.volume = mode === 'lobby' ? 0.34 : 0.42;
+              var rp = bgmEl.play();
+              if (rp && typeof rp.catch === 'function') {
+                rp.catch(function (err) {
+                  if (isAutoplayErr(err)) {
+                    blocked = true;
+                    updatePill();
+                  } else {
+                    playNext(mode);
+                  }
+                });
+              }
+            } catch (_e) {
+              playNext(mode);
+            }
+          } else if (playlistsReady) {
+            playNext(mode);
+          }
+        }
+        return;
+      }
+      pausedForGame = false;
+      currentMode = mode;
       if (playlistsReady) {
         retries = 0;
         playNext(mode);
@@ -455,6 +536,7 @@
 
     return {
       unlock: unlock,
+      pauseBgm: pauseBgm,
       setBgm: setBgm,
       playSfx: playSfx
     };
@@ -1368,7 +1450,9 @@
   }
 
   function syncAudioWithPhase(phase) {
-    if (
+    if (phase === 'PAUSED') {
+      audio.pauseBgm();
+    } else if (
       phase === 'LOBBY' ||
       phase === 'ROUND_PREP' ||
       phase === 'TRIAGE' ||

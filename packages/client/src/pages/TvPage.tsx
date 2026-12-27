@@ -90,7 +90,9 @@ export const TvPage: React.FC = () => {
       soundManager.setBgm('none');
       return;
     }
-    if (
+    if (snapshot.phase === 'PAUSED') {
+      soundManager.pauseBgm();
+    } else if (
       snapshot.phase === 'LOBBY' ||
       snapshot.phase === 'ROUND_PREP' ||
       snapshot.phase === 'TRIAGE' ||

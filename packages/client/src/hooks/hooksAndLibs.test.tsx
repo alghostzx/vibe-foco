@@ -356,6 +356,7 @@ describe('Client Hooks & Browser Utilities', () => {
       .spyOn(HTMLMediaElement.prototype, 'play')
       .mockImplementation(async () => undefined);
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
 
     soundManager.setPlaylists({
       lobby: ['/api/audio/lobby/01-Lobby-Time.mp3', '/api/audio/lobby/02-Airport-Lounge.mp3'],
@@ -393,6 +394,29 @@ describe('Client Hooks & Browser Utilities', () => {
     });
     expect(soundManager.isAutoplayBlocked()).toBe(false);
     unsubscribe();
+
+    // Pause -> Resume (PLAYING -> PAUSED -> PLAYING) resumes the exact paused track via play()
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause');
+    playSpy.mockClear();
+    pauseSpy.mockClear();
+    act(() => {
+      soundManager.setBgm('round');
+    });
+    expect(playSpy).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      soundManager.pauseBgm();
+    });
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      soundManager.setBgm('round');
+    });
+    expect(playSpy).toHaveBeenCalledTimes(2);
+
+    act(() => {
+      soundManager.stopAll();
+    });
 
     // Reset back to fallback when empty
     soundManager.setPlaylists({ lobby: [], round: [] });
