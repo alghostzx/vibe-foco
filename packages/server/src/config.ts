@@ -23,13 +23,6 @@ const EnvSchema = z.object({
   GEMINI_API_KEY_FILE: z.string().optional(),
   GEMINI_TEXT_MODEL: z.string().default('gemini-4-neon'),
   GEMINI_IMAGE_MODEL: z.string().default('gemini-nano-banana-3'),
-  /** Optional GPU remote TV streamer sidecar configuration */
-  STREAMER_URL: z.string().optional(),
-  STREAMER_SECRET: z.string().optional(),
-  STREAM_ENABLED: z.string().optional(),
-  STREAM_MAX_CONCURRENT: z.coerce.number().int().min(1).max(4).default(2),
-  STREAM_DEFAULT_RESOLUTION: z.enum(['720p', '1080p', '4k']).default('4k'),
-  APP_INTERNAL_URL: z.string().optional(),
   CLIENT_DIST_DIR: z.string().optional(),
   /** Optional override for automated tests (shorter countdown/grace/scoring timers) */
   COUNTDOWN_MS: z.coerce.number().int().min(50).max(10000).default(3000),
@@ -57,12 +50,6 @@ export interface ServerConfig {
   geminiApiKey: string;
   geminiTextModel: string;
   geminiImageModel: string;
-  streamerUrl: string;
-  streamerSecret: string;
-  streamEnabledDefault: boolean;
-  streamMaxConcurrent: number;
-  streamDefaultResolution: '720p' | '1080p' | '4k';
-  appInternalUrl: string;
   clientDistDir: string;
   countdownMs: number;
   graceTimeMs: number;
@@ -155,17 +142,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     ),
     geminiTextModel: parsed.GEMINI_TEXT_MODEL.trim(),
     geminiImageModel: parsed.GEMINI_IMAGE_MODEL.trim(),
-    streamerUrl: (parsed.STREAMER_URL ?? '').trim().replace(/\/+$/, ''),
-    streamerSecret: (parsed.STREAMER_SECRET ?? '').trim(),
-    streamEnabledDefault:
-      parsed.STREAM_ENABLED !== undefined
-        ? parsed.STREAM_ENABLED === 'true' || parsed.STREAM_ENABLED === '1'
-        : Boolean((parsed.STREAMER_URL ?? '').trim()),
-    streamMaxConcurrent: parsed.STREAM_MAX_CONCURRENT,
-    streamDefaultResolution: parsed.STREAM_DEFAULT_RESOLUTION,
-    appInternalUrl: (parsed.APP_INTERNAL_URL ?? `http://127.0.0.1:${parsed.PORT}`)
-      .trim()
-      .replace(/\/+$/, ''),
     clientDistDir,
     countdownMs: parsed.COUNTDOWN_MS,
     graceTimeMs: parsed.GRACE_TIME_MS,

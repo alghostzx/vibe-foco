@@ -138,9 +138,6 @@ importers:
       socket.io:
         specifier: ^4.8.1
         version: 4.8.4
-      ws:
-        specifier: ^8.23.4
-        version: 8.23.4
       zod:
         specifier: ^3.24.2
         version: 3.25.76
@@ -151,9 +148,6 @@ importers:
       '@types/node':
         specifier: ^22.13.10
         version: 22.20.8
-      '@types/ws':
-        specifier: ^8.18.2
-        version: 8.18.2
       socket.io-client:
         specifier: ^4.8.1
         version: 4.8.4
@@ -163,12 +157,6 @@ importers:
       zod:
         specifier: ^3.24.2
         version: 3.25.76
-
-  packages/streamer:
-    dependencies:
-      ws:
-        specifier: ^8.18.0
-        version: 8.23.4
 
 packages:
 

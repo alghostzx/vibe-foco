@@ -16,8 +16,6 @@ export const App: React.FC = () => {
         <Route path="/" element={<HomePage />} />
         <Route path="/tv" element={<TvPage />} />
         <Route path="/tv/:code" element={<TvPage />} />
-        <Route path="/stream" element={<TvPage />} />
-        <Route path="/stream/:code" element={<TvPage />} />
         <Route path="/play" element={<PlayPage />} />
         <Route path="/join/:code" element={<PlayPage />} />
         <Route path="/admin" element={<AdminPage />} />

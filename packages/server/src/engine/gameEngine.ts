@@ -7,7 +7,6 @@ import {
   MIN_ROUND_SECONDS,
   MIN_WORDS_FOR_SPEED_MVP,
   pickInitialTeamsConfig,
-  streamResolutionToImageQuality,
   validateWordSubmission,
   type ActiveRoundState,
   type AnnihilationPair,
@@ -27,8 +26,6 @@ import {
   type TriageDecisionAction,
   type TriagePair,
   type TvImageQuality,
-  type TvRenderMode,
-  type TvStreamResolution,
   type ViewerRole,
 } from '@vibe-foco/shared';
 import {
@@ -89,8 +86,6 @@ export function createInitialRoomState(
       selectedImageIds: initialSelectedIds,
       showRulesReminder: true,
       tvImageQuality: 'auto',
-      tvRenderMode: 'native',
-      tvStreamResolution: '4k',
       scoringMode: 'total_points',
     },
     usedLetters: [],
@@ -231,8 +226,6 @@ export function updateRoomSettings(
     selectedImageIds?: string[];
     showRulesReminder?: boolean;
     tvImageQuality?: TvImageQuality;
-    tvRenderMode?: TvRenderMode;
-    tvStreamResolution?: TvStreamResolution;
     scoringMode?: MatchScoringMode;
   },
   validImageIds: ReadonlySet<string>,
@@ -265,18 +258,6 @@ export function updateRoomSettings(
   }
   if (patch.tvImageQuality !== undefined) {
     room.settings.tvImageQuality = patch.tvImageQuality;
-  }
-  if (patch.tvRenderMode !== undefined) {
-    room.settings.tvRenderMode = patch.tvRenderMode;
-  }
-  if (patch.tvStreamResolution !== undefined) {
-    room.settings.tvStreamResolution = patch.tvStreamResolution;
-  }
-  if (room.settings.tvRenderMode === 'stream') {
-    const res = room.settings.tvStreamResolution ?? '4k';
-    room.settings.tvStreamResolution = res;
-    // Lock image resolution to match the stream resolution 1-to-1 (720p->eco, 1080p->hd, 4k->uhd)
-    room.settings.tvImageQuality = streamResolutionToImageQuality(res);
   }
   if (patch.scoringMode !== undefined) {
     room.settings.scoringMode = patch.scoringMode;

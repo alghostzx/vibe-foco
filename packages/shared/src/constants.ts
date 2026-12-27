@@ -312,61 +312,6 @@ export const IMAGE_VARIANT_LABELS: Record<'thumb' | 'eco' | 'hd' | 'uhd' | 'orig
   original: 'Original',
 };
 
-export interface TvStreamResolutionOption {
-  id: '720p' | '1080p' | '4k';
-  label: string;
-  shortLabel: string;
-  width: number;
-  height: number;
-  fps: number;
-  maxBitrateKbps: number;
-  imageQuality: 'eco' | 'hd' | 'uhd';
-  hint: string;
-}
-
-export const TV_STREAM_RESOLUTION_OPTIONS: readonly TvStreamResolutionOption[] = [
-  {
-    id: '720p',
-    label: '720p30',
-    shortLabel: '720p30',
-    width: 1280,
-    height: 720,
-    fps: 30,
-    maxBitrateKbps: 6000,
-    imageQuality: 'eco',
-    hint: 'Stream 720p30 (VBR até 6 Mbps) — imagens renderizadas em 720p',
-  },
-  {
-    id: '1080p',
-    label: '1080p30',
-    shortLabel: '1080p30',
-    width: 1920,
-    height: 1080,
-    fps: 30,
-    maxBitrateKbps: 12000,
-    imageQuality: 'hd',
-    hint: 'Stream Full HD 1080p30 (VBR até 12 Mbps) — imagens renderizadas em 1080p',
-  },
-  {
-    id: '4k',
-    label: '4K30',
-    shortLabel: '4K30',
-    width: 3840,
-    height: 2160,
-    fps: 30,
-    maxBitrateKbps: 22000,
-    imageQuality: 'uhd',
-    hint: 'Stream Ultra 4K30 (VBR inteligente até 22 Mbps) — imagens renderizadas em 4K',
-  },
-] as const;
-
-export function streamResolutionToImageQuality(
-  resolution: '720p' | '1080p' | '4k',
-): 'eco' | 'hd' | 'uhd' {
-  const found = TV_STREAM_RESOLUTION_OPTIONS.find((o) => o.id === resolution);
-  return found ? found.imageQuality : 'hd';
-}
-
 export interface MatchScoringModeOption {
   id: 'total_points' | 'round_wins';
   label: string;

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { RotateCcw, Home } from 'lucide-react';
 import {
   normalizeRoomCode,
@@ -15,7 +15,6 @@ import { TvPlaying } from '../components/tv/TvPlaying.js';
 import { TvReview, type FloatingEmoteInstance } from '../components/tv/TvReview.js';
 import { TvRoundPrep } from '../components/tv/TvRoundPrep.js';
 import { TvScoring } from '../components/tv/TvScoring.js';
-import { TvStreamPlayer } from '../components/tv/TvStreamPlayer.js';
 import { useTvImagePreloader } from '../hooks/useTvImagePreloader.js';
 import { useWakeLock } from '../hooks/useWakeLock.js';
 import {
@@ -28,21 +27,13 @@ import {
 
 export const TvPage: React.FC = () => {
   const { code: routeCode } = useParams<{ code?: string }>();
-  const [searchParams] = useSearchParams();
-  const isInternalRenderer = searchParams.get('renderer') === '1';
-  const rendererSecret = searchParams.get('secret') ?? undefined;
   const navigate = useNavigate();
   const socketRef = useRef<TypedClientSocket | null>(null);
 
   const [snapshot, setSnapshot] = useState<ClientRoomSnapshot | null>(null);
-  const snapshotRef = useRef<ClientRoomSnapshot | null>(null);
-  snapshotRef.current = snapshot;
   const [statusError, setStatusError] = useState<string | null>(null);
   const [emotes, setEmotes] = useState<FloatingEmoteInstance[]>([]);
   const [recoverInput, setRecoverInput] = useState('');
-
-  // Physical TV switches seamlessly into lightweight GPU video player when Host activates stream mode
-  const isStreamingMode = !isInternalRenderer && snapshot?.streamState?.mode === 'stream';
 
   // Enable proportional DPI-independent root scaling while TV screen is mounted
   useEffect(() => {
@@ -53,36 +44,27 @@ export const TvPage: React.FC = () => {
   }, []);
 
   // Keep TV / mirrored display awake during active room session
-  useWakeLock(Boolean(snapshot) && !isInternalRenderer);
+  useWakeLock(Boolean(snapshot));
 
-  // Progressive high-resolution image preloader (disabled on physical TV while streaming video!)
-  const preloader = useTvImagePreloader(
-    isStreamingMode ? null : snapshot,
-    (preloadStatus) => {
-      socketRef.current?.emit('tv:preloadStatus', preloadStatus);
-    },
-  );
+  // Progressive high-resolution image preloader (active round first, rest in background)
+  const preloader = useTvImagePreloader(snapshot, (preloadStatus) => {
+    socketRef.current?.emit('tv:preloadStatus', preloadStatus);
+  });
 
-  // Load dynamic BGM playlists and ensure audio unlocks (auto-unlocked in kiosk Chromium renderer)
+  // Load dynamic BGM playlists and ensure audio unlocks if user reloaded directly on /tv/:code
   useEffect(() => {
     void soundManager.loadPlaylists();
-    if (isInternalRenderer) {
-      soundManager.unlock();
-      return () => {
-        soundManager.stopAll();
-      };
-    }
     const unlockOnce = () => soundManager.unlock();
     window.addEventListener('pointerdown', unlockOnce, { once: true });
     return () => {
       window.removeEventListener('pointerdown', unlockOnce);
       soundManager.stopAll();
     };
-  }, [isInternalRenderer]);
+  }, []);
 
-  // Sync dynamic BGM with game phase (silenced on physical TV while remote stream carries audio)
+  // Sync dynamic BGM with game phase
   useEffect(() => {
-    if (!snapshot || isStreamingMode) {
+    if (!snapshot) {
       soundManager.setBgm('none');
       return;
     }
@@ -100,7 +82,7 @@ export const TvPage: React.FC = () => {
     } else {
       soundManager.setBgm('none');
     }
-  }, [snapshot?.phase, isStreamingMode]);
+  }, [snapshot?.phase]);
 
   useEffect(() => {
     const saved = loadTvSession();
@@ -119,11 +101,7 @@ export const TvPage: React.FC = () => {
         'tv:attach',
         {
           code: targetCode,
-          tvToken:
-            !isInternalRenderer && currentSaved?.code === targetCode
-              ? currentSaved.tvToken
-              : undefined,
-          rendererSecret: isInternalRenderer ? rendererSecret : undefined,
+          tvToken: currentSaved?.code === targetCode ? currentSaved.tvToken : undefined,
         },
         (res) => {
           if (!res.ok) {
@@ -131,9 +109,7 @@ export const TvPage: React.FC = () => {
             return;
           }
           setStatusError(null);
-          if (!isInternalRenderer) {
-            saveTvSession({ code: res.code, tvToken: res.tvToken });
-          }
+          saveTvSession({ code: res.code, tvToken: res.tvToken });
         },
       );
     };
@@ -153,8 +129,6 @@ export const TvPage: React.FC = () => {
       setStatusError(reason);
     });
     socket.on('review:emoteBurst', (emote) => {
-      // Avoid duplicate audio/work when physical TV is displaying the remote GPU video stream
-      if (!isInternalRenderer && snapshotRef.current?.streamState?.mode === 'stream') return;
       soundManager.playSfx('emote-pop');
       const durationSec = 2.8 + Math.random() * 0.7;
       const instance: FloatingEmoteInstance = {
@@ -170,7 +144,6 @@ export const TvPage: React.FC = () => {
       }, Math.round(durationSec * 1000) + 250);
     });
     socket.on('sfx:cue', ({ cue }) => {
-      if (!isInternalRenderer && snapshotRef.current?.streamState?.mode === 'stream') return;
       const map: Record<typeof cue, Parameters<typeof soundManager.playSfx>[0]> = {
         round_end: 'round-end-buzzer',
         countdown_tick: 'countdown-tick',
@@ -303,14 +276,10 @@ export const TvPage: React.FC = () => {
     }
   };
 
-  if (isStreamingMode && snapshot.streamState) {
-    return <TvStreamPlayer code={snapshot.code} streamState={snapshot.streamState} />;
-  }
-
   return (
     <div className="relative w-full app-min-viewport overflow-x-hidden">
       {renderPhase()}
-      {!isInternalRenderer && <FullscreenButton variant="tv" />}
+      <FullscreenButton variant="tv" />
     </div>
   );
 };

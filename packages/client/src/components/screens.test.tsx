@@ -15,7 +15,6 @@ import { TvPlaying } from './tv/TvPlaying.js';
 import { TvReview } from './tv/TvReview.js';
 import { TvRoundPrep } from './tv/TvRoundPrep.js';
 import { TvScoring } from './tv/TvScoring.js';
-import { TvStreamPlayer } from './tv/TvStreamPlayer.js';
 
 function baseSnapshot(overrides: Partial<ClientRoomSnapshot> = {}): ClientRoomSnapshot {
   return {
@@ -657,93 +656,5 @@ describe('Mobile Host & Review Controls', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('unifies Native vs Stream GPU 720p30/1080p30/4K30 controls in HostLobbyControls and renders TvStreamPlayer', () => {
-    const onUpdateSettings = vi.fn();
-    const { rerender } = render(
-      <HostLobbyControls
-        snapshot={baseSnapshot({
-          viewerRole: 'HOST',
-          selfDeviceId: 'dev_1',
-          streamAvailability: {
-            configured: true,
-            enabled: true,
-            online: true,
-            maxConcurrent: 2,
-            activeCount: 0,
-            availableSeats: 2,
-            encoder: 'h264_nvenc',
-          },
-        })}
-        onUpdateTeam={vi.fn()}
-        onUpdateSettings={onUpdateSettings}
-        onMoveDevice={vi.fn()}
-        onTransferHost={vi.fn()}
-        onStartMatch={vi.fn()}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /Tempo/i }));
-    expect(screen.getByTestId('tv-render-mode-selector')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('btn-tv-render-stream'));
-    expect(onUpdateSettings).toHaveBeenCalledWith({
-      tvRenderMode: 'stream',
-      tvStreamResolution: '4k',
-    });
-
-    // When active in stream mode, shows 720p30 / 1080p30 / 4K30 selector
-    rerender(
-      <HostLobbyControls
-        snapshot={baseSnapshot({
-          viewerRole: 'HOST',
-          selfDeviceId: 'dev_1',
-          settings: {
-            roundDurationSeconds: 120,
-            selectedImageIds: ['img-1', 'img-2'],
-            showRulesReminder: true,
-            tvRenderMode: 'stream',
-            tvStreamResolution: '4k',
-            tvImageQuality: 'uhd',
-          },
-          streamAvailability: {
-            configured: true,
-            enabled: true,
-            online: true,
-            maxConcurrent: 2,
-            activeCount: 1,
-            availableSeats: 1,
-            encoder: 'h264_nvenc',
-          },
-        })}
-        onUpdateTeam={vi.fn()}
-        onUpdateSettings={onUpdateSettings}
-        onMoveDevice={vi.fn()}
-        onTransferHost={vi.fn()}
-        onStartMatch={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByTestId('tv-stream-resolution-selector')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('btn-stream-res-1080p'));
-    expect(onUpdateSettings).toHaveBeenCalledWith({
-      tvRenderMode: 'stream',
-      tvStreamResolution: '1080p',
-    });
-
-    // TvStreamPlayer renders cleanly (shows MSE unsupported notice in jsdom without MediaSource)
-    render(
-      <TvStreamPlayer
-        code="A7K9M2"
-        streamState={{
-          mode: 'stream',
-          resolution: '4k',
-          status: 'starting',
-          stageLabel: 'Aquecendo GPU...',
-        }}
-      />,
-    );
-    expect(screen.getByTestId('tv-stream-player')).toBeInTheDocument();
-    expect(screen.getByTestId('tv-stream-loading')).toBeInTheDocument();
   });
 });

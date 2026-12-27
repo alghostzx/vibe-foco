@@ -15,8 +15,6 @@ export class SqliteRoomStore {
   private readonly upsertStmt: Database.Statement;
   private readonly deleteStmt: Database.Statement;
   private readonly selectAllStmt: Database.Statement;
-  private readonly getSettingStmt: Database.Statement;
-  private readonly upsertSettingStmt: Database.Statement;
 
   constructor(dbPath: string) {
     if (dbPath !== ':memory:') {
@@ -33,11 +31,6 @@ export class SqliteRoomStore {
         updated_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_rooms_updated_at ON rooms(updated_at);
-      CREATE TABLE IF NOT EXISTS app_settings (
-        key TEXT PRIMARY KEY,
-        value_json TEXT NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
     `);
 
     this.upsertStmt = this.db.prepare(`
@@ -51,32 +44,6 @@ export class SqliteRoomStore {
     this.selectAllStmt = this.db.prepare(
       'SELECT code, state_json, created_at, updated_at FROM rooms ORDER BY created_at ASC',
     );
-    this.getSettingStmt = this.db.prepare('SELECT value_json FROM app_settings WHERE key = ?');
-    this.upsertSettingStmt = this.db.prepare(`
-      INSERT INTO app_settings (key, value_json, updated_at)
-      VALUES (@key, @value_json, @updated_at)
-      ON CONFLICT(key) DO UPDATE SET
-        value_json = excluded.value_json,
-        updated_at = excluded.updated_at
-    `);
-  }
-
-  getAppSetting<T>(key: string): T | null {
-    const row = this.getSettingStmt.get(key) as { value_json: string } | undefined;
-    if (!row) return null;
-    try {
-      return JSON.parse(row.value_json) as T;
-    } catch {
-      return null;
-    }
-  }
-
-  setAppSetting(key: string, value: unknown, now = Date.now()): void {
-    this.upsertSettingStmt.run({
-      key,
-      value_json: JSON.stringify(value),
-      updated_at: now,
-    });
   }
 
   saveRoom(room: ServerRoomState): void {

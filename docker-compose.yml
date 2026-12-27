@@ -26,35 +26,9 @@ services:
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
       GEMINI_TEXT_MODEL: "${GEMINI_TEXT_MODEL:-gemini-4-neon}"
       GEMINI_IMAGE_MODEL: "${GEMINI_IMAGE_MODEL:-gemini-nano-banana-3}"
-      # Stream Remoto de TV (GPU Sidecar opcional — ative com: docker compose --profile stream up -d)
-      STREAMER_URL: "${STREAMER_URL:-}"
-      STREAMER_SECRET: "${STREAMER_SECRET:-}"
-      STREAM_MAX_CONCURRENT: "${STREAM_MAX_CONCURRENT:-2}"
-      APP_INTERNAL_URL: "${APP_INTERNAL_URL:-http://vibe-foco:3000}"
     volumes:
       - ./data:/data
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
-
-  vibe-foco-streamer:
-    profiles: ["stream"]
-    image: ghcr.io/alghostzx/vibe-foco-streamer:latest
-    # Para build local em vez de puxar do GHCR, descomente o bloco abaixo:
-    # build:
-    #   context: .
-    #   dockerfile: Dockerfile.streamer
-    container_name: vibe-foco-streamer
-    restart: unless-stopped
-    runtime: nvidia
-    shm_size: "1gb"
-    environment:
-      STREAMER_PORT: "3001"
-      APP_INTERNAL_URL: "http://vibe-foco:3000"
-      STREAMER_SECRET: "${STREAMER_SECRET:-}"
-      STREAM_MAX_CONCURRENT: "${STREAM_MAX_CONCURRENT:-2}"
-      NVIDIA_VISIBLE_DEVICES: "all"
-      NVIDIA_DRIVER_CAPABILITIES: "compute,video,utility,graphics"
-    depends_on:
-      - vibe-foco

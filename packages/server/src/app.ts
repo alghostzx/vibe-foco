@@ -9,7 +9,6 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { ServerConfig } from './config.js';
 import { registerAdminRoutes } from './http/adminRoutes.js';
 import { registerPublicRoutes } from './http/routes.js';
-import { attachStreamWsProxy } from './http/streamWsProxy.js';
 import { AudioCatalog } from './services/audioCatalog.js';
 import { ImageCatalog } from './services/imageCatalog.js';
 import { CollectionManager } from './services/imageFactory/collectionManager.js';
@@ -17,7 +16,6 @@ import { ImageFactoryService } from './services/imageFactory/factoryService.js';
 import { GeminiClient } from './services/imageFactory/geminiClient.js';
 import { ImageProcessor } from './services/imageProcessor.js';
 import { RoomManager } from './services/roomManager.js';
-import { StreamCoordinator } from './services/streamCoordinator.js';
 import { attachSocketGateway } from './socket/gateway.js';
 import { SqliteRoomStore } from './storage/sqliteStore.js';
 
@@ -30,7 +28,6 @@ export interface AppInstance {
   imageProcessor: ImageProcessor;
   collectionManager: CollectionManager;
   imageFactory: ImageFactoryService;
-  streamCoordinator: StreamCoordinator;
   store: SqliteRoomStore;
   close: () => Promise<void>;
 }
@@ -59,21 +56,13 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
         fontSrc: ["'self'", 'data:'],
         objectSrc: ["'none'"],
         frameAncestors: ["'none'"],
-        // Do not force HTTPS on internal Docker HTTP (vibe-foco:3000) used by the GPU streamer;
-        // public traffic is already redirected to HTTPS by Nginx.
-        upgradeInsecureRequests: null,
       },
     },
-    hsts: false,
     crossOriginResourcePolicy: { policy: 'same-origin' },
   });
 
-  const allowedOrigins = Array.from(
-    new Set([...config.appOrigins, config.appInternalUrl].filter(Boolean)),
-  );
-
   await fastify.register(cors, {
-    origin: config.nodeEnv === 'development' || config.nodeEnv === 'test' ? true : allowedOrigins,
+    origin: config.nodeEnv === 'development' || config.nodeEnv === 'test' ? true : config.appOrigins,
     credentials: true,
   });
 
@@ -103,10 +92,6 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
   }
   const roomManager = new RoomManager(config, store, imageCatalog);
   roomManager.startTtlSweep(5 * 60_000);
-  const streamCoordinator = new StreamCoordinator(config, store);
-  if (config.nodeEnv !== 'test') {
-    streamCoordinator.startPolling(3000);
-  }
 
   registerPublicRoutes(fastify, roomManager, imageCatalog, imageProcessor, audioCatalog);
   registerAdminRoutes(
@@ -117,7 +102,6 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
     imageProcessor,
     collectionManager,
     imageFactory,
-    streamCoordinator,
   );
 
   // Serve compiled Vite SPA when present
@@ -141,18 +125,9 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
   }
 
   await fastify.ready();
-  const io = attachSocketGateway(
-    fastify.server,
-    config,
-    roomManager,
-    imageCatalog,
-    streamCoordinator,
-  );
-  const streamWss = attachStreamWsProxy(fastify.server, roomManager, streamCoordinator);
+  const io = attachSocketGateway(fastify.server, config, roomManager, imageCatalog);
 
   const close = async () => {
-    streamCoordinator.shutdown();
-    streamWss.close();
     imageProcessor.shutdown();
     roomManager.shutdown();
     await io.close();
@@ -169,7 +144,6 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
     imageProcessor,
     collectionManager,
     imageFactory,
-    streamCoordinator,
     store,
     close,
   };

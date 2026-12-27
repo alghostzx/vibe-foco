@@ -8,7 +8,6 @@ import type { CollectionManager } from '../services/imageFactory/collectionManag
 import type { ImageFactoryService } from '../services/imageFactory/factoryService.js';
 import type { ImageProcessor } from '../services/imageProcessor.js';
 import type { RoomManager } from '../services/roomManager.js';
-import type { StreamCoordinator } from '../services/streamCoordinator.js';
 import { generateToken, timingSafeEqualStr } from '../utils/crypto.js';
 
 const ADMIN_COOKIE_NAME = 'vibe_foco_admin_session';
@@ -61,12 +60,6 @@ const StartBatchSchema = z.object({
   themes: z.array(z.string().trim().min(1).max(300)).min(1).max(24),
 });
 
-const UpdateStreamConfigSchema = z.object({
-  enabled: z.boolean().optional(),
-  maxConcurrent: z.coerce.number().int().min(1).max(4).optional(),
-  defaultResolution: z.enum(['720p', '1080p', '4k']).optional(),
-});
-
 export function registerAdminRoutes(
   app: FastifyInstance,
   config: ServerConfig,
@@ -75,7 +68,6 @@ export function registerAdminRoutes(
   imageProcessor: ImageProcessor,
   collectionManager: CollectionManager,
   imageFactory: ImageFactoryService,
-  streamCoordinator?: StreamCoordinator,
 ): void {
   const validSessions = new Map<string, number>();
   const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -169,7 +161,6 @@ export function registerAdminRoutes(
       imageDetails,
       cache: imageProcessor.getStats(),
       factoryConfigured: imageFactory.isConfigured,
-      stream: streamCoordinator ? streamCoordinator.getAdminStatus() : null,
     };
   });
 
@@ -512,63 +503,6 @@ export function registerAdminRoutes(
         });
       }
       return { ok: true, metadata: meta };
-    },
-  );
-
-  // =========================================================================
-  // Optional GPU Remote TV Streamer Controls
-  // =========================================================================
-
-  app.get('/admin/api/stream/status', { preHandler: requireAdminAuth }, async () => {
-    if (!streamCoordinator) {
-      return {
-        configured: false,
-        enabled: false,
-        online: false,
-        streamerUrl: null,
-        maxConcurrent: 0,
-        defaultResolution: '4k',
-        activeCount: 0,
-        encoder: 'none',
-        sessions: [],
-      };
-    }
-    await streamCoordinator.refreshHealth(true);
-    return streamCoordinator.getAdminStatus();
-  });
-
-  app.patch('/admin/api/stream/config', { preHandler: requireAdminAuth }, async (req, reply) => {
-    if (!streamCoordinator) {
-      return reply.code(404).send({
-        error: 'STREAM_NOT_CONFIGURED',
-        message: 'STREAMER_URL não configurada no servidor.',
-      });
-    }
-    const parsed = UpdateStreamConfigSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return reply.code(400).send({
-        error: 'INVALID_BODY',
-        message: 'Configuração de stream inválida.',
-      });
-    }
-    const nextStatus = streamCoordinator.updateAdminConfig(parsed.data);
-    return { ok: true, stream: nextStatus };
-  });
-
-  app.delete<{ Params: { code: string } }>(
-    '/admin/api/stream/sessions/:code',
-    { preHandler: requireAdminAuth },
-    async (req) => {
-      const code = req.params.code.toUpperCase();
-      if (streamCoordinator) {
-        await streamCoordinator.stopRoomStream(code);
-      }
-      const room = roomManager.getRoom(code);
-      if (room && room.settings.tvRenderMode === 'stream') {
-        room.settings.tvRenderMode = 'native';
-        roomManager.notifyUpdate(code);
-      }
-      return { ok: true, code };
     },
   );
 }
