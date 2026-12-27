@@ -40,9 +40,11 @@ services:
 
   vibe-foco-streamer:
     profiles: ["stream"]
-    build:
-      context: .
-      dockerfile: Dockerfile.streamer
+    image: ghcr.io/alghostzx/vibe-foco-streamer:latest
+    # Para build local em vez de puxar do GHCR, descomente o bloco abaixo:
+    # build:
+    #   context: .
+    #   dockerfile: Dockerfile.streamer
     container_name: vibe-foco-streamer
     restart: unless-stopped
     runtime: nvidia
