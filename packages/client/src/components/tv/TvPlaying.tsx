@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Loader2, PauseCircle, Timer, MessageSquareText } from 'lucide-react';
 import {
@@ -15,86 +15,152 @@ interface TvPlayingProps {
   resolvedImageSrc?: string | null;
   imageReady?: boolean;
   imagePercent?: number;
+  performanceMode?: boolean;
 }
+
+function formatClock(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function useRoundSecondsLeft(
+  phaseEndsAt: number | null,
+  remainingMs: number,
+  paused: boolean,
+): number {
+  const compute = () => {
+    if (paused || !phaseEndsAt) {
+      return Math.ceil(remainingMs / 1000);
+    }
+    return Math.ceil(Math.max(0, phaseEndsAt - Date.now()) / 1000);
+  };
+
+  const [secondsLeft, setSecondsLeft] = useState(compute);
+
+  useEffect(() => {
+    if (paused) {
+      setSecondsLeft(Math.ceil(remainingMs / 1000));
+      return;
+    }
+    const tick = () => {
+      const next = phaseEndsAt
+        ? Math.ceil(Math.max(0, phaseEndsAt - Date.now()) / 1000)
+        : Math.ceil(remainingMs / 1000);
+      setSecondsLeft((prev) => (prev === next ? prev : next));
+    };
+    tick();
+    const id = window.setInterval(tick, 150);
+    return () => window.clearInterval(id);
+  }, [phaseEndsAt, remainingMs, paused]);
+
+  return secondsLeft;
+}
+
+/**
+ * Isolated countdown readout so 150ms timer ticks never re-render the 4K round image
+ * or team rosters on Smart TVs.
+ */
+const RoundTimerDisplay = memo<{
+  phaseEndsAt: number | null;
+  remainingMs: number;
+  isGrace: boolean;
+  performanceMode: boolean;
+}>(({ phaseEndsAt, remainingMs, isGrace, performanceMode }) => {
+  const secondsLeft = useRoundSecondsLeft(phaseEndsAt, remainingMs, false);
+  const isDanger = !isGrace && secondsLeft <= 10;
+  const isWarning = !isGrace && !isDanger && secondsLeft <= 30;
+
+  const timerColorClass = isGrace
+    ? 'text-red-300 border-red-400 bg-red-500/25'
+    : isDanger
+      ? `text-red-200 border-red-500 bg-red-600/35 ${performanceMode ? '' : 'animate-pulse'}`
+      : isWarning
+        ? 'text-amber-200 border-amber-400 bg-amber-500/25'
+        : 'text-cream border-white/20 bg-plum-950/75';
+
+  return (
+    <div
+      data-testid="tv-timer"
+      className={`mt-1 w-full rounded-2xl border-2 py-2.5 font-display text-3xl xl:text-5xl font-bold tabular-nums ${timerColorClass}`}
+    >
+      {isGrace ? `${secondsLeft}s` : formatClock(secondsLeft)}
+    </div>
+  );
+});
+RoundTimerDisplay.displayName = 'RoundTimerDisplay';
+
+const GraceCountdownBanner = memo<{
+  phaseEndsAt: number | null;
+  remainingMs: number;
+}>(({ phaseEndsAt, remainingMs }) => {
+  const secondsLeft = useRoundSecondsLeft(phaseEndsAt, remainingMs, false);
+  return (
+    <motion.div
+      initial={{ scale: 0.85, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      data-testid="tv-grace-banner"
+      className="p-6 text-center space-y-3"
+    >
+      <div className="text-6xl">⏰</div>
+      <h2 className="font-display text-4xl xl:text-5xl font-bold text-brand-gold">
+        TEMPO ESGOTADO!
+      </h2>
+      <p className="text-base xl:text-xl text-cream/80 font-semibold max-w-md mx-auto">
+        Quem já estava digitando tem <strong>{secondsLeft}s</strong> para finalizar e enviar a palavra!
+      </p>
+    </motion.div>
+  );
+});
+GraceCountdownBanner.displayName = 'GraceCountdownBanner';
 
 export const TvPlaying: React.FC<TvPlayingProps> = ({
   snapshot,
   resolvedImageSrc,
   imageReady = true,
   imagePercent = 100,
+  performanceMode = false,
 }) => {
   const round = snapshot.currentRound;
   const viewport = useViewportMetrics();
-  const [secondsLeft, setSecondsLeft] = useState(
-    round ? Math.ceil(round.remainingMs / 1000) : 0,
-  );
-
-  useEffect(() => {
-    if (!round) return;
-    if (snapshot.phase === 'PAUSED') {
-      setSecondsLeft(Math.ceil(round.remainingMs / 1000));
-      return;
-    }
-    const tick = () => {
-      if (round.phaseEndsAt) {
-        const ms = Math.max(0, round.phaseEndsAt - Date.now());
-        setSecondsLeft(Math.ceil(ms / 1000));
-      } else {
-        setSecondsLeft(Math.ceil(round.remainingMs / 1000));
-      }
-    };
-    tick();
-    const id = window.setInterval(tick, 150);
-    return () => window.clearInterval(id);
-  }, [round?.phaseEndsAt, round?.remainingMs, snapshot.phase]);
 
   if (!round) return null;
 
   // Full screen opaque pause veil hiding the round image completely
   if (snapshot.phase === 'PAUSED') {
+    const pausedSecondsLeft = Math.ceil(round.remainingMs / 1000);
     return (
       <div
         data-testid="tv-paused-overlay"
         className="app-viewport stage-spotlight flex flex-col items-center justify-center p-8 text-center gap-6"
       >
-        <motion.div
-          animate={{ scale: [1, 1.07, 1] }}
-          transition={{ repeat: Infinity, duration: 1.6 }}
-          className="w-28 h-28 rounded-full bg-brand-gold/20 border-4 border-brand-gold flex items-center justify-center"
-        >
-          <PauseCircle className="w-16 h-16 text-brand-gold" />
-        </motion.div>
+        {performanceMode ? (
+          <div className="w-28 h-28 rounded-full bg-brand-gold/20 border-4 border-brand-gold flex items-center justify-center">
+            <PauseCircle className="w-16 h-16 text-brand-gold" />
+          </div>
+        ) : (
+          <motion.div
+            animate={{ scale: [1, 1.07, 1] }}
+            transition={{ repeat: Infinity, duration: 1.6 }}
+            className="w-28 h-28 rounded-full bg-brand-gold/20 border-4 border-brand-gold flex items-center justify-center"
+          >
+            <PauseCircle className="w-16 h-16 text-brand-gold" />
+          </motion.div>
+        )}
         <h1 className="font-display text-5xl sm:text-6xl font-bold text-cream">JOGO PAUSADO</h1>
         <p className="text-lg sm:text-xl text-cream/75 font-semibold max-w-lg">
           A imagem e todos os celulares estão ocultos até o anfitrião retomar a rodada.
         </p>
         <div className="party-card rounded-2xl px-6 py-3 font-display text-2xl text-brand-gold">
-          Tempo restante: {secondsLeft}s
+          Tempo restante: {pausedSecondsLeft}s
         </div>
       </div>
     );
   }
 
   const isGrace = snapshot.phase === 'GRACE_PERIOD';
-  const isDanger = !isGrace && secondsLeft <= 10;
-  const isWarning = !isGrace && !isDanger && secondsLeft <= 30;
   // Adaptive mirroring layout: stack cleanly if mirrored on portrait/narrow displays
   const isStacked = viewport.aspectRatio < 1.15 || viewport.width < 820;
-
-  const timerColorClass = isGrace
-    ? 'text-red-300 border-red-400 bg-red-500/25'
-    : isDanger
-      ? 'text-red-200 border-red-500 bg-red-600/35 animate-pulse'
-      : isWarning
-        ? 'text-amber-200 border-amber-400 bg-amber-500/25'
-        : 'text-cream border-white/20 bg-plum-950/75';
-
-  const formatClock = (sec: number) => {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${m}:${String(s).padStart(2, '0')}`;
-  };
-
   const isRoundWins = (snapshot.settings.scoringMode ?? 'total_points') === 'round_wins';
 
   const renderTeamRoster = (teamId: TeamId) => {
@@ -166,20 +232,10 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
         <div className="relative w-full h-full max-h-full max-w-full flex items-center justify-center">
           <div className="relative max-w-full max-h-full aspect-[4/3] h-full rounded-3xl overflow-hidden border-4 border-white/15 bg-plum-950/90 shadow-2xl flex items-center justify-center">
             {isGrace || !round.imageUrl ? (
-              <motion.div
-                initial={{ scale: 0.85, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                data-testid="tv-grace-banner"
-                className="p-6 text-center space-y-3"
-              >
-                <div className="text-6xl">⏰</div>
-                <h2 className="font-display text-4xl xl:text-5xl font-bold text-brand-gold">
-                  TEMPO ESGOTADO!
-                </h2>
-                <p className="text-base xl:text-xl text-cream/80 font-semibold max-w-md mx-auto">
-                  Quem já estava digitando tem <strong>{secondsLeft}s</strong> para finalizar e enviar a palavra!
-                </p>
-              </motion.div>
+              <GraceCountdownBanner
+                phaseEndsAt={round.phaseEndsAt}
+                remainingMs={round.remainingMs}
+              />
             ) : (
               <>
                 <img
@@ -245,12 +301,12 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
                 <Timer className="w-3.5 h-3.5" />
                 {isGrace ? 'Tempo Extra' : 'Tempo'}
               </span>
-              <div
-                data-testid="tv-timer"
-                className={`mt-1 w-full rounded-2xl border-2 py-2.5 font-display text-3xl xl:text-5xl font-bold tabular-nums ${timerColorClass}`}
-              >
-                {isGrace ? `${secondsLeft}s` : formatClock(secondsLeft)}
-              </div>
+              <RoundTimerDisplay
+                phaseEndsAt={round.phaseEndsAt}
+                remainingMs={round.remainingMs}
+                isGrace={isGrace}
+                performanceMode={performanceMode}
+              />
             </div>
           </div>
         </div>

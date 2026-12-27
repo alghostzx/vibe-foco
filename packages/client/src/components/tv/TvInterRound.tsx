@@ -11,9 +11,13 @@ import { AwardsAutoScroller } from './AwardsAutoScroller.js';
 
 interface TvInterRoundProps {
   snapshot: ClientRoomSnapshot;
+  performanceMode?: boolean;
 }
 
-export const TvInterRound: React.FC<TvInterRoundProps> = ({ snapshot }) => {
+export const TvInterRound: React.FC<TvInterRoundProps> = ({
+  snapshot,
+  performanceMode = false,
+}) => {
   const summary = snapshot.lastRoundSummary;
   const isRoundWins = (snapshot.settings.scoringMode ?? 'total_points') === 'round_wins';
 
@@ -122,6 +126,7 @@ export const TvInterRound: React.FC<TvInterRoundProps> = ({ snapshot }) => {
           initialPauseMs={5500}
           secondsPerCard={5}
           resetKey={summary?.roundNumber ?? 0}
+          performanceMode={performanceMode}
           testId="tv-inter-round-awards"
         />
       )}

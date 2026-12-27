@@ -12,6 +12,7 @@ import {
   saveTvSession,
 } from '../lib/socket.js';
 import {
+  detectSmartTvBrowser,
   resolveTvImageProfile,
   useTvImagePreloader,
   type TvImagePreloaderState,
@@ -93,28 +94,54 @@ afterEach(() => {
 });
 
 describe('Client Hooks & Browser Utilities', () => {
-  it('resolves TV image profile from screen resolution, network speed, RAM, and manual quality overrides', () => {
+  it('resolves auto TV image variant exclusively from viewport resolution while flagging lowMemoryMode for Smart TVs / low RAM', () => {
+    const desktopUa = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36';
+
     expect(
-      resolveTvImageProfile('auto', { screenWidth: 1280, innerWidth: 1280, devicePixelRatio: 1 }),
+      resolveTvImageProfile('auto', {
+        screenWidth: 1280,
+        innerWidth: 1280,
+        devicePixelRatio: 1,
+        userAgent: desktopUa,
+        hardwareConcurrency: 8,
+        deviceMemory: 8,
+      }),
     ).toEqual({ variant: 'eco', lowMemoryMode: false });
 
     expect(
-      resolveTvImageProfile('auto', { screenWidth: 1920, innerWidth: 1920, devicePixelRatio: 1 }),
+      resolveTvImageProfile('auto', {
+        screenWidth: 1920,
+        innerWidth: 1920,
+        devicePixelRatio: 1,
+        userAgent: desktopUa,
+        hardwareConcurrency: 8,
+        deviceMemory: 8,
+      }),
     ).toEqual({ variant: 'hd', lowMemoryMode: false });
 
     expect(
-      resolveTvImageProfile('auto', { screenWidth: 3840, innerWidth: 3840, devicePixelRatio: 1 }),
+      resolveTvImageProfile('auto', {
+        screenWidth: 3840,
+        innerWidth: 3840,
+        devicePixelRatio: 1,
+        userAgent: desktopUa,
+        hardwareConcurrency: 8,
+        deviceMemory: 8,
+      }),
     ).toEqual({ variant: 'uhd', lowMemoryMode: false });
 
-    // Slow network or <=2GB RAM drops auto to eco + lowMemoryMode
+    // Even an ancient 4K Smart TV with 2GB RAM / saveData STILL gets 4K (uhd) in auto mode,
+    // while enabling lowMemoryMode to cap preload lookahead to 2 scenes!
     expect(
       resolveTvImageProfile('auto', {
         screenWidth: 3840,
         innerWidth: 3840,
         devicePixelRatio: 1,
         saveData: true,
+        deviceMemory: 2,
+        userAgent: 'Mozilla/5.0 (SMART-TV; Linux; Tizen 5.5) AppleWebKit/537.36',
       }),
-    ).toEqual({ variant: 'eco', lowMemoryMode: true });
+    ).toEqual({ variant: 'uhd', lowMemoryMode: true });
 
     expect(
       resolveTvImageProfile('auto', {
@@ -122,12 +149,35 @@ describe('Client Hooks & Browser Utilities', () => {
         innerWidth: 1920,
         devicePixelRatio: 1,
         deviceMemory: 2,
+        userAgent: desktopUa,
       }),
-    ).toEqual({ variant: 'eco', lowMemoryMode: true });
+    ).toEqual({ variant: 'hd', lowMemoryMode: true });
 
+    // Manual override still respected
     expect(
-      resolveTvImageProfile('original', { screenWidth: 1920, innerWidth: 1920, devicePixelRatio: 1 }),
+      resolveTvImageProfile('original', {
+        screenWidth: 1920,
+        innerWidth: 1920,
+        devicePixelRatio: 1,
+        userAgent: desktopUa,
+        hardwareConcurrency: 8,
+        deviceMemory: 8,
+      }),
     ).toEqual({ variant: 'original', lowMemoryMode: false });
+
+    // Smart TV UA / constrained hardware detection
+    expect(
+      detectSmartTvBrowser({ userAgent: 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36' }),
+    ).toBe(true);
+    expect(
+      detectSmartTvBrowser({ userAgent: 'Mozilla/5.0 (Linux; Android 11; BRAVIA 4K VH2)' }),
+    ).toBe(true);
+    expect(
+      detectSmartTvBrowser({ userAgent: desktopUa, hardwareConcurrency: 2, deviceMemory: 8 }),
+    ).toBe(true);
+    expect(
+      detectSmartTvBrowser({ userAgent: desktopUa, hardwareConcurrency: 8, deviceMemory: 8 }),
+    ).toBe(false);
   });
 
   it('preloads active round image first and limits lookahead to 2 upcoming scenes in eco mode', async () => {
@@ -301,8 +351,10 @@ describe('Client Hooks & Browser Utilities', () => {
     expect(loadTvSession()).toBeNull();
   });
 
-  it('safely unlocks, switches BGM, shuffles custom playlists, plays SFX, and stops audio via soundManager', () => {
-    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async () => undefined);
+  it('safely unlocks, switches BGM, shuffles custom playlists, detects autoplay rejection, plays SFX, and stops audio via soundManager', async () => {
+    const playSpy = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockImplementation(async () => undefined);
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
 
     soundManager.setPlaylists({
@@ -320,7 +372,27 @@ describe('Client Hooks & Browser Utilities', () => {
       soundManager.playSfx('round-end-buzzer');
       soundManager.stopAll();
     });
-    expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
+    expect(playSpy).toHaveBeenCalled();
+
+    // Autoplay NotAllowedError notifies subscribers and clears cleanly on unlock()
+    const blockedEvents: boolean[] = [];
+    const unsubscribe = soundManager.subscribeAutoplayBlocked((val) => blockedEvents.push(val));
+    const notAllowed = Object.assign(new Error('Autoplay blocked'), { name: 'NotAllowedError' });
+    playSpy.mockRejectedValueOnce(notAllowed);
+
+    act(() => {
+      soundManager.setBgm('lobby');
+    });
+    await waitFor(() => expect(soundManager.isAutoplayBlocked()).toBe(true));
+    expect(blockedEvents).toContain(true);
+
+    playSpy.mockResolvedValue(undefined);
+    act(() => {
+      soundManager.unlock();
+      soundManager.stopAll();
+    });
+    expect(soundManager.isAutoplayBlocked()).toBe(false);
+    unsubscribe();
 
     // Reset back to fallback when empty
     soundManager.setPlaylists({ lobby: [], round: [] });

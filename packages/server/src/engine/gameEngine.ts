@@ -227,6 +227,7 @@ export function updateRoomSettings(
     showRulesReminder?: boolean;
     tvImageQuality?: TvImageQuality;
     scoringMode?: MatchScoringMode;
+    tvPerformanceMode?: boolean;
   },
   validImageIds: ReadonlySet<string>,
   now = Date.now(),
@@ -261,6 +262,9 @@ export function updateRoomSettings(
   }
   if (patch.scoringMode !== undefined) {
     room.settings.scoringMode = patch.scoringMode;
+  }
+  if (patch.tvPerformanceMode !== undefined) {
+    room.settings.tvPerformanceMode = patch.tvPerformanceMode;
   }
   room.updatedAt = now;
 }

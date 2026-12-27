@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Play,
   ArrowLeftRight,
-  Clock,
+  SlidersHorizontal,
   Images,
   Check,
   UserCheck,
@@ -14,6 +14,7 @@ import {
   Layers,
   Monitor,
   Trophy,
+  Zap,
 } from 'lucide-react';
 import {
   buildImageVariantUrl,
@@ -43,6 +44,7 @@ interface HostLobbyControlsProps {
     showRulesReminder?: boolean;
     tvImageQuality?: TvImageQuality;
     scoringMode?: MatchScoringMode;
+    tvPerformanceMode?: boolean;
   }) => void;
   onMoveDevice: (deviceId: string, targetTeamId: TeamId) => void;
   onTransferHost: (targetDeviceId: string) => void;
@@ -76,6 +78,10 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
 
   const selectedImages = new Set(snapshot.settings.selectedImageIds);
   const canStart = peopleA >= 1 && peopleB >= 1 && selectedImages.size >= 1;
+  const effectivePerfMode =
+    snapshot.settings.tvPerformanceMode ?? Boolean(snapshot.tvAutoPerformanceMode);
+  const isAutoDetectedSmartTv =
+    snapshot.settings.tvPerformanceMode === undefined && Boolean(snapshot.tvAutoPerformanceMode);
 
   const toggleImage = (id: string) => {
     const next = new Set(selectedImages);
@@ -135,13 +141,14 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
         </button>
         <button
           type="button"
+          data-testid="host-tab-options"
           onClick={() => setTab('rules')}
           className={`cursor-pointer rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1 ${
             tab === 'rules' ? 'bg-brand-gold text-plum-950' : 'text-cream/75'
           }`}
         >
-          <Clock className="w-3.5 h-3.5" />
-          Tempo
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          Opções
         </button>
         <button
           type="button"
@@ -384,6 +391,52 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
                 )?.hint
               }
             </p>
+          </div>
+
+          {/* TV Performance Mode (1 direct switch, auto-enabled on Smart TVs) */}
+          <div className="pt-1 border-t border-white/10">
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-plum-950/70 p-3 border border-white/10">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center flex-wrap gap-1.5">
+                  <Zap className="w-4 h-4 text-brand-gold shrink-0" />
+                  <span className="text-xs font-bold text-cream">
+                    Modo Performance da TV
+                  </span>
+                  {isAutoDetectedSmartTv && (
+                    <span
+                      data-testid="tv-perf-auto-badge"
+                      className="rounded-full bg-brand-teal/25 border border-brand-teal/50 px-2 py-0.5 text-[10px] font-bold text-cyan-200"
+                    >
+                      Auto: Smart TV
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] font-semibold text-cream/65 leading-snug">
+                  Desativa blur, sombras pesadas e simplifica animações na TV mantendo a resolução das imagens.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={effectivePerfMode}
+                aria-label="Modo Performance da TV"
+                data-testid="toggle-tv-performance-mode"
+                onClick={() => onUpdateSettings({ tvPerformanceMode: !effectivePerfMode })}
+                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border-2 transition-colors ${
+                  effectivePerfMode
+                    ? 'bg-brand-gold border-brand-gold'
+                    : 'bg-white/15 border-white/25'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 rounded-full transition-transform ${
+                    effectivePerfMode
+                      ? 'translate-x-5 bg-plum-950'
+                      : 'translate-x-0.5 bg-cream'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
         </div>
       )}

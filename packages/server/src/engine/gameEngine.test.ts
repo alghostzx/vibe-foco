@@ -512,4 +512,16 @@ describe('gameEngine — Review, Corrections, Final Touches, Antimatter Scoring 
     expect(room.teams.B.score).toBe(0);
     expect(room.settings.scoringMode).toBe('round_wins');
   });
+
+  it('persists explicit tvPerformanceMode override when Host toggles it in LOBBY', () => {
+    const room = createInitialRoomState('PERF01', MOCK_IMAGES, 1000);
+    const { device: host } = joinNewDevice(room, { iconId: 'fox', playerNames: ['Ana'], teamId: 'A' }, 12, 1001);
+
+    expect(room.settings.tvPerformanceMode).toBeUndefined();
+    updateRoomSettings(room, host.id, { tvPerformanceMode: true }, VALID_IMG_IDS, 1002);
+    expect(room.settings.tvPerformanceMode).toBe(true);
+
+    updateRoomSettings(room, host.id, { tvPerformanceMode: false }, VALID_IMG_IDS, 1003);
+    expect(room.settings.tvPerformanceMode).toBe(false);
+  });
 });

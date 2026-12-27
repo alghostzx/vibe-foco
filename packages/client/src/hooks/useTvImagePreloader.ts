@@ -39,9 +39,14 @@ export interface TvHardwareSignals {
   innerWidth: number;
   devicePixelRatio: number;
   deviceMemory?: number;
+  hardwareConcurrency?: number;
+  userAgent?: string;
   saveData?: boolean;
   effectiveType?: string;
 }
+
+export const SMART_TV_UA_PATTERN =
+  /(?:Tizen|Web0S|webOS|SMART-TV|SmartTV|BRAVIA|NetCast|VIDAA|HbbTV|Viera|PhilipsTV|PHILIPS|AFT[A-Z0-9]|CrKey|Roku|AppleTV|Android\s*TV|GoogleTV|MIBOX|SHIELD|Opera\s*TV|Large\s*Screen|PlayStation|Xbox)/i;
 
 export function readBrowserHardwareSignals(): TvHardwareSignals {
   if (typeof window === 'undefined') {
@@ -56,14 +61,40 @@ export function readBrowserHardwareSignals(): TvHardwareSignals {
     innerWidth: window.innerWidth || 1280,
     devicePixelRatio: window.devicePixelRatio || 1,
     deviceMemory: nav.deviceMemory,
+    hardwareConcurrency: nav.hardwareConcurrency,
+    userAgent: nav.userAgent,
     saveData: nav.connection?.saveData,
     effectiveType: nav.connection?.effectiveType,
   };
 }
 
 /**
+ * Detects Smart TV browsers or very constrained hardware where TV Performance Mode
+ * should activate automatically (unless explicitly overridden by the Host).
+ */
+export function detectSmartTvBrowser(
+  signals: Partial<TvHardwareSignals> = readBrowserHardwareSignals(),
+): boolean {
+  const ua =
+    signals.userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  if (ua && SMART_TV_UA_PATTERN.test(ua)) {
+    return true;
+  }
+  if (typeof signals.deviceMemory === 'number' && signals.deviceMemory <= 2) {
+    return true;
+  }
+  if (typeof signals.hardwareConcurrency === 'number' && signals.hardwareConcurrency <= 2) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Resolves the effective TV image variant and whether RAM-saving preload windowing
- * should be enabled (max 2 upcoming scenes on eco / low-RAM / slow connections).
+ * should be enabled (max 2 upcoming scenes on eco / low-RAM / slow connections / Smart TVs).
+ *
+ * IMPORTANT: In 'auto' mode, the image resolution variant is decided EXCLUSIVELY by the
+ * TV viewport/screen resolution — never downgraded due to low RAM, Smart TV UA, or network.
  */
 export function resolveTvImageProfile(
   quality: TvImageQuality | undefined,
@@ -74,28 +105,25 @@ export function resolveTvImageProfile(
       (signals.effectiveType && ['slow-2g', '2g', '3g'].includes(signals.effectiveType)),
   );
   const lowRam = typeof signals.deviceMemory === 'number' && signals.deviceMemory <= 2;
-  const constrained = slowNet || lowRam;
+  const isSmartTv = detectSmartTvBrowser(signals);
+  const lowMemoryMode = quality === 'eco' || slowNet || lowRam || isSmartTv;
 
   if (quality && quality !== 'auto') {
     return {
       variant: quality,
-      lowMemoryMode: quality === 'eco' || constrained,
+      lowMemoryMode,
     };
-  }
-
-  if (constrained) {
-    return { variant: 'eco', lowMemoryMode: true };
   }
 
   const baseW = Math.max(signals.screenWidth, signals.innerWidth);
   const effectiveWidth = baseW * Math.min(Math.max(signals.devicePixelRatio, 1), 2);
   if (effectiveWidth <= 1366) {
-    return { variant: 'eco', lowMemoryMode: false };
+    return { variant: 'eco', lowMemoryMode };
   }
   if (effectiveWidth <= 2200) {
-    return { variant: 'hd', lowMemoryMode: false };
+    return { variant: 'hd', lowMemoryMode };
   }
-  return { variant: 'uhd', lowMemoryMode: false };
+  return { variant: 'uhd', lowMemoryMode };
 }
 
 const EMPTY_STATUS: TvPreloadStatus = {

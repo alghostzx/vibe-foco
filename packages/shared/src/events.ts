@@ -49,6 +49,7 @@ export const AdoptDevicePayloadSchema = z.object({
 export const TvAttachPayloadSchema = z.object({
   code: z.string().min(1).max(16),
   tvToken: z.string().min(16).max(128).optional(),
+  isSmartTv: z.boolean().optional(),
 });
 
 export const UpdateTeamConfigPayloadSchema = z.object({
@@ -68,6 +69,7 @@ export const UpdateSettingsPayloadSchema = z.object({
   showRulesReminder: z.boolean().optional(),
   tvImageQuality: z.enum(['auto', 'eco', 'hd', 'uhd', 'original']).optional(),
   scoringMode: z.enum(['total_points', 'round_wins']).optional(),
+  tvPerformanceMode: z.boolean().optional(),
 });
 
 export const MoveDevicePayloadSchema = z.object({

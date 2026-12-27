@@ -276,7 +276,7 @@ export const TV_IMAGE_QUALITY_OPTIONS: readonly TvImageQualityOption[] = [
     id: 'auto',
     label: 'Automático',
     shortLabel: 'Auto',
-    hint: 'Ajusta pela tela da TV e velocidade da rede',
+    hint: 'Ajusta automaticamente pela resolução da tela da TV',
   },
   {
     id: 'eco',

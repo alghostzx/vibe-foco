@@ -13,15 +13,25 @@ import { soundManager } from '../../audio/soundManager.js';
 interface TvRoundPrepProps {
   snapshot: ClientRoomSnapshot;
   preloadStatus?: TvPreloadStatus;
+  performanceMode?: boolean;
 }
 
-export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({ snapshot, preloadStatus }) => {
+export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({
+  snapshot,
+  preloadStatus,
+  performanceMode = false,
+}) => {
   const round = snapshot.currentRound;
   const [displayLetter, setDisplayLetter] = useState(round?.letter ?? 'A');
   const [spinning, setSpinning] = useState(false);
 
   useEffect(() => {
     if (!round) return;
+    if (performanceMode) {
+      setDisplayLetter(round.letter);
+      setSpinning(false);
+      return;
+    }
     setSpinning(true);
     let ticks = 0;
     const interval = window.setInterval(() => {
@@ -38,7 +48,7 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({ snapshot, preloadStatu
     }, 65);
 
     return () => window.clearInterval(interval);
-  }, [round?.letter, round?.letterRollNonce]);
+  }, [round?.letter, round?.letterRollNonce, performanceMode]);
 
   if (!round) return null;
 

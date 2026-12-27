@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { RotateCcw, Home } from 'lucide-react';
+import { MotionConfig } from 'framer-motion';
+import { RotateCcw, Home, VolumeX } from 'lucide-react';
 import {
   normalizeRoomCode,
   type ClientRoomSnapshot,
@@ -15,7 +16,10 @@ import { TvPlaying } from '../components/tv/TvPlaying.js';
 import { TvReview, type FloatingEmoteInstance } from '../components/tv/TvReview.js';
 import { TvRoundPrep } from '../components/tv/TvRoundPrep.js';
 import { TvScoring } from '../components/tv/TvScoring.js';
-import { useTvImagePreloader } from '../hooks/useTvImagePreloader.js';
+import {
+  detectSmartTvBrowser,
+  useTvImagePreloader,
+} from '../hooks/useTvImagePreloader.js';
 import { useWakeLock } from '../hooks/useWakeLock.js';
 import {
   clearTvSession,
@@ -34,14 +38,28 @@ export const TvPage: React.FC = () => {
   const [statusError, setStatusError] = useState<string | null>(null);
   const [emotes, setEmotes] = useState<FloatingEmoteInstance[]>([]);
   const [recoverInput, setRecoverInput] = useState('');
+  const [autoplayBlocked, setAutoplayBlocked] = useState(() =>
+    soundManager.isAutoplayBlocked(),
+  );
+
+  const localIsSmartTv = useMemo(() => detectSmartTvBrowser(), []);
+  const performanceMode =
+    snapshot?.settings.tvPerformanceMode ??
+    Boolean(snapshot?.tvAutoPerformanceMode || localIsSmartTv);
 
   // Enable proportional DPI-independent root scaling while TV screen is mounted
   useEffect(() => {
     document.documentElement.classList.add('tv-scale-root');
     return () => {
       document.documentElement.classList.remove('tv-scale-root');
+      document.documentElement.classList.remove('tv-perf-mode');
     };
   }, []);
+
+  // Toggle lightweight CSS performance mode when active (auto on Smart TVs or Host switch)
+  useEffect(() => {
+    document.documentElement.classList.toggle('tv-perf-mode', performanceMode);
+  }, [performanceMode]);
 
   // Keep TV / mirrored display awake during active room session
   useWakeLock(Boolean(snapshot));
@@ -51,13 +69,17 @@ export const TvPage: React.FC = () => {
     socketRef.current?.emit('tv:preloadStatus', preloadStatus);
   });
 
-  // Load dynamic BGM playlists and ensure audio unlocks if user reloaded directly on /tv/:code
+  // Load dynamic BGM playlists, track autoplay-blocked status, and unlock audio on first click/key
   useEffect(() => {
     void soundManager.loadPlaylists();
-    const unlockOnce = () => soundManager.unlock();
-    window.addEventListener('pointerdown', unlockOnce, { once: true });
+    const unsubscribe = soundManager.subscribeAutoplayBlocked(setAutoplayBlocked);
+    const unlockOnGesture = () => soundManager.unlock();
+    window.addEventListener('pointerdown', unlockOnGesture, { once: true });
+    window.addEventListener('keydown', unlockOnGesture, { once: true });
     return () => {
-      window.removeEventListener('pointerdown', unlockOnce);
+      unsubscribe();
+      window.removeEventListener('pointerdown', unlockOnGesture);
+      window.removeEventListener('keydown', unlockOnGesture);
       soundManager.stopAll();
     };
   }, []);
@@ -102,6 +124,7 @@ export const TvPage: React.FC = () => {
         {
           code: targetCode,
           tvToken: currentSaved?.code === targetCode ? currentSaved.tvToken : undefined,
+          isSmartTv: localIsSmartTv,
         },
         (res) => {
           if (!res.ok) {
@@ -241,7 +264,13 @@ export const TvPage: React.FC = () => {
       case 'LOBBY':
         return <TvLobby snapshot={snapshot} />;
       case 'ROUND_PREP':
-        return <TvRoundPrep snapshot={snapshot} preloadStatus={preloader.status} />;
+        return (
+          <TvRoundPrep
+            snapshot={snapshot}
+            preloadStatus={preloader.status}
+            performanceMode={performanceMode}
+          />
+        );
       case 'COUNTDOWN':
         return <TvCountdown snapshot={snapshot} />;
       case 'PLAYING':
@@ -253,6 +282,7 @@ export const TvPage: React.FC = () => {
             resolvedImageSrc={resolvedRoundImageSrc}
             imageReady={preloader.isReady(activeImageId)}
             imagePercent={preloader.getPercent(activeImageId)}
+            performanceMode={performanceMode}
           />
         );
       case 'TRIAGE':
@@ -263,23 +293,40 @@ export const TvPage: React.FC = () => {
             snapshot={snapshot}
             emotes={emotes}
             resolvedImageSrc={resolvedRoundImageSrc}
+            performanceMode={performanceMode}
           />
         );
       case 'SCORING':
         return <TvScoring snapshot={snapshot} />;
       case 'INTER_ROUND':
-        return <TvInterRound snapshot={snapshot} />;
+        return <TvInterRound snapshot={snapshot} performanceMode={performanceMode} />;
       case 'GAME_OVER':
-        return <TvGameOver snapshot={snapshot} />;
+        return <TvGameOver snapshot={snapshot} performanceMode={performanceMode} />;
       default:
         return null;
     }
   };
 
   return (
-    <div className="relative w-full app-min-viewport overflow-x-hidden">
-      {renderPhase()}
-      <FullscreenButton variant="tv" />
-    </div>
+    <MotionConfig reducedMotion={performanceMode ? 'always' : 'user'}>
+      <div
+        data-tv-perf-mode={performanceMode ? 'true' : 'false'}
+        className="relative w-full app-min-viewport overflow-x-hidden"
+      >
+        {renderPhase()}
+        {autoplayBlocked && (
+          <button
+            type="button"
+            data-testid="tv-autoplay-unlock-pill"
+            onClick={() => soundManager.unlock()}
+            className="fixed bottom-4 left-4 z-50 cursor-pointer rounded-full bg-plum-950/90 border-2 border-brand-gold/80 px-4 py-2 text-sm font-bold text-brand-gold flex items-center gap-2 shadow-lg hover:bg-plum-900 transition"
+          >
+            <VolumeX className="w-4 h-4 shrink-0" />
+            Clique ou aperte OK na TV para ativar o áudio
+          </button>
+        )}
+        <FullscreenButton variant="tv" />
+      </div>
+    </MotionConfig>
   );
 };

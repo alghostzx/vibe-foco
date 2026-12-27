@@ -47,7 +47,7 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await expect(tv.getByText('Bruno')).toBeVisible();
 
       // 4. Host sets round duration to minimum 30s and starts match
-      await host.getByRole('button', { name: /Tempo/i }).click();
+      await host.getByRole('button', { name: /Opções/i }).click();
       await host.locator('input[type="range"]').fill('30');
       await host.getByTestId('btn-host-start-match').click();
 
@@ -203,7 +203,7 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await expect(host.getByText('Coleção de Demonstração')).toBeVisible();
 
       // Set 30s round and start match
-      await host.getByRole('button', { name: /Tempo/i }).click();
+      await host.getByRole('button', { name: /Opções/i }).click();
       await host.locator('input[type="range"]').fill('30');
       await host.getByTestId('btn-host-start-match').click();
 

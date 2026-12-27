@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Smartphone, Tv, RotateCcw, ArrowRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -17,6 +17,11 @@ export const HomePage: React.FC = () => {
 
   const savedTv = loadTvSession();
   const savedPlayer = loadPlayerSession();
+
+  // Warm up dynamic audio playlists before TV room opens so Lobby starts immediately on the shuffled track
+  useEffect(() => {
+    void soundManager.loadPlaylists();
+  }, []);
 
   const handleStartTv = async () => {
     setError(null);

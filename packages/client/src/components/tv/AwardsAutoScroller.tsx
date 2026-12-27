@@ -18,6 +18,8 @@ interface AwardsAutoScrollerProps {
   visibleSlots?: 2 | 3;
   /** Changing this resets the initial celebration pause (e.g. roundNumber) */
   resetKey?: string | number;
+  /** In TV Performance Mode, swaps pages every ~5.5s instead of continuous GPU marquee */
+  performanceMode?: boolean;
   testId?: string;
 }
 
@@ -157,19 +159,39 @@ export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
   secondsPerCard = 5,
   visibleSlots = 2,
   resetKey = 0,
+  performanceMode = false,
   testId = 'awards-auto-scroller',
 }) => {
   const shouldScroll = awards.length > visibleSlots;
+  const totalPages = Math.max(1, Math.ceil(awards.length / visibleSlots));
   const [isScrolling, setIsScrolling] = useState(false);
+  const [pageIndex, setPageIndex] = useState(0);
 
   useEffect(() => {
     setIsScrolling(false);
+    setPageIndex(0);
     if (!shouldScroll) return;
+
+    if (performanceMode) {
+      let intervalId: number | null = null;
+      const startTimer = window.setTimeout(() => {
+        setIsScrolling(true);
+        setPageIndex((p) => (p + 1) % totalPages);
+        intervalId = window.setInterval(() => {
+          setPageIndex((p) => (p + 1) % totalPages);
+        }, 5500);
+      }, initialPauseMs);
+      return () => {
+        window.clearTimeout(startTimer);
+        if (intervalId !== null) window.clearInterval(intervalId);
+      };
+    }
+
     const timer = window.setTimeout(() => {
       setIsScrolling(true);
     }, initialPauseMs);
     return () => window.clearTimeout(timer);
-  }, [shouldScroll, initialPauseMs, resetKey, awards.length]);
+  }, [shouldScroll, initialPauseMs, resetKey, awards.length, performanceMode, totalPages]);
 
   if (awards.length === 0) return null;
 
@@ -179,6 +201,10 @@ export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
       ? 'w-[20rem] sm:w-[22rem] xl:w-[24rem]'
       : 'w-[21rem] sm:w-[24rem] xl:w-[27rem]';
 
+  const visiblePagedAwards = performanceMode && shouldScroll
+    ? awards.slice(pageIndex * visibleSlots, pageIndex * visibleSlots + visibleSlots)
+    : awards;
+
   return (
     <motion.section
       initial={{ opacity: 0, y: 14 }}
@@ -186,6 +212,7 @@ export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
       transition={{ delay: 0.15 }}
       data-testid={testId}
       data-scrolling={isScrolling ? 'true' : 'false'}
+      data-mode={performanceMode && shouldScroll ? 'paginated' : 'marquee'}
       className="w-full max-w-6xl mx-auto space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
@@ -200,22 +227,26 @@ export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
         {shouldScroll && (
           <div className="inline-flex items-center gap-1.5 rounded-full bg-plum-950/70 border border-white/10 px-3 py-1 text-xs font-bold text-cream/75">
             <Sparkles className="w-3.5 h-3.5 text-brand-gold" />
-            {isScrolling ? 'Deslizando todos os prêmios' : 'Celebrando o MVP • rolando em instantes'}
+            {performanceMode
+              ? `Página ${pageIndex + 1}/${totalPages}`
+              : isScrolling
+                ? 'Deslizando todos os prêmios'
+                : 'Celebrando o MVP • rolando em instantes'}
           </div>
         )}
       </div>
 
-      {!shouldScroll ? (
+      {!shouldScroll || performanceMode ? (
         <div
           className={`grid grid-cols-1 ${
-            awards.length === 1
+            visiblePagedAwards.length === 1
               ? 'max-w-md mx-auto'
-              : visibleSlots === 3 && awards.length >= 3
+              : visibleSlots === 3 && visiblePagedAwards.length >= 3
                 ? 'md:grid-cols-3'
                 : 'md:grid-cols-2'
           } gap-4`}
         >
-          {awards.map((award) => (
+          {visiblePagedAwards.map((award) => (
             <AwardCard key={award.id} award={award} cardWidthClass="w-full" />
           ))}
         </div>

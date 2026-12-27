@@ -129,3 +129,40 @@ html.tv-scale-root {
     animation: none;
   }
 }
+
+/* TV Performance Mode: disable expensive blur, multi-layer gradients, heavy shadows & idle loops */
+html.tv-perf-mode .stage-spotlight {
+  background: #1b0b2e;
+}
+
+html.tv-perf-mode .party-card {
+  background: rgba(34, 14, 58, 0.96);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+html.tv-perf-mode .tile-shadow {
+  box-shadow: none;
+}
+
+html.tv-perf-mode .animate-pulse {
+  animation: none;
+}
+
+/* Simplified pure X/Y flying emote for TV Performance Mode (zero rotation, scale, opacity or drop-shadow) */
+@keyframes tv-emote-xy-float {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(var(--emote-dx, 0px), -82vh, 0);
+  }
+}
+
+.tv-emote-xy-lite {
+  animation-name: tv-emote-xy-float;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  will-change: transform;
+}

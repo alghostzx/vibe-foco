@@ -240,6 +240,8 @@ export interface RoomSettings {
   showRulesReminder: boolean;
   tvImageQuality?: TvImageQuality;
   scoringMode?: MatchScoringMode;
+  /** Explicit host override for TV Performance Mode (undefined = auto-detect Smart TV) */
+  tvPerformanceMode?: boolean;
 }
 
 export interface DeviceStatSummary {
@@ -324,6 +326,8 @@ export interface ClientRoomSnapshot {
   viewerRole: ViewerRole;
   selfDeviceId: string | null;
   tvConnected: boolean;
+  /** True when the attached TV browser auto-detected a Smart TV / low-power environment */
+  tvAutoPerformanceMode?: boolean;
   hostDeviceId: string | null;
   teams: Record<TeamId, TeamConfig>;
   devices: DeviceEntity[];

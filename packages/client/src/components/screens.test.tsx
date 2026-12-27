@@ -524,7 +524,7 @@ describe('Mobile Host & Review Controls', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Tempo/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Opções/i }));
     fireEvent.click(screen.getByTestId('btn-scoring-mode-round_wins'));
     expect(onUpdateSettings).toHaveBeenCalledWith({ scoringMode: 'round_wins' });
     unmount();
@@ -653,6 +653,148 @@ describe('Mobile Host & Review Controls', () => {
       });
       expect(scroller).toHaveAttribute('data-scrolling', 'true');
       expect(screen.getByText(/Deslizando todos os prêmios/i)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('supports TV Performance Mode switch in Opções tab, auto Smart TV badge, lite XY emotes, and paginated awards', () => {
+    const onUpdateSettings = vi.fn();
+    const { unmount } = render(
+      <HostLobbyControls
+        snapshot={baseSnapshot({
+          viewerRole: 'HOST',
+          selfDeviceId: 'dev_1',
+          tvAutoPerformanceMode: true,
+        })}
+        onUpdateTeam={vi.fn()}
+        onUpdateSettings={onUpdateSettings}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('host-tab-options'));
+    expect(screen.getByTestId('tv-perf-auto-badge')).toHaveTextContent('Auto: Smart TV');
+    const toggle = screen.getByTestId('toggle-tv-performance-mode');
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(toggle);
+    expect(onUpdateSettings).toHaveBeenCalledWith({ tvPerformanceMode: false });
+    unmount();
+
+    // TvReview in performanceMode caps emotes to 8 and uses pure XY lite mode
+    const manyEmotes = Array.from({ length: 12 }, (_, idx) => ({
+      id: `em_${idx}`,
+      emoteId: 'fire',
+      emoji: '🔥',
+      label: 'Fogo',
+      deviceId: 'dev_2',
+      iconId: 'robot',
+      teamId: 'B' as const,
+      timestamp: Date.now() + idx,
+      leftPct: 20 + idx * 5,
+      driftX: 18,
+      durationSec: 3,
+    }));
+    const rev = render(
+      <TvReview
+        snapshot={baseSnapshot({
+          phase: 'REVIEW',
+          currentRound: {
+            roundNumber: 1,
+            letter: 'B',
+            imageId: 'img-1',
+            imageUrl: '/api/images/img-1',
+            durationMs: 120_000,
+            remainingMs: 0,
+            phaseEndsAt: null,
+            wordCountA: 1,
+            wordCountB: 0,
+            wordsA: [
+              {
+                id: 'w1',
+                teamId: 'A',
+                deviceId: 'dev_1',
+                originalText: 'bola',
+                displayText: 'bola',
+                normalizedKey: 'bola',
+                status: 'PENDING',
+                submittedAt: 1,
+                typingDurationMs: 500,
+                charCount: 4,
+              },
+            ],
+            wordsB: [],
+            graceSubmittedDeviceIds: [],
+            triagePair: null,
+            triageRemainingCount: 0,
+            reviewCursor: { teamOrder: ['A', 'B'], teamIndex: 0, wordIndex: 0 },
+            scoring: null,
+            letterRollNonce: 1,
+            imageRollNonce: 1,
+          },
+        })}
+        emotes={manyEmotes}
+        performanceMode={true}
+      />,
+    );
+    const renderedEmotes = screen.getAllByTestId('tv-floating-emote');
+    expect(renderedEmotes).toHaveLength(8);
+    expect(renderedEmotes[0]).toHaveAttribute('data-emote-mode', 'lite');
+    rev.unmount();
+
+    // AwardsAutoScroller in performanceMode uses paginated block switching instead of continuous marquee
+    vi.useFakeTimers();
+    try {
+      render(
+        <AwardsAutoScroller
+          heading="Destaques da Rodada"
+          visibleSlots={2}
+          initialPauseMs={3000}
+          performanceMode={true}
+          awards={[
+            {
+              id: 'a1',
+              emoji: '🏆',
+              title: 'MVP A',
+              subtitle: 'Sub',
+              tone: 'gold',
+              metricLabel: '4 pts',
+              winners: [{ deviceId: 'dev_1', iconId: 'fox', playerNames: ['Alice'], teamId: 'A' }],
+            },
+            {
+              id: 'a2',
+              emoji: '📚',
+              title: 'Aurélio',
+              subtitle: 'Sub',
+              tone: 'teal',
+              metricLabel: '10 letras',
+              winners: [{ deviceId: 'dev_1', iconId: 'fox', playerNames: ['Alice'], teamId: 'A' }],
+            },
+            {
+              id: 'a3',
+              emoji: '🔥',
+              title: 'Polêmico',
+              subtitle: 'Sub',
+              tone: 'red',
+              metricLabel: '5 reações',
+              winners: [{ deviceId: 'dev_2', iconId: 'robot', playerNames: ['Bruno'], teamId: 'B' }],
+            },
+          ]}
+        />,
+      );
+      const scroller = screen.getByTestId('awards-auto-scroller');
+      expect(scroller).toHaveAttribute('data-mode', 'paginated');
+      expect(screen.getByText('Página 1/2')).toBeInTheDocument();
+      expect(screen.getByTestId('award-card-a1')).toBeInTheDocument();
+      expect(screen.queryByTestId('award-card-a3')).not.toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(3100);
+      });
+      expect(screen.getByText('Página 2/2')).toBeInTheDocument();
+      expect(screen.getByTestId('award-card-a3')).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

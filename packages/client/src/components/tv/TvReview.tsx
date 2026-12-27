@@ -23,9 +23,15 @@ interface TvReviewProps {
   snapshot: ClientRoomSnapshot;
   emotes: FloatingEmoteInstance[];
   resolvedImageSrc?: string | null;
+  performanceMode?: boolean;
 }
 
-export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedImageSrc }) => {
+export const TvReview: React.FC<TvReviewProps> = ({
+  snapshot,
+  emotes,
+  resolvedImageSrc,
+  performanceMode = false,
+}) => {
   const round = snapshot.currentRound;
   const viewport = useViewportMetrics();
   const wordRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -58,9 +64,13 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedIm
     if (!scrollTargetId) return;
     const el = wordRefs.current.get(scrollTargetId);
     if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+      el.scrollIntoView({
+        behavior: performanceMode ? 'auto' : 'smooth',
+        block: 'center',
+        inline: 'nearest',
+      });
     }
-  }, [scrollTargetId]);
+  }, [scrollTargetId, performanceMode]);
 
   if (!round) return null;
 
@@ -155,7 +165,11 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedIm
           </span>
         </div>
 
-        <div className="flex-1 overflow-y-auto overflow-x-hidden space-y-2 px-1.5 py-1.5 scroll-smooth">
+        <div
+          className={`flex-1 overflow-y-auto overflow-x-hidden space-y-2 px-1.5 py-1.5 ${
+            performanceMode ? '' : 'scroll-smooth'
+          }`}
+        >
           {words.length === 0 ? (
             <div className="text-center text-cream/50 text-sm py-8 font-semibold">
               Nenhuma palavra enviada.
@@ -168,25 +182,19 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedIm
                 triageWordB?.id === w.id;
               const dev = deviceMap.get(w.deviceId);
               const icon = dev ? getDeviceIcon(dev.iconId) : null;
-              return (
-                <motion.div
-                  key={w.id}
-                  ref={(node) => {
-                    if (node) wordRefs.current.set(w.id, node);
-                    else wordRefs.current.delete(w.id);
-                  }}
-                  layout
-                  data-review-active={isCurrent ? 'true' : 'false'}
-                  className={`rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 border-2 transition ${
-                    isCurrent
-                      ? 'bg-brand-gold/25 border-brand-gold ring-2 ring-brand-gold/35 shadow-[0_0_16px_rgba(255,209,102,0.22)]'
-                      : w.status === 'BLOCKED'
-                        ? 'bg-plum-950/40 border-red-500/30 opacity-65'
-                        : w.autoConfirmedMatch && w.status === 'APPROVED'
-                          ? 'bg-teal-950/45 border-teal-400/40'
-                          : 'bg-plum-950/70 border-white/10'
-                  }`}
-                >
+              const rowClass = `rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 border-2 transition ${
+                isCurrent
+                  ? performanceMode
+                    ? 'bg-brand-gold/25 border-brand-gold'
+                    : 'bg-brand-gold/25 border-brand-gold ring-2 ring-brand-gold/35 shadow-[0_0_16px_rgba(255,209,102,0.22)]'
+                  : w.status === 'BLOCKED'
+                    ? 'bg-plum-950/40 border-red-500/30 opacity-65'
+                    : w.autoConfirmedMatch && w.status === 'APPROVED'
+                      ? 'bg-teal-950/45 border-teal-400/40'
+                      : 'bg-plum-950/70 border-white/10'
+              }`;
+              const rowInner = (
+                <>
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     {icon && <span className="text-lg shrink-0">{icon.emoji}</span>}
                     <AutoFitWord
@@ -197,6 +205,37 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedIm
                     />
                   </div>
                   <div className="shrink-0">{renderStatusStamp(w)}</div>
+                </>
+              );
+
+              if (performanceMode) {
+                return (
+                  <div
+                    key={w.id}
+                    ref={(node) => {
+                      if (node) wordRefs.current.set(w.id, node);
+                      else wordRefs.current.delete(w.id);
+                    }}
+                    data-review-active={isCurrent ? 'true' : 'false'}
+                    className={rowClass}
+                  >
+                    {rowInner}
+                  </div>
+                );
+              }
+
+              return (
+                <motion.div
+                  key={w.id}
+                  ref={(node) => {
+                    if (node) wordRefs.current.set(w.id, node);
+                    else wordRefs.current.delete(w.id);
+                  }}
+                  layout
+                  data-review-active={isCurrent ? 'true' : 'false'}
+                  className={rowClass}
+                >
+                  {rowInner}
                 </motion.div>
               );
             })
@@ -337,36 +376,63 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedIm
 
       {/* Floating Google-Meet-Style Pure Emoji Reactions (100% independent per reaction) */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden z-40">
-        <AnimatePresence>
-          {emotes.map((em) => {
+        {performanceMode ? (
+          emotes.slice(-8).map((em) => {
             const leftPct = em.leftPct ?? 50;
             const driftX = em.driftX ?? 0;
-            const peakScale = em.peakScale ?? 1.15;
             const durationSec = em.durationSec ?? 3.1;
             return (
-              <motion.div
+              <div
                 key={em.id}
                 data-testid="tv-floating-emote"
-                initial={{ y: 40, x: 0, opacity: 0, scale: 0.65 }}
-                animate={{
-                  y: '-82vh',
-                  x: [0, driftX * 0.6, -driftX * 0.4, driftX],
-                  opacity: [0, 1, 1, 0],
-                  scale: [0.7, peakScale, 1.05, 0.9],
+                data-emote-mode="lite"
+                style={{
+                  left: `${leftPct}%`,
+                  animationDuration: `${durationSec}s`,
+                  ['--emote-dx' as string]: `${Math.round(driftX)}px`,
                 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: durationSec, ease: 'easeOut' }}
-                style={{ left: `${leftPct}%` }}
-                className="absolute bottom-4 select-none"
+                className="absolute bottom-4 select-none tv-emote-xy-lite"
                 aria-label={em.label}
               >
-                <span className="block text-6xl xl:text-7xl leading-none drop-shadow-[0_6px_14px_rgba(0,0,0,0.48)]">
+                <span className="block text-6xl xl:text-7xl leading-none">
                   {em.emoji}
                 </span>
-              </motion.div>
+              </div>
             );
-          })}
-        </AnimatePresence>
+          })
+        ) : (
+          <AnimatePresence>
+            {emotes.map((em) => {
+              const leftPct = em.leftPct ?? 50;
+              const driftX = em.driftX ?? 0;
+              const peakScale = em.peakScale ?? 1.15;
+              const durationSec = em.durationSec ?? 3.1;
+              return (
+                <motion.div
+                  key={em.id}
+                  data-testid="tv-floating-emote"
+                  data-emote-mode="rich"
+                  initial={{ y: 40, x: 0, opacity: 0, scale: 0.65 }}
+                  animate={{
+                    y: '-82vh',
+                    x: [0, driftX * 0.6, -driftX * 0.4, driftX],
+                    opacity: [0, 1, 1, 0],
+                    scale: [0.7, peakScale, 1.05, 0.9],
+                  }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: durationSec, ease: 'easeOut' }}
+                  style={{ left: `${leftPct}%` }}
+                  className="absolute bottom-4 select-none"
+                  aria-label={em.label}
+                >
+                  <span className="block text-6xl xl:text-7xl leading-none drop-shadow-[0_6px_14px_rgba(0,0,0,0.48)]">
+                    {em.emoji}
+                  </span>
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
+        )}
       </div>
     </div>
   );

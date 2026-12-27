@@ -499,7 +499,7 @@ describe('Triage UI, TV Screens, JoinWizard, HomePage & AdminPage', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Tempo/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Opções/i }));
     fireEvent.click(screen.getByTestId('btn-tv-quality-eco'));
     expect(onUpdateSettings).toHaveBeenCalledWith({ tvImageQuality: 'eco' });
 

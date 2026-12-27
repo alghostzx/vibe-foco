@@ -12,6 +12,7 @@ import { AwardsAutoScroller } from './AwardsAutoScroller.js';
 
 interface TvGameOverProps {
   snapshot: ClientRoomSnapshot;
+  performanceMode?: boolean;
 }
 
 function toWinners(list: DeviceStatSummary[]) {
@@ -23,7 +24,10 @@ function toWinners(list: DeviceStatSummary[]) {
   }));
 }
 
-export const TvGameOver: React.FC<TvGameOverProps> = ({ snapshot }) => {
+export const TvGameOver: React.FC<TvGameOverProps> = ({
+  snapshot,
+  performanceMode = false,
+}) => {
   useEffect(() => {
     soundManager.playSfx('victory-fanfare');
   }, []);
@@ -159,6 +163,7 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({ snapshot }) => {
           visibleSlots={3}
           initialPauseMs={6000}
           secondsPerCard={5}
+          performanceMode={performanceMode}
           testId="tv-game-over-awards"
         />
       )}

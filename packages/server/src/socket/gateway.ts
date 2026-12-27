@@ -112,6 +112,7 @@ export function attachSocketGateway(
   const deviceSockets = new Map<string, TypedSocket>();
   const tvSockets = new Map<string, TypedSocket>();
   const tvPreloadStatuses = new Map<string, TvPreloadStatus>();
+  const tvAutoPerfModes = new Map<string, boolean>();
 
   const deviceKey = (code: string, deviceId: string) => `${code}:${deviceId}`;
 
@@ -129,6 +130,7 @@ export function attachSocketGateway(
       deviceId,
       imageCatalog.list(),
     );
+    snapshot.tvAutoPerformanceMode = tvAutoPerfModes.get(roomCode) ?? false;
     socket.emit('room:state', snapshot);
   };
 
@@ -162,6 +164,7 @@ export function attachSocketGateway(
       }
       tvSockets.delete(code);
       tvPreloadStatuses.delete(code);
+      tvAutoPerfModes.delete(code);
     },
     onSfxCue: (code, cue) => {
       const tv = tvSockets.get(code);
@@ -224,6 +227,7 @@ export function attachSocketGateway(
           prevTv.data = { roomCode: null, role: null, deviceId: null };
         }
         tvSockets.set(code, socket);
+        tvAutoPerfModes.set(code, Boolean(parsed.data.isSmartTv));
         room.tvConnected = true;
         room.updatedAt = Date.now();
         socket.join(code);
