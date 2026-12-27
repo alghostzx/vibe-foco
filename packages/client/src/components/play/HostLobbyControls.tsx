@@ -27,10 +27,13 @@ import {
   ROUND_DURATION_PRESETS,
   TEAM_COLORS,
   TV_IMAGE_QUALITY_OPTIONS,
+  TV_STREAM_RESOLUTION_OPTIONS,
   type ClientRoomSnapshot,
   type MatchScoringMode,
   type TeamId,
   type TvImageQuality,
+  type TvRenderMode,
+  type TvStreamResolution,
 } from '@vibe-foco/shared';
 import { SheriffBadge } from '../common/BrandLogo.js';
 
@@ -42,6 +45,8 @@ interface HostLobbyControlsProps {
     selectedImageIds?: string[];
     showRulesReminder?: boolean;
     tvImageQuality?: TvImageQuality;
+    tvRenderMode?: TvRenderMode;
+    tvStreamResolution?: TvStreamResolution;
     scoringMode?: MatchScoringMode;
   }) => void;
   onMoveDevice: (deviceId: string, targetTeamId: TeamId) => void;
@@ -348,43 +353,145 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
             />
           </label>
 
-          {/* TV Image Quality / Downsample Profile (keeps TV 100% passive) */}
-          <div className="space-y-2 pt-1 border-t border-white/10">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-cream">
-              <Monitor className="w-4 h-4 text-brand-gold shrink-0" />
-              Qualidade das imagens na TV
-            </div>
-            <div
-              data-testid="tv-quality-selector"
-              className="grid grid-cols-5 gap-1.5"
-            >
-              {TV_IMAGE_QUALITY_OPTIONS.map((opt) => {
-                const active = (snapshot.settings.tvImageQuality ?? 'auto') === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    data-testid={`btn-tv-quality-${opt.id}`}
-                    onClick={() => onUpdateSettings({ tvImageQuality: opt.id })}
-                    className={`cursor-pointer rounded-xl py-2 px-1 font-display font-bold text-xs transition ${
-                      active
-                        ? 'bg-brand-gold text-plum-950'
-                        : 'bg-plum-950/70 text-cream/75 border border-white/10 hover:border-white/25'
-                    }`}
+          {/* TV Display Mode & Resolution Profile (keeps TV 100% passive) */}
+          {(() => {
+            const avail = snapshot.streamAvailability;
+            const streamModeEnabled = Boolean(avail?.enabled && avail?.online);
+            const renderMode: TvRenderMode = snapshot.settings.tvRenderMode ?? 'native';
+            const streamRes: TvStreamResolution = snapshot.settings.tvStreamResolution ?? '4k';
+            const hasSeatOrActive = renderMode === 'stream' || (avail?.availableSeats ?? 0) > 0;
+
+            return (
+              <div className="space-y-2.5 pt-1 border-t border-white/10">
+                <div className="flex items-center justify-between gap-2 text-xs font-bold text-cream">
+                  <span className="flex items-center gap-1.5">
+                    <Monitor className="w-4 h-4 text-brand-gold shrink-0" />
+                    {renderMode === 'stream'
+                      ? 'Qualidade do Stream & Fotos na TV'
+                      : 'Qualidade das imagens na TV'}
+                  </span>
+                  {streamModeEnabled && avail && (
+                    <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-cyan-200">
+                      GPU: {avail.availableSeats}/{avail.maxConcurrent}{' '}
+                      {avail.availableSeats === 1 ? 'vaga' : 'vagas'}
+                    </span>
+                  )}
+                </div>
+
+                {streamModeEnabled && (
+                  <div
+                    data-testid="tv-render-mode-selector"
+                    className="grid grid-cols-2 gap-2"
                   >
-                    {opt.shortLabel}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-[11px] font-semibold text-cream/65">
-              {
-                TV_IMAGE_QUALITY_OPTIONS.find(
-                  (o) => o.id === (snapshot.settings.tvImageQuality ?? 'auto'),
-                )?.hint
-              }
-            </p>
-          </div>
+                    <button
+                      type="button"
+                      data-testid="btn-tv-render-native"
+                      onClick={() => onUpdateSettings({ tvRenderMode: 'native' })}
+                      className={`cursor-pointer rounded-xl py-2 px-2 font-display font-bold text-xs transition ${
+                        renderMode === 'native'
+                          ? 'bg-brand-teal text-white'
+                          : 'bg-plum-950/70 text-cream/75 border border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      Nativo (Browser)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!hasSeatOrActive}
+                      data-testid="btn-tv-render-stream"
+                      onClick={() =>
+                        onUpdateSettings({
+                          tvRenderMode: 'stream',
+                          tvStreamResolution: streamRes,
+                        })
+                      }
+                      className={`cursor-pointer rounded-xl py-2 px-2 font-display font-bold text-xs transition disabled:opacity-40 disabled:cursor-not-allowed ${
+                        renderMode === 'stream'
+                          ? 'bg-brand-gold text-plum-950'
+                          : 'bg-plum-950/70 text-cream/75 border border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      {hasSeatOrActive ? 'Stream GPU (Vídeo)' : 'Stream GPU (Lotado)'}
+                    </button>
+                  </div>
+                )}
+
+                {renderMode === 'stream' ? (
+                  <>
+                    <div
+                      data-testid="tv-stream-resolution-selector"
+                      className="grid grid-cols-3 gap-2"
+                    >
+                      {TV_STREAM_RESOLUTION_OPTIONS.map((opt) => {
+                        const active = streamRes === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={`btn-stream-res-${opt.id}`}
+                            onClick={() =>
+                              onUpdateSettings({
+                                tvRenderMode: 'stream',
+                                tvStreamResolution: opt.id,
+                              })
+                            }
+                            className={`cursor-pointer rounded-xl py-2 px-1 font-display font-bold text-xs transition ${
+                              active
+                                ? 'bg-brand-gold text-plum-950'
+                                : 'bg-plum-950/70 text-cream/75 border border-white/10 hover:border-white/25'
+                            }`}
+                          >
+                            {opt.shortLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[11px] font-semibold text-cream/65">
+                      {
+                        TV_STREAM_RESOLUTION_OPTIONS.find((o) => o.id === streamRes)?.hint
+                      }
+                      {snapshot.streamState?.stageLabel
+                        ? ` • ${snapshot.streamState.stageLabel}`
+                        : ''}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div
+                      data-testid="tv-quality-selector"
+                      className="grid grid-cols-5 gap-1.5"
+                    >
+                      {TV_IMAGE_QUALITY_OPTIONS.map((opt) => {
+                        const active = (snapshot.settings.tvImageQuality ?? 'auto') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={`btn-tv-quality-${opt.id}`}
+                            onClick={() => onUpdateSettings({ tvImageQuality: opt.id })}
+                            className={`cursor-pointer rounded-xl py-2 px-1 font-display font-bold text-xs transition ${
+                              active
+                                ? 'bg-brand-gold text-plum-950'
+                                : 'bg-plum-950/70 text-cream/75 border border-white/10 hover:border-white/25'
+                            }`}
+                          >
+                            {opt.shortLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[11px] font-semibold text-cream/65">
+                      {
+                        TV_IMAGE_QUALITY_OPTIONS.find(
+                          (o) => o.id === (snapshot.settings.tvImageQuality ?? 'auto'),
+                        )?.hint
+                      }
+                    </p>
+                  </>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
 

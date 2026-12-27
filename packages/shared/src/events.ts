@@ -49,6 +49,7 @@ export const AdoptDevicePayloadSchema = z.object({
 export const TvAttachPayloadSchema = z.object({
   code: z.string().min(1).max(16),
   tvToken: z.string().min(16).max(128).optional(),
+  rendererSecret: z.string().min(8).max(256).optional(),
 });
 
 export const UpdateTeamConfigPayloadSchema = z.object({
@@ -67,6 +68,8 @@ export const UpdateSettingsPayloadSchema = z.object({
   selectedImageIds: z.array(z.string().min(1).max(128)).optional(),
   showRulesReminder: z.boolean().optional(),
   tvImageQuality: z.enum(['auto', 'eco', 'hd', 'uhd', 'original']).optional(),
+  tvRenderMode: z.enum(['native', 'stream']).optional(),
+  tvStreamResolution: z.enum(['720p', '1080p', '4k']).optional(),
   scoringMode: z.enum(['total_points', 'round_wins']).optional(),
 });
 

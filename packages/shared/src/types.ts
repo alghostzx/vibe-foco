@@ -51,7 +51,58 @@ export type ImageVariant = 'thumb' | 'eco' | 'hd' | 'uhd' | 'original';
 
 export type TvImageQuality = 'auto' | 'eco' | 'hd' | 'uhd' | 'original';
 
+export type TvRenderMode = 'native' | 'stream';
+
+export type TvStreamResolution = '720p' | '1080p' | '4k';
+
+export type TvStreamStatus = 'idle' | 'starting' | 'live' | 'error';
+
 export type MatchScoringMode = 'total_points' | 'round_wins';
+
+export interface RoomStreamState {
+  mode: TvRenderMode;
+  resolution: TvStreamResolution;
+  status: TvStreamStatus;
+  stageLabel?: string;
+  error?: string;
+  codec?: string;
+  viewers?: number;
+}
+
+export interface StreamAvailabilityInfo {
+  configured: boolean;
+  enabled: boolean;
+  online: boolean;
+  maxConcurrent: number;
+  activeCount: number;
+  availableSeats: number;
+  encoder?: string;
+}
+
+export interface AdminStreamSessionInfo {
+  code: string;
+  resolution: TvStreamResolution;
+  status: TvStreamStatus;
+  stageLabel: string;
+  encoder: string;
+  viewers: number;
+  startedAt: number;
+  kbps: number;
+  fps: number;
+  error?: string;
+}
+
+export interface AdminStreamStatus {
+  configured: boolean;
+  enabled: boolean;
+  online: boolean;
+  streamerUrl: string | null;
+  maxConcurrent: number;
+  defaultResolution: TvStreamResolution;
+  activeCount: number;
+  encoder: string;
+  sessions: AdminStreamSessionInfo[];
+}
 
 export interface ImageAsset {
   id: string;
@@ -239,6 +290,8 @@ export interface RoomSettings {
   selectedImageIds: string[];
   showRulesReminder: boolean;
   tvImageQuality?: TvImageQuality;
+  tvRenderMode?: TvRenderMode;
+  tvStreamResolution?: TvStreamResolution;
   scoringMode?: MatchScoringMode;
 }
 
@@ -342,6 +395,8 @@ export interface ClientRoomSnapshot {
     awards?: AwardItem[];
   } | null;
   mvpStats: MatchMvpStats | null;
+  streamState?: RoomStreamState;
+  streamAvailability?: StreamAvailabilityInfo;
   serverNow: number;
 }
 

@@ -53,12 +53,13 @@ import {
 } from '../engine/gameEngine.js';
 import type { ImageCatalog } from '../services/imageCatalog.js';
 import type { RoomManager } from '../services/roomManager.js';
+import type { StreamCoordinator } from '../services/streamCoordinator.js';
 import { generateId, timingSafeEqualStr } from '../utils/crypto.js';
 import { SlidingWindowRateLimiter } from '../utils/rateLimiter.js';
 
 interface SocketSession {
   roomCode: string | null;
-  role: ViewerRole | null;
+  role: ViewerRole | 'STREAM_RENDERER' | null;
   deviceId: string | null;
 }
 
@@ -88,6 +89,7 @@ export function attachSocketGateway(
   config: ServerConfig,
   roomManager: RoomManager,
   imageCatalog: ImageCatalog,
+  streamCoordinator?: StreamCoordinator,
 ): SocketIOServer<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketSession> {
   const io = new SocketIOServer<
     ClientToServerEvents,
@@ -102,6 +104,7 @@ export function attachSocketGateway(
     maxHttpBufferSize: 16 * 1024, // 16 KB cap per WS message
     pingInterval: 15_000,
     pingTimeout: 15_000,
+    destroyUpgrade: false, // Allow /api/stream/:code/ws upgrade handler on the same httpServer
   });
 
   const joinLimiter = new SlidingWindowRateLimiter(12, 60_000);
@@ -111,6 +114,7 @@ export function attachSocketGateway(
   // Track active socket per (roomCode:deviceId) to disconnect replaced sessions on force takeover
   const deviceSockets = new Map<string, TypedSocket>();
   const tvSockets = new Map<string, TypedSocket>();
+  const rendererSockets = new Map<string, TypedSocket>();
   const tvPreloadStatuses = new Map<string, TvPreloadStatus>();
 
   const deviceKey = (code: string, deviceId: string) => `${code}:${deviceId}`;
@@ -120,15 +124,22 @@ export function attachSocketGateway(
     if (!roomCode || !role) return;
     const room = roomManager.getRoom(roomCode);
     if (!room) return;
+    const isRenderer = role === 'STREAM_RENDERER';
     const effectiveRole: ViewerRole =
-      role === 'TV' ? 'TV' : room.hostDeviceId === deviceId ? 'HOST' : 'PLAYER';
-    socket.data.role = effectiveRole;
+      role === 'TV' || isRenderer ? 'TV' : room.hostDeviceId === deviceId ? 'HOST' : 'PLAYER';
+    if (!isRenderer) {
+      socket.data.role = effectiveRole;
+    }
     const snapshot = projectRoomSnapshot(
       room,
       effectiveRole,
       deviceId,
       imageCatalog.list(),
     );
+    if (streamCoordinator) {
+      snapshot.streamState = streamCoordinator.getRoomStreamState(room);
+      snapshot.streamAvailability = streamCoordinator.getAvailability();
+    }
     socket.emit('room:state', snapshot);
   };
 
@@ -141,9 +152,21 @@ export function attachSocketGateway(
     }
   };
 
+  streamCoordinator?.setListeners({
+    onRoomStreamChanged: (code) => {
+      broadcastRoomState(code);
+    },
+    onAvailabilityChanged: () => {
+      for (const summary of roomManager.listAdminSummaries()) {
+        broadcastRoomState(summary.code);
+      }
+    },
+  });
+
   roomManager.setHooks({
     onRoomUpdated: (code) => broadcastRoomState(code),
     onRoomClosed: (code, reason) => {
+      void streamCoordinator?.stopRoomStream(code);
       io.to(code).emit('room:closed', { reason });
       const roomSockets = io.sockets.adapter.rooms.get(code);
       if (roomSockets) {
@@ -161,11 +184,14 @@ export function attachSocketGateway(
         }
       }
       tvSockets.delete(code);
+      rendererSockets.delete(code);
       tvPreloadStatuses.delete(code);
     },
     onSfxCue: (code, cue) => {
       const tv = tvSockets.get(code);
       if (tv) tv.emit('sfx:cue', { cue });
+      const renderer = rendererSockets.get(code);
+      if (renderer) renderer.emit('sfx:cue', { cue });
     },
   });
 
@@ -214,6 +240,24 @@ export function attachSocketGateway(
           throw new EngineError('ROOM_NOT_FOUND', 'Sala não encontrada ou já encerrada.');
         }
 
+        // Internal GPU stream renderer attaches alongside physical TV without replacing its session
+        if (
+          parsed.data.rendererSecret &&
+          streamCoordinator?.isValidRendererSecret(parsed.data.rendererSecret)
+        ) {
+          const prevRenderer = rendererSockets.get(code);
+          if (prevRenderer && prevRenderer.id !== socket.id) {
+            prevRenderer.leave(code);
+            prevRenderer.data = { roomCode: null, role: null, deviceId: null };
+          }
+          rendererSockets.set(code, socket);
+          socket.join(code);
+          socket.data = { roomCode: code, role: 'STREAM_RENDERER', deviceId: null };
+          pushSnapshotToSocket(socket);
+          ack?.({ ok: true, code: room.code, tvToken: room.tvToken });
+          return;
+        }
+
         // If tvToken was provided and matches, reconnect smoothly; otherwise allow recovery by 6-char code
         const prevTv = tvSockets.get(code);
         if (prevTv && prevTv.id !== socket.id) {
@@ -237,7 +281,7 @@ export function attachSocketGateway(
 
     socket.on('tv:preloadStatus', (raw) => {
       const { roomCode, role } = socket.data;
-      if (!roomCode || role !== 'TV') return;
+      if (!roomCode || (role !== 'TV' && role !== 'STREAM_RENDERER')) return;
       const parsed = TvPreloadStatusPayloadSchema.safeParse(raw);
       if (!parsed.success) return;
       tvPreloadStatuses.set(roomCode, parsed.data);
@@ -401,8 +445,43 @@ export function attachSocketGateway(
         const { room, deviceId } = requireBoundRoom();
         const parsed = UpdateSettingsPayloadSchema.safeParse(raw);
         if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Configuração inválida.');
+
+        const prevMode = room.settings.tvRenderMode ?? 'native';
+        const prevRes = room.settings.tvStreamResolution ?? '4k';
+        const nextMode = parsed.data.tvRenderMode ?? prevMode;
+        const nextRes = parsed.data.tvStreamResolution ?? prevRes;
+
+        if (
+          nextMode === 'stream' &&
+          (prevMode !== 'stream' || parsed.data.tvStreamResolution !== undefined)
+        ) {
+          if (!streamCoordinator) {
+            throw new EngineError('STREAM_DISABLED', 'O Modo Stream GPU não está configurado neste servidor.');
+          }
+          const check = streamCoordinator.canStartForRoom(room.code);
+          if (!check.ok) {
+            throw new EngineError(check.code, check.message);
+          }
+        }
+
         updateRoomSettings(room, deviceId, parsed.data, roomManager.getValidImageIdSet());
         roomManager.notifyUpdate(room.code);
+
+        if (streamCoordinator) {
+          if (nextMode === 'stream' && (prevMode !== 'stream' || nextRes !== prevRes)) {
+            void streamCoordinator.startRoomStream(room.code, nextRes).catch(() => {
+              // On startup error, gracefully fall back to native mode so TV never gets stuck
+              const current = roomManager.getRoom(room.code);
+              if (current && current.settings.tvRenderMode === 'stream') {
+                current.settings.tvRenderMode = 'native';
+                roomManager.notifyUpdate(room.code);
+              }
+            });
+          } else if (prevMode === 'stream' && nextMode === 'native') {
+            void streamCoordinator.stopRoomStream(room.code);
+          }
+        }
+
         ack?.({ ok: true });
       } catch (err) {
         handleError(err, ack);
@@ -729,7 +808,11 @@ export function attachSocketGateway(
       const room = roomManager.getRoom(roomCode);
       if (!room) return;
 
-      if (role === 'TV') {
+      if (role === 'STREAM_RENDERER') {
+        if (rendererSockets.get(roomCode)?.id === socket.id) {
+          rendererSockets.delete(roomCode);
+        }
+      } else if (role === 'TV') {
         if (tvSockets.get(roomCode)?.id === socket.id) {
           tvSockets.delete(roomCode);
           room.tvConnected = false;
