@@ -18,6 +18,7 @@ import { ImageProcessor } from './services/imageProcessor.js';
 import { RoomManager } from './services/roomManager.js';
 import { attachSocketGateway } from './socket/gateway.js';
 import { SqliteRoomStore } from './storage/sqliteStore.js';
+import { resolveAncientTvRedirect } from './utils/ancientBrowser.js';
 
 export interface AppInstance {
   fastify: FastifyInstance;
@@ -51,7 +52,7 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
         scriptSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'blob:'],
-        mediaSrc: ["'self'", 'blob:'],
+        mediaSrc: ["'self'", 'blob:', 'data:'],
         connectSrc: ["'self'", 'ws:', 'wss:'],
         fontSrc: ["'self'", 'data:'],
         objectSrc: ["'none'"],
@@ -104,11 +105,47 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
     imageFactory,
   );
 
-  // Serve compiled Vite SPA when present
+  // Serve compiled Vite SPA & Chrome-63-compatible /tv-ancient app when present
   if (fs.existsSync(config.clientDistDir)) {
+    const indexHtml = path.join(config.clientDistDir, 'index.html');
+    const ancientHtml = path.join(config.clientDistDir, 'tv-ancient', 'index.html');
+
+    const serveAncient = (_req: unknown, reply: import('fastify').FastifyReply) => {
+      if (fs.existsSync(ancientHtml)) {
+        reply.header('Cache-Control', 'no-cache');
+        return reply.type('text/html; charset=utf-8').send(fs.createReadStream(ancientHtml));
+      }
+      return reply.code(404).send({ error: 'NOT_FOUND' });
+    };
+
+    const serveModernOrRedirect = (
+      req: import('fastify').FastifyRequest,
+      reply: import('fastify').FastifyReply,
+    ) => {
+      const redirectTo = resolveAncientTvRedirect(req.url, req.headers['user-agent']);
+      if (redirectTo && fs.existsSync(ancientHtml)) {
+        reply.header('Vary', 'User-Agent');
+        reply.header('Cache-Control', 'no-store');
+        return reply.redirect(redirectTo);
+      }
+      if (fs.existsSync(indexHtml)) {
+        reply.header('Vary', 'User-Agent');
+        reply.header('Cache-Control', 'no-cache');
+        return reply.type('text/html; charset=utf-8').send(fs.createReadStream(indexHtml));
+      }
+      return reply.code(404).send({ error: 'NOT_FOUND' });
+    };
+
+    fastify.get('/', serveModernOrRedirect);
+    fastify.get('/tv', serveModernOrRedirect);
+    fastify.get('/tv/:code', serveModernOrRedirect);
+    fastify.get('/tv-ancient', serveAncient);
+    fastify.get('/tv-ancient/:code', serveAncient);
+
     await fastify.register(fastifyStatic, {
       root: config.clientDistDir,
       prefix: '/',
+      index: false,
       wildcard: false,
     });
 
@@ -116,11 +153,7 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
       if (req.url.startsWith('/api/') || req.url.startsWith('/admin/api/') || req.url.startsWith('/socket.io')) {
         return reply.code(404).send({ error: 'NOT_FOUND', message: 'Endpoint não encontrado.' });
       }
-      const indexHtml = path.join(config.clientDistDir, 'index.html');
-      if (fs.existsSync(indexHtml)) {
-        return reply.type('text/html; charset=utf-8').send(fs.createReadStream(indexHtml));
-      }
-      return reply.code(404).send({ error: 'NOT_FOUND' });
+      return serveModernOrRedirect(req, reply);
     });
   }
 

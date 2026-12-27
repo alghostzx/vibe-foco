@@ -256,4 +256,63 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await playerBCtx.close();
     }
   });
+
+  test('auto-redirects Tizen Chrome 63 TV browser to /tv-ancient and runs live lobby + round prep', async ({
+    browser,
+  }) => {
+    const tvCtx = await browser.newContext({
+      viewport: { width: 1280, height: 720 },
+      userAgent:
+        'Mozilla/5.0 (SMART-TV; Linux; Tizen 5.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/2.2 Chrome/63.0.3239.84 TV Safari/537.36',
+    });
+    const hostCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const playerBCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+
+    const tv = await tvCtx.newPage();
+    const host = await hostCtx.newPage();
+    const playerB = await playerBCtx.newPage();
+
+    try {
+      // Opening `/` with Tizen Chrome 63 User-Agent automatically redirects to `/tv-ancient`
+      await tv.goto('/');
+      await expect(tv).toHaveURL(/\/tv-ancient$/);
+      await tv.getByTestId('ancient-start-tv').click();
+
+      const codeEl = tv.getByTestId('ancient-room-code');
+      await expect(codeEl).toBeVisible();
+      const roomCode = (await codeEl.textContent())!.trim();
+      expect(roomCode).toMatch(/^[A-Z0-9]{6}$/);
+      await expect(tv).toHaveURL(new RegExp(`/tv-ancient/${roomCode}$`));
+
+      // Host & Player B join normally via modern mobile client
+      await host.goto(`/join/${roomCode}`);
+      await host.getByTestId('icon-opt-fox').click();
+      await host.getByTestId('wizard-next-1').click();
+      await host.getByTestId('wizard-player-name-0').fill('Alice');
+      await host.getByTestId('wizard-next-2').click();
+      await host.getByTestId('wizard-pick-team-A').click();
+
+      // Host sees Auto: Smart TV badge in Opções tab
+      await host.getByTestId('host-tab-options').click();
+      await expect(host.getByTestId('tv-perf-auto-badge')).toBeVisible();
+
+      await playerB.goto(`/join/${roomCode}`);
+      await playerB.getByTestId('icon-opt-robot').click();
+      await playerB.getByTestId('wizard-next-1').click();
+      await playerB.getByTestId('wizard-player-name-0').fill('Bruno');
+      await playerB.getByTestId('wizard-next-2').click();
+      await playerB.getByTestId('wizard-pick-team-B').click();
+
+      await expect(tv.getByText('Alice')).toBeVisible();
+      await expect(tv.getByText('Bruno')).toBeVisible();
+
+      // Start match -> /tv-ancient shows ROUND_PREP letter & preloads scene
+      await host.getByTestId('btn-host-start-match').click();
+      await expect(tv.getByTestId('ancient-prep-letter')).toBeVisible();
+    } finally {
+      await tvCtx.close();
+      await hostCtx.close();
+      await playerBCtx.close();
+    }
+  });
 });

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import type { FastifyInstance } from 'fastify';
+import QRCode from 'qrcode';
 import { isValidRoomCode, normalizeRoomCode } from '@vibe-foco/shared';
 import { buildRoomPreview, EngineError } from '../engine/gameEngine.js';
 import type { AudioCatalog, AudioScene } from '../services/audioCatalog.js';
@@ -78,6 +79,35 @@ export function registerPublicRoutes(
         return reply.code(404).send(buildRoomPreview(undefined, normalized));
       }
       return buildRoomPreview(room, normalized);
+    },
+  );
+
+  app.get<{ Params: { code: string } }>(
+    '/api/rooms/:code/qr.svg',
+    async (req, reply) => {
+      const normalized = normalizeRoomCode(req.params.code);
+      if (!isValidRoomCode(normalized)) {
+        return reply.code(400).send({ error: 'INVALID_CODE', message: 'Código de sala inválido.' });
+      }
+      const rawProto = String(req.headers['x-forwarded-proto'] ?? req.protocol ?? 'http')
+        .split(',')[0]!
+        .trim();
+      const proto = rawProto === 'https' ? 'https' : 'http';
+      const rawHost = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost:3000')
+        .split(',')[0]!
+        .trim();
+      const safeHost = /^[a-zA-Z0-9.:-]+$/.test(rawHost) ? rawHost : 'localhost:3000';
+      const joinUrl = `${proto}://${safeHost}/join/${normalized}`;
+      const svg = await QRCode.toString(joinUrl, {
+        type: 'svg',
+        margin: 1,
+        width: 280,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#140724', light: '#FFFFFF' },
+      });
+      reply.header('Content-Type', 'image/svg+xml; charset=utf-8');
+      reply.header('Cache-Control', 'public, max-age=3600');
+      return reply.send(svg);
     },
   );
 

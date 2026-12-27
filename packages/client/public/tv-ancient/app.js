@@ -1,0 +1,1535 @@
+/* Vibe-Foco /tv-ancient — Pure ES5 TV Client (Chrome 63 / Tizen 5.0 / webOS 4+ compatible)
+ * Strict ES5 syntax only (zero optional chaining, nullish coalescing, or modern ES2020 operators).
+ */
+(function () {
+  'use strict';
+
+  var TV_SESSION_KEY = 'vibe_foco_tv_session_v1';
+
+  var TEAM_COLORS = {
+    teal: { primary: '#0EA5B7', secondary: '#06B6D4', textOnPrimary: '#FFFFFF' },
+    tangerine: { primary: '#F97316', secondary: '#FB923C', textOnPrimary: '#FFFFFF' },
+    magenta: { primary: '#EC4899', secondary: '#F472B6', textOnPrimary: '#FFFFFF' },
+    cobalt: { primary: '#3B82F6', secondary: '#60A5FA', textOnPrimary: '#FFFFFF' },
+    emerald: { primary: '#10B981', secondary: '#34D399', textOnPrimary: '#FFFFFF' },
+    crimson: { primary: '#EF4444', secondary: '#F87171', textOnPrimary: '#FFFFFF' },
+    violet: { primary: '#8B5CF6', secondary: '#A78BFA', textOnPrimary: '#FFFFFF' },
+    amber: { primary: '#D97706', secondary: '#F59E0B', textOnPrimary: '#FFFFFF' }
+  };
+
+  var DEVICE_EMOJIS = {
+    fox: '🦊',
+    octopus: '🐙',
+    rocket: '🚀',
+    pizza: '🍕',
+    cactus: '🌵',
+    unicorn: '🦄',
+    robot: '🤖',
+    frog: '🐸',
+    taco: '🌮',
+    dino: '🦖',
+    ghost: '👻',
+    owl: '🦉',
+    lightning: '⚡',
+    cat: '🐱',
+    dog: '🐶',
+    penguin: '🐧',
+    donut: '🍩',
+    alien: '👽',
+    monkey: '🐵',
+    butterfly: '🦋',
+    pineapple: '🍍',
+    guitar: '🎸',
+    shark: '🦈',
+    star: '🌟'
+  };
+
+  var VARIANT_LABELS = {
+    thumb: 'Miniatura',
+    eco: 'Econômico 720p',
+    hd: 'Full HD 1080p',
+    uhd: 'Ultra 4K',
+    original: 'Original'
+  };
+
+  var ALL_SFX = [
+    'countdown-tick',
+    'countdown-go',
+    'round-end-buzzer',
+    'word-approved',
+    'word-blocked',
+    'word-corrected',
+    'antimatter-clash',
+    'point-pop',
+    'roulette-tick',
+    'emote-pop',
+    'victory-fanfare'
+  ];
+
+  var rootEl = document.getElementById('ancient-root');
+  var emotesLayer = document.getElementById('ancient-emotes-layer');
+  var audioPill = document.getElementById('ancient-audio-pill');
+  var fsBtn = document.getElementById('ancient-fs-btn');
+
+  var state = {
+    code: null,
+    snapshot: null,
+    statusError: null,
+    socket: null,
+    timerInterval: null,
+    awardsTimer: null,
+    awardsPage: 0,
+    awardsResetKey: '',
+    emoteCount: 0,
+    preloadCache: {},
+    preloadStatus: null,
+    preloadRunId: 0,
+    renderedPlayingKey: ''
+  };
+
+  /* ===== PROPORTIONAL DPI-INDEPENDENT ROOT SCALING ===== */
+  function syncRootScale() {
+    var vw = window.innerWidth || 1280;
+    var vh = window.innerHeight || 720;
+    var px = Math.min(vw * 0.0125, vh * 0.02222);
+    if (px < 13) px = 13;
+    if (px > 48) px = 48;
+    document.documentElement.style.fontSize = px.toFixed(2) + 'px';
+  }
+  syncRootScale();
+  window.addEventListener('resize', syncRootScale);
+
+  /* ===== UTILITIES ===== */
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function normalizeCode(val) {
+    return String(val || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 6);
+  }
+
+  function getColor(colorId) {
+    return TEAM_COLORS[colorId] || TEAM_COLORS.teal;
+  }
+
+  function getEmoji(iconId) {
+    return DEVICE_EMOJIS[iconId] || '🦊';
+  }
+
+  function loadTvSession() {
+    try {
+      var raw = window.localStorage.getItem(TV_SESSION_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (parsed && parsed.code && parsed.tvToken) return parsed;
+    } catch (_e) {
+      // Ignore storage errors
+    }
+    return null;
+  }
+
+  function saveTvSession(sess) {
+    try {
+      window.localStorage.setItem(TV_SESSION_KEY, JSON.stringify(sess));
+    } catch (_e) {
+      // Ignore storage errors
+    }
+  }
+
+  function clearTvSession() {
+    try {
+      window.localStorage.removeItem(TV_SESSION_KEY);
+    } catch (_e) {
+      // Ignore storage errors
+    }
+  }
+
+  function buildVariantUrl(baseUrl, variant) {
+    var clean = String(baseUrl || '').split('?')[0];
+    return clean + '?variant=' + encodeURIComponent(variant);
+  }
+
+  /* Viewport-only automatic resolution (respects manual Host override) */
+  function resolveVariant(qualitySetting) {
+    if (qualitySetting && qualitySetting !== 'auto') {
+      return qualitySetting;
+    }
+    var sw = (window.screen && window.screen.width) || 0;
+    var iw = window.innerWidth || 1280;
+    var dpr = window.devicePixelRatio || 1;
+    if (dpr < 1) dpr = 1;
+    if (dpr > 2) dpr = 2;
+    var effW = Math.max(sw, iw) * dpr;
+    if (effW <= 1366) return 'eco';
+    if (effW <= 2200) return 'hd';
+    return 'uhd';
+  }
+
+  function formatClock(sec) {
+    if (sec < 0) sec = 0;
+    var m = Math.floor(sec / 60);
+    var s = sec % 60;
+    return m + ':' + (s < 10 ? '0' + s : String(s));
+  }
+
+  function parseRoomCodeFromPath() {
+    var p = (window.location.pathname || '').replace(/\/+$/, '');
+    var m = /^\/tv-ancient\/([a-zA-Z0-9]{6})$/.exec(p);
+    return m ? m[1].toUpperCase() : null;
+  }
+
+  /* ===== ES5 AUDIO ENGINE (Web Audio SFX Cache + Persistent BGM) ===== */
+  var audio = (function () {
+    var unlocked = false;
+    var blocked = false;
+    var currentMode = 'none';
+    var currentUrl = null;
+    var bgmEl = null;
+    var audioCtx = null;
+    var sfxBuffers = {};
+    var sfxLoaded = false;
+    var playlistsReady = false;
+    var playlists = {
+      lobby: ['/audio/bgm-lobby.mp3'],
+      round: ['/audio/bgm-round.mp3']
+    };
+    var queues = { lobby: [], round: [] };
+    var lastPlayed = { lobby: null, round: null };
+    var retries = 0;
+
+    function updatePill() {
+      if (!audioPill) return;
+      if (blocked) {
+        audioPill.className = 'audio-pill';
+      } else {
+        audioPill.className = 'audio-pill hidden';
+      }
+    }
+
+    function shuffle(arr, avoid) {
+      var copy = arr.slice();
+      for (var i = copy.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var tmp = copy[i];
+        copy[i] = copy[j];
+        copy[j] = tmp;
+      }
+      if (copy.length > 1 && avoid && copy[0] === avoid) {
+        var k = 1 + Math.floor(Math.random() * (copy.length - 1));
+        var t2 = copy[0];
+        copy[0] = copy[k];
+        copy[k] = t2;
+      }
+      return copy;
+    }
+
+    function ensureCtx() {
+      if (audioCtx) {
+        if (audioCtx.state === 'suspended' && audioCtx.resume) {
+          try {
+            audioCtx.resume();
+          } catch (_e) { /* ignore */ }
+        }
+        return audioCtx;
+      }
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      try {
+        audioCtx = new Ctx();
+      } catch (_e) {
+        audioCtx = null;
+      }
+      return audioCtx;
+    }
+
+    function preloadSfx() {
+      if (sfxLoaded) return;
+      var ctx = ensureCtx();
+      if (!ctx || !ctx.decodeAudioData) return;
+      sfxLoaded = true;
+      for (var i = 0; i < ALL_SFX.length; i++) {
+        (function (name) {
+          var xhr = new XMLHttpRequest();
+          xhr.open('GET', '/audio/' + name + '.mp3', true);
+          xhr.responseType = 'arraybuffer';
+          xhr.onload = function () {
+            if (xhr.status >= 200 && xhr.status < 300 && xhr.response && audioCtx) {
+              try {
+                audioCtx.decodeAudioData(
+                  xhr.response.slice(0),
+                  function (buf) {
+                    sfxBuffers[name] = buf;
+                  },
+                  function () {}
+                );
+              } catch (_e) { /* ignore */ }
+            }
+          };
+          try {
+            xhr.send();
+          } catch (_e) { /* ignore */ }
+        })(ALL_SFX[i]);
+      }
+    }
+
+    function ensureBgm() {
+      if (bgmEl) return bgmEl;
+      try {
+        bgmEl = new Audio();
+        bgmEl.preload = 'auto';
+        bgmEl.onended = function () {
+          if (currentMode !== 'none' && playlists[currentMode].length > 1) {
+            retries = 0;
+            playNext(currentMode);
+          }
+        };
+        bgmEl.onerror = function () {
+          if (currentMode === 'none' || !currentUrl) return;
+          if (retries < 2 && playlists[currentMode].length > 1) {
+            retries += 1;
+            playNext(currentMode);
+          }
+        };
+        bgmEl.onplaying = function () {
+          blocked = false;
+          updatePill();
+        };
+      } catch (_e) {
+        bgmEl = null;
+      }
+      return bgmEl;
+    }
+
+    function nextTrack(scene) {
+      var list = playlists[scene];
+      if (!list || list.length === 0) return '/audio/bgm-' + scene + '.mp3';
+      if (list.length === 1) return list[0];
+      if (queues[scene].length === 0) {
+        queues[scene] = shuffle(list, lastPlayed[scene]);
+      }
+      var url = queues[scene].shift();
+      lastPlayed[scene] = url;
+      return url;
+    }
+
+    function playNext(scene) {
+      if (currentMode !== scene) return;
+      var el = ensureBgm();
+      if (!el) return;
+      var url = nextTrack(scene);
+      currentUrl = url;
+      try {
+        el.loop = playlists[scene].length <= 1;
+        el.volume = scene === 'lobby' ? 0.34 : 0.42;
+        el.src = url;
+        var p = el.play();
+        if (p && typeof p.then === 'function') {
+          p.then(function () {
+            blocked = false;
+            updatePill();
+          }).catch(function () {
+            blocked = true;
+            updatePill();
+          });
+        }
+      } catch (_e) { /* ignore */ }
+    }
+
+    function loadPlaylists() {
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', '/api/audio/tracks', true);
+      xhr.onload = function () {
+        playlistsReady = true;
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            var data = JSON.parse(xhr.responseText);
+            if (data && data.lobby && data.lobby.length) {
+              playlists.lobby = [];
+              for (var i = 0; i < data.lobby.length; i++) {
+                if (data.lobby[i].url) playlists.lobby.push(data.lobby[i].url);
+              }
+              queues.lobby = [];
+            }
+            if (data && data.round && data.round.length) {
+              playlists.round = [];
+              for (var j = 0; j < data.round.length; j++) {
+                if (data.round[j].url) playlists.round.push(data.round[j].url);
+              }
+              queues.round = [];
+            }
+          } catch (_e) { /* ignore */ }
+        }
+        if (currentMode !== 'none' && (!currentUrl || currentUrl.indexOf('/audio/bgm-') === 0)) {
+          retries = 0;
+          playNext(currentMode);
+        }
+      };
+      xhr.onerror = function () {
+        playlistsReady = true;
+      };
+      try {
+        xhr.send();
+      } catch (_e) {
+        playlistsReady = true;
+      }
+    }
+
+    function unlock() {
+      unlocked = true;
+      blocked = false;
+      updatePill();
+      ensureCtx();
+      preloadSfx();
+      var el = ensureBgm();
+      if (currentMode !== 'none') {
+        if (currentUrl && el && el.paused) {
+          try {
+            var p = el.play();
+            if (p && typeof p.catch === 'function') {
+              p.catch(function () {
+                blocked = true;
+                updatePill();
+              });
+            }
+          } catch (_e) { /* ignore */ }
+        } else if (!currentUrl && playlistsReady) {
+          playNext(currentMode);
+        }
+      }
+    }
+
+    function setBgm(mode) {
+      if (currentMode === mode) return;
+      currentMode = mode;
+      if (mode === 'none') {
+        currentUrl = null;
+        if (bgmEl) {
+          try {
+            bgmEl.pause();
+            bgmEl.currentTime = 0;
+          } catch (_e) { /* ignore */ }
+        }
+        return;
+      }
+      if (playlistsReady) {
+        retries = 0;
+        playNext(mode);
+      }
+    }
+
+    function playSfx(name) {
+      if (!unlocked) return;
+      var vol = name === 'round-end-buzzer' ? 0.95 : 0.72;
+      if (sfxBuffers[name] && audioCtx) {
+        try {
+          var src = audioCtx.createBufferSource();
+          var gain = audioCtx.createGain();
+          src.buffer = sfxBuffers[name];
+          gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+          src.connect(gain);
+          gain.connect(audioCtx.destination);
+          src.start(0);
+          return;
+        } catch (_e) { /* ignore */ }
+      }
+      try {
+        var el = new Audio('/audio/' + name + '.mp3');
+        el.volume = vol;
+        var p = el.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(function () {});
+        }
+      } catch (_e) { /* ignore */ }
+    }
+
+    loadPlaylists();
+
+    return {
+      unlock: unlock,
+      setBgm: setBgm,
+      playSfx: playSfx
+    };
+  })();
+
+  function onFirstGesture() {
+    audio.unlock();
+  }
+  window.addEventListener('click', onFirstGesture);
+  window.addEventListener('keydown', onFirstGesture);
+  if (audioPill) {
+    audioPill.addEventListener('click', function () {
+      audio.unlock();
+    });
+  }
+
+  /* ===== FULLSCREEN BUTTON ===== */
+  if (fsBtn) {
+    fsBtn.addEventListener('click', function () {
+      var doc = document;
+      var el = doc.documentElement;
+      if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+        if (doc.exitFullscreen) doc.exitFullscreen();
+        else if (doc.webkitExitFullscreen) doc.webkitExitFullscreen();
+      } else {
+        if (el.requestFullscreen) el.requestFullscreen();
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      }
+    });
+  }
+
+  /* ===== LOW-MEMORY IMAGE PRELOADER (ACTIVE + MAX 2 UPCOMING) ===== */
+  function publishPreloadStatus(snap, variant) {
+    if (!snap || snap.phase === 'LOBBY' || snap.phase === 'GAME_OVER') return;
+    var selected = snap.settings.selectedImageIds || [];
+    var activeId = snap.currentRound ? snap.currentRound.imageId : null;
+    var preloaded = 0;
+    for (var i = 0; i < selected.length; i++) {
+      var entry = state.preloadCache[selected[i]];
+      if (entry && entry.variant === variant && entry.ready) preloaded += 1;
+    }
+    var activeEntry = activeId ? state.preloadCache[activeId] : null;
+    var activeReady = !activeId || Boolean(activeEntry && activeEntry.variant === variant && activeEntry.ready);
+    var status = {
+      activeImageId: activeId,
+      activePercent: activeReady ? 100 : (activeEntry && activeEntry.variant === variant ? activeEntry.percent : 15),
+      activeReady: activeReady,
+      preloadedCount: preloaded,
+      totalSelectedCount: selected.length,
+      resolvedVariant: variant
+    };
+    state.preloadStatus = status;
+    if (state.socket && state.socket.connected) {
+      state.socket.emit('tv:preloadStatus', status);
+    }
+    var barText = document.getElementById('ancient-preload-text');
+    var barFill = document.getElementById('ancient-preload-fill');
+    if (barText && barFill) {
+      barText.textContent = status.activeReady
+        ? 'Cena pronta • ' + (VARIANT_LABELS[variant] || variant)
+        : 'Pré-carregando cena... ' + status.activePercent + '%';
+      barFill.style.width = Math.max(8, status.activePercent) + '%';
+    }
+  }
+
+  function runPreloader(snap) {
+    if (!snap || snap.phase === 'LOBBY' || snap.phase === 'GAME_OVER') {
+      state.preloadCache = {};
+      state.preloadStatus = null;
+      return;
+    }
+    var variant = resolveVariant(snap.settings.tvImageQuality);
+    var assetMap = {};
+    for (var i = 0; i < snap.availableImages.length; i++) {
+      assetMap[snap.availableImages[i].id] = snap.availableImages[i];
+    }
+    var usedMap = {};
+    for (var u = 0; u < snap.usedImageIds.length; u++) {
+      usedMap[snap.usedImageIds[u]] = true;
+    }
+
+    var queue = [];
+    var seen = {};
+    var activeId = snap.currentRound ? snap.currentRound.imageId : null;
+    if (activeId && assetMap[activeId]) {
+      queue.push(assetMap[activeId]);
+      seen[activeId] = true;
+    }
+    var upcoming = 0;
+    for (var s = 0; s < snap.settings.selectedImageIds.length; s++) {
+      var id = snap.settings.selectedImageIds[s];
+      if (seen[id] || usedMap[id]) continue;
+      if (upcoming >= 2) break;
+      if (assetMap[id]) {
+        queue.push(assetMap[id]);
+        seen[id] = true;
+        upcoming += 1;
+      }
+    }
+
+    var runId = ++state.preloadRunId;
+    publishPreloadStatus(snap, variant);
+
+    function nextInQueue(idx) {
+      if (runId !== state.preloadRunId || idx >= queue.length) return;
+      var asset = queue[idx];
+      var existing = state.preloadCache[asset.id];
+      if (existing && existing.variant === variant && existing.ready) {
+        nextInQueue(idx + 1);
+        return;
+      }
+      state.preloadCache[asset.id] = { variant: variant, ready: false, percent: 25 };
+      publishPreloadStatus(snap, variant);
+      var img = new Image();
+      img.onload = img.onerror = function () {
+        if (runId !== state.preloadRunId) return;
+        state.preloadCache[asset.id] = { variant: variant, ready: true, percent: 100 };
+        publishPreloadStatus(snap, variant);
+        nextInQueue(idx + 1);
+      };
+      img.src = buildVariantUrl(asset.url, variant);
+    }
+    nextInQueue(0);
+  }
+
+  /* ===== PURE X/Y FLOATING EMOTE BURST ===== */
+  function spawnEmote(emote) {
+    if (!emotesLayer) return;
+    while (emotesLayer.children.length >= 8) {
+      emotesLayer.removeChild(emotesLayer.firstChild);
+    }
+    var el = document.createElement('div');
+    el.className = 'ancient-emote';
+    el.setAttribute('data-testid', 'ancient-floating-emote');
+    el.setAttribute('aria-label', emote.label || '');
+    el.style.left = Math.round(8 + Math.random() * 80) + '%';
+    var dx = Math.round((Math.random() - 0.5) * 70);
+    el.style.setProperty('--emote-dx', dx + 'px');
+    var dur = (2.8 + Math.random() * 0.6).toFixed(2);
+    el.style.animationDuration = dur + 's';
+    el.textContent = emote.emoji || '🔥';
+    emotesLayer.appendChild(el);
+    window.setTimeout(function () {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, Math.round(parseFloat(dur) * 1000) + 250);
+  }
+
+  /* ===== TIMER HELPERS ===== */
+  function clearTimers() {
+    if (state.timerInterval) {
+      window.clearInterval(state.timerInterval);
+      state.timerInterval = null;
+    }
+    if (state.awardsTimer) {
+      window.clearInterval(state.awardsTimer);
+      state.awardsTimer = null;
+    }
+  }
+
+  function startIsolatedTimer(round, isGrace, isCountdown) {
+    if (state.timerInterval) {
+      window.clearInterval(state.timerInterval);
+      state.timerInterval = null;
+    }
+    function tick() {
+      var ms = round.phaseEndsAt ? Math.max(0, round.phaseEndsAt - Date.now()) : round.remainingMs;
+      var sec = Math.ceil(ms / 1000);
+      if (isCountdown) {
+        var cEl = document.getElementById('ancient-countdown-val');
+        if (cEl) cEl.textContent = sec > 0 ? String(sec) : 'JÁ!';
+        return;
+      }
+      var tEl = document.getElementById('ancient-timer-val');
+      if (tEl) {
+        tEl.textContent = isGrace ? sec + 's' : formatClock(sec);
+        if (isGrace || sec <= 10) {
+          tEl.className = 'timer-box timer-danger';
+        } else if (sec <= 30) {
+          tEl.className = 'timer-box timer-warn';
+        } else {
+          tEl.className = 'timer-box';
+        }
+      }
+      var gEl = document.getElementById('ancient-grace-sec');
+      if (gEl) gEl.textContent = sec + 's';
+    }
+    tick();
+    state.timerInterval = window.setInterval(tick, 200);
+  }
+
+  /* ===== RENDERERS FOR ALL PHASES ===== */
+  function renderHome(errorMsg) {
+    clearTimers();
+    audio.setBgm('none');
+    var saved = loadTvSession();
+    var html =
+      '<div class="center-screen">' +
+      '<div class="card center-card">' +
+      '<img src="/brand/logo.svg" alt="Vibe-Foco" class="brand-logo" />' +
+      '<span class="badge badge-teal">Modo TV Clássico • Smart TVs Antigas</span>' +
+      '<h1 class="title-lg" style="margin-top:0.5rem;">Tela Principal na TV</h1>' +
+      '<p class="muted-text">Versão leve compatível com navegadores antigos (Tizen / Chrome 63). Todo o controle vai para o celular do anfitrião.</p>' +
+      (errorMsg ? '<div class="error-box">' + escapeHtml(errorMsg) + '</div>' : '') +
+      '<button id="btn-ancient-create" type="button" class="btn" data-testid="ancient-start-tv">📺 Criar Nova Sala na TV</button>' +
+      (saved
+        ? '<button id="btn-ancient-reconnect" type="button" class="btn btn-secondary">↻ Reconectar à sala ' +
+          escapeHtml(saved.code) +
+          '</button>'
+        : '') +
+      '<form id="form-ancient-recover" class="recover-row">' +
+      '<input id="input-ancient-code" class="input-code" type="text" maxlength="6" placeholder="CÓDIGO (6 CARACTERES)" />' +
+      '<button type="submit" class="btn btn-gold">Abrir</button>' +
+      '</form>' +
+      '</div></div>';
+
+    rootEl.innerHTML = html;
+
+    var createBtn = document.getElementById('btn-ancient-create');
+    if (createBtn) {
+      createBtn.focus();
+      createBtn.addEventListener('click', function () {
+        audio.unlock();
+        createBtn.disabled = true;
+        createBtn.textContent = 'Abrindo sala...';
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', '/api/rooms', true);
+        xhr.onload = function () {
+          try {
+            var data = JSON.parse(xhr.responseText);
+            if (xhr.status >= 200 && xhr.status < 300 && data.code) {
+              saveTvSession({ code: data.code, tvToken: data.tvToken });
+              navigateToRoom(data.code);
+              return;
+            }
+            renderHome((data && data.message) || 'Não foi possível criar a sala.');
+          } catch (_e) {
+            renderHome('Erro ao ler resposta do servidor.');
+          }
+        };
+        xhr.onerror = function () {
+          renderHome('Falha ao conectar ao servidor.');
+        };
+        xhr.send();
+      });
+    }
+
+    var reconnBtn = document.getElementById('btn-ancient-reconnect');
+    if (reconnBtn && saved) {
+      reconnBtn.addEventListener('click', function () {
+        audio.unlock();
+        navigateToRoom(saved.code);
+      });
+    }
+
+    var recoverForm = document.getElementById('form-ancient-recover');
+    if (recoverForm) {
+      recoverForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        audio.unlock();
+        var inp = document.getElementById('input-ancient-code');
+        var clean = normalizeCode(inp ? inp.value : '');
+        if (clean.length !== 6) {
+          renderHome('Digite o código válido de 6 caracteres da sala.');
+          return;
+        }
+        navigateToRoom(clean);
+      });
+    }
+  }
+
+  function renderError(message) {
+    clearTimers();
+    audio.setBgm('none');
+    rootEl.innerHTML =
+      '<div class="center-screen">' +
+      '<div class="card center-card">' +
+      '<div style="font-size:3rem;">📺</div>' +
+      '<h1 class="title-lg" style="margin-top:0.5rem;">Sessão da TV Desconectada</h1>' +
+      '<p class="muted-text">' + escapeHtml(message) + '</p>' +
+      '<form id="form-ancient-recover" class="recover-row">' +
+      '<input id="input-ancient-code" class="input-code" type="text" maxlength="6" placeholder="CÓDIGO DA SALA" />' +
+      '<button type="submit" class="btn btn-gold">Abrir</button>' +
+      '</form>' +
+      '<button id="btn-ancient-home" type="button" class="btn btn-secondary">Voltar ao Início</button>' +
+      '</div></div>';
+
+    var homeBtn = document.getElementById('btn-ancient-home');
+    if (homeBtn) {
+      homeBtn.addEventListener('click', function () {
+        disconnectSocket();
+        window.history.pushState(null, '', '/tv-ancient');
+        state.code = null;
+        renderHome();
+      });
+    }
+    var form = document.getElementById('form-ancient-recover');
+    if (form) {
+      form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        audio.unlock();
+        var inp = document.getElementById('input-ancient-code');
+        var clean = normalizeCode(inp ? inp.value : '');
+        if (clean.length === 6) navigateToRoom(clean);
+      });
+    }
+  }
+
+  function renderTeamDevicesHtml(snap, teamId) {
+    var html = '';
+    var count = 0;
+    for (var i = 0; i < snap.devices.length; i++) {
+      var d = snap.devices[i];
+      if (d.teamId !== teamId) continue;
+      count += 1;
+      var isHost = snap.hostDeviceId === d.id;
+      html +=
+        '<div class="device-row">' +
+        '<div class="device-left">' +
+        '<span class="device-emoji">' + getEmoji(d.iconId) + '</span>' +
+        '<span class="device-names">' +
+        escapeHtml(d.playerNames.join(' & ')) +
+        (isHost ? ' ⭐' : '') +
+        '</span>' +
+        '</div>' +
+        '<span class="muted-text" style="font-size:0.78rem;margin:0;">' +
+        (d.connected ? '● online' : '○ offline') +
+        '</span>' +
+        '</div>';
+    }
+    if (count === 0) {
+      return '<p class="muted-text" style="text-align:center;margin-top:2rem;">Aguardando jogadores...</p>';
+    }
+    return html;
+  }
+
+  function renderLobby(snap) {
+    clearTimers();
+    var colorA = getColor(snap.teams.A.colorId);
+    var colorB = getColor(snap.teams.B.colorId);
+    var isRoundWins = snap.settings.scoringMode === 'round_wins';
+    var joinHost = window.location.host || 'foco.zx.zone';
+
+    var peopleA = 0;
+    var peopleB = 0;
+    for (var i = 0; i < snap.devices.length; i++) {
+      if (snap.devices[i].teamId === 'A') peopleA += snap.devices[i].playerNames.length;
+      else peopleB += snap.devices[i].playerNames.length;
+    }
+
+    var html =
+      '<div class="viewport-screen">' +
+      '<div class="lobby-header">' +
+      '<img src="/brand/logo.svg" alt="Vibe-Foco" class="brand-logo-sm" />' +
+      '<div>' +
+      '<span class="badge">⏱ ' + snap.settings.roundDurationSeconds + 's</span>' +
+      '<span class="badge">🖼 ' + snap.settings.selectedImageIds.length + ' cenas</span>' +
+      '<span class="badge badge-gold">🏆 ' + (isRoundWins ? 'Vitórias' : 'Pontos') + '</span>' +
+      '<span class="badge badge-teal">Modo Clássico</span>' +
+      '</div>' +
+      '</div>' +
+      '<div class="lobby-grid">' +
+      '<div class="card qr-panel">' +
+      '<div class="muted-text" style="margin:0;text-transform:uppercase;font-size:0.8rem;">Escaneie com o celular</div>' +
+      '<div class="qr-frame"><img class="qr-img" src="/api/rooms/' + encodeURIComponent(snap.code) + '/qr.svg" alt="QR Code da sala" /></div>' +
+      '<div class="muted-text" style="margin:0;font-size:0.8rem;">CÓDIGO DA SALA</div>' +
+      '<div class="room-code-big" data-testid="ancient-room-code">' + escapeHtml(snap.code) + '</div>' +
+      '<div class="join-url">' + escapeHtml(joinHost + '/join/' + snap.code) + '</div>' +
+      '</div>' +
+      '<div class="team-card" style="border-color:' + colorA.primary + ';">' +
+      '<div class="team-header">' +
+      '<h2 class="title-md">' + escapeHtml(snap.teams.A.name) + '</h2>' +
+      '<span class="team-pill" style="background-color:' + colorA.primary + ';">' + peopleA + (peopleA === 1 ? ' jogador' : ' jogadores') + '</span>' +
+      '</div>' +
+      '<div class="device-list">' + renderTeamDevicesHtml(snap, 'A') + '</div>' +
+      '</div>' +
+      '<div class="team-card" style="border-color:' + colorB.primary + ';">' +
+      '<div class="team-header">' +
+      '<h2 class="title-md">' + escapeHtml(snap.teams.B.name) + '</h2>' +
+      '<span class="team-pill" style="background-color:' + colorB.primary + ';">' + peopleB + (peopleB === 1 ? ' jogador' : ' jogadores') + '</span>' +
+      '</div>' +
+      '<div class="device-list">' + renderTeamDevicesHtml(snap, 'B') + '</div>' +
+      '</div>' +
+      '</div>' +
+      (snap.settings.showRulesReminder
+        ? '<div class="card rules-bar">📋 Regras combinadas: só valem palavras começando com a letra sorteada • palavras iguais entre equipes se anulam • anfitrião ⭐ conduz a partida pelo celular.</div>'
+        : '') +
+      '</div>';
+
+    rootEl.innerHTML = html;
+  }
+
+  function renderRoundPrep(snap) {
+    clearTimers();
+    var r = snap.currentRound;
+    if (!r) return;
+    var colorA = getColor(snap.teams.A.colorId);
+    var colorB = getColor(snap.teams.B.colorId);
+    var isRoundWins = snap.settings.scoringMode === 'round_wins';
+    var imgAsset = null;
+    for (var i = 0; i < snap.availableImages.length; i++) {
+      if (snap.availableImages[i].id === r.imageId) {
+        imgAsset = snap.availableImages[i];
+        break;
+      }
+    }
+    var variant = resolveVariant(snap.settings.tvImageQuality);
+    var st = state.preloadStatus;
+    var pct = st ? st.activePercent : 100;
+    var ready = !st || st.activeReady;
+
+    rootEl.innerHTML =
+      '<div class="viewport-screen">' +
+      '<div class="scoreboard-row">' +
+      '<div class="score-tile" style="border-color:' + colorA.primary + ';">' +
+      '<div class="title-md">' + escapeHtml(snap.teams.A.name) + '</div>' +
+      '<div class="score-big">' + snap.teams.A.score + '</div>' +
+      (isRoundWins ? '<div class="muted-text">' + (snap.teams.A.score === 1 ? 'vitória' : 'vitórias') + '</div>' : '') +
+      '</div>' +
+      '<div style="text-align:center;">' +
+      '<span class="badge badge-gold">✨ Rodada ' + r.roundNumber + '</span>' +
+      '<div class="muted-text" style="font-size:0.82rem;">Aguardando anfitrião iniciar</div>' +
+      '</div>' +
+      '<div class="score-tile" style="border-color:' + colorB.primary + ';">' +
+      '<div class="title-md">' + escapeHtml(snap.teams.B.name) + '</div>' +
+      '<div class="score-big">' + snap.teams.B.score + '</div>' +
+      (isRoundWins ? '<div class="muted-text">' + (snap.teams.B.score === 1 ? 'vitória' : 'vitórias') + '</div>' : '') +
+      '</div>' +
+      '</div>' +
+      '<div class="prep-stage">' +
+      '<div class="prep-box">' +
+      '<div class="muted-text" style="text-transform:uppercase;letter-spacing:0.12em;">🎲 Letra da Rodada</div>' +
+      '<div class="letter-mega" data-testid="ancient-prep-letter">' + escapeHtml(r.letter) + '</div>' +
+      '</div>' +
+      '<div class="prep-box">' +
+      '<div class="muted-text" style="text-transform:uppercase;letter-spacing:0.12em;">🖼 Cena Sorteada</div>' +
+      '<div class="card scene-card">' +
+      '<div style="font-size:2.5rem;margin-bottom:0.4rem;">🔍</div>' +
+      (imgAsset && imgAsset.collectionName ? '<span class="badge">' + escapeHtml(imgAsset.collectionName) + '</span>' : '') +
+      '<div class="title-lg" style="margin-top:0.35rem;">' + escapeHtml(imgAsset ? imgAsset.label : 'Cena Secreta') + '</div>' +
+      '<div id="ancient-preload-text" class="muted-text" style="margin-top:0.75rem;font-size:0.82rem;">' +
+      (ready ? 'Cena pronta • ' + (VARIANT_LABELS[variant] || variant) : 'Pré-carregando cena... ' + pct + '%') +
+      '</div>' +
+      '<div class="progress-track"><div id="ancient-preload-fill" class="progress-fill" style="width:' + Math.max(8, pct) + '%;"></div></div>' +
+      '</div>' +
+      '</div>' +
+      '</div>' +
+      '<div class="muted-text" style="text-align:center;">Tempo: ' + Math.round(r.durationMs / 1000) + 's • Restantes no pool: ' + snap.remainingImagesCount + '</div>' +
+      '</div>';
+  }
+
+  function renderCountdown(snap) {
+    clearTimers();
+    var r = snap.currentRound;
+    if (!r) return;
+    rootEl.innerHTML =
+      '<div class="center-screen" style="text-align:center;">' +
+      '<span class="badge badge-gold">Prepare os dedos! • Letra ' + escapeHtml(r.letter) + '</span>' +
+      '<div id="ancient-countdown-val" class="countdown-num">3</div>' +
+      '<div class="muted-text">A imagem vai aparecer em instantes!</div>' +
+      '</div>';
+    startIsolatedTimer(r, false, true);
+  }
+
+  function renderPlaying(snap) {
+    var r = snap.currentRound;
+    if (!r) return;
+
+    if (snap.phase === 'PAUSED') {
+      state.renderedPlayingKey = '';
+      clearTimers();
+      rootEl.innerHTML =
+        '<div class="center-screen" data-testid="ancient-paused-overlay" style="text-align:center;">' +
+        '<div style="font-size:4.5rem;">⏸</div>' +
+        '<h1 class="title-xl">JOGO PAUSADO</h1>' +
+        '<p class="muted-text">A imagem e todos os celulares estão ocultos até o anfitrião retomar a rodada.</p>' +
+        '<div class="card gold-text" style="font-size:1.5rem;font-weight:800;margin-top:1rem;">Tempo restante: ' + Math.ceil(r.remainingMs / 1000) + 's</div>' +
+        '</div>';
+      return;
+    }
+
+    var isGrace = snap.phase === 'GRACE_PERIOD';
+    var isRoundWins = snap.settings.scoringMode === 'round_wins';
+    var variant = resolveVariant(snap.settings.tvImageQuality);
+    var imgSrc = !isGrace && r.imageUrl ? buildVariantUrl(r.imageUrl, variant) : null;
+    var playKey = snap.phase + ':' + r.roundNumber + ':' + (imgSrc || 'grace');
+
+    // Fast in-place update when only word counts changed so the 4K image never flickers!
+    if (state.renderedPlayingKey === playKey && document.getElementById('ancient-wordcount-A')) {
+      var wcA = document.getElementById('ancient-wordcount-A');
+      var wcB = document.getElementById('ancient-wordcount-B');
+      if (wcA) wcA.textContent = '💬 ' + r.wordCountA + (r.wordCountA === 1 ? ' palavra' : ' palavras');
+      if (wcB) wcB.textContent = '💬 ' + r.wordCountB + (r.wordCountB === 1 ? ' palavra' : ' palavras');
+      startIsolatedTimer(r, isGrace, false);
+      return;
+    }
+
+    clearTimers();
+    state.renderedPlayingKey = playKey;
+
+    function rosterHtml(teamId) {
+      var team = snap.teams[teamId];
+      var col = getColor(team.colorId);
+      var count = teamId === 'A' ? r.wordCountA : r.wordCountB;
+      var chips = '';
+      for (var i = 0; i < snap.devices.length; i++) {
+        var d = snap.devices[i];
+        if (d.teamId !== teamId) continue;
+        var hostMark = snap.hostDeviceId === d.id ? ' ⭐' : '';
+        for (var j = 0; j < d.playerNames.length; j++) {
+          chips +=
+            '<span class="player-chip">' +
+            getEmoji(d.iconId) +
+            ' ' +
+            escapeHtml(d.playerNames[j]) +
+            hostMark +
+            '</span>';
+        }
+      }
+      return (
+        '<div class="roster-card" style="border-color:' + col.primary + ';">' +
+        '<div class="roster-top">' +
+        '<div class="title-md" style="font-size:1.05rem;">' + escapeHtml(team.name) + '</div>' +
+        '<div class="roster-score" style="background-color:' + col.primary + ';">' +
+        (isRoundWins ? '🏆 ' + team.score : team.score) +
+        '</div>' +
+        '</div>' +
+        '<div id="ancient-wordcount-' + teamId + '" class="muted-text" style="margin:0 0 0.35rem 0;font-size:0.88rem;color:#fff7e6;">💬 ' +
+        count +
+        (count === 1 ? ' palavra' : ' palavras') +
+        '</div>' +
+        '<div>' + chips + '</div>' +
+        '</div>'
+      );
+    }
+
+    var leftPane = imgSrc
+      ? '<img class="round-img" data-testid="ancient-round-image" src="' + escapeHtml(imgSrc) + '" alt="Imagem da rodada" />'
+      : '<div style="text-align:center;padding:2rem;">' +
+        '<div style="font-size:4rem;">⏰</div>' +
+        '<h2 class="title-xl gold-text">TEMPO ESGOTADO!</h2>' +
+        '<p class="muted-text" style="font-size:1.1rem;">Quem já estava digitando tem <strong id="ancient-grace-sec">5s</strong> para enviar a palavra!</p>' +
+        '</div>';
+
+    rootEl.innerHTML =
+      '<div class="playing-layout">' +
+      '<div class="playing-image-pane">' + leftPane + '</div>' +
+      '<aside class="playing-sidebar">' +
+      '<div class="card timer-card">' +
+      '<div class="muted-text" style="margin:0;text-transform:uppercase;font-size:0.78rem;">Rodada ' + r.roundNumber + '</div>' +
+      '<div class="letter-timer-row">' +
+      '<div class="letter-tile">' + escapeHtml(r.letter) + '</div>' +
+      '<div id="ancient-timer-val" class="timer-box">' + (isGrace ? '5s' : formatClock(Math.ceil(r.remainingMs / 1000))) + '</div>' +
+      '</div>' +
+      '</div>' +
+      '<div>' + rosterHtml('A') + rosterHtml('B') + '</div>' +
+      '</aside>' +
+      '</div>';
+
+    startIsolatedTimer(r, isGrace, false);
+  }
+
+  function renderReview(snap) {
+    clearTimers();
+    var r = snap.currentRound;
+    if (!r) return;
+
+    var isTriage = snap.phase === 'TRIAGE';
+    var isFinal = snap.phase === 'FINAL_TOUCHES';
+    var triagePair = isTriage ? r.triagePair : null;
+    var cursor = r.reviewCursor;
+    var activeTeam = cursor ? cursor.teamOrder[cursor.teamIndex] : null;
+    var activeList = activeTeam === 'A' ? r.wordsA : activeTeam === 'B' ? r.wordsB : [];
+    var activeWord = cursor && activeList[cursor.wordIndex] ? activeList[cursor.wordIndex] : null;
+
+    var allWords = r.wordsA.concat(r.wordsB);
+    var triageWordA = null;
+    var triageWordB = null;
+    if (triagePair) {
+      for (var k = 0; k < allWords.length; k++) {
+        if (allWords[k].id === triagePair.wordAId) triageWordA = allWords[k];
+        if (allWords[k].id === triagePair.wordBId) triageWordB = allWords[k];
+      }
+    }
+
+    var devMap = {};
+    for (var i = 0; i < snap.devices.length; i++) {
+      devMap[snap.devices[i].id] = snap.devices[i];
+    }
+
+    function statusIcon(w) {
+      if (w.status === 'APPROVED' && w.autoConfirmedMatch) {
+        return '<span class="status-dot st-auto" title="Auto-confirmada">🔗</span>';
+      }
+      if (w.status === 'APPROVED') {
+        return '<span class="status-dot st-approved" title="Aprovada">✓</span>';
+      }
+      if (w.status === 'BLOCKED') {
+        return '<span class="status-dot st-blocked" title="Bloqueada">✕</span>';
+      }
+      if (w.status === 'CORRECTED') {
+        return '<span class="status-dot st-corrected" title="Corrigida">✨</span>';
+      }
+      return '<span class="status-dot st-pending" title="Aguardando">⏱</span>';
+    }
+
+    function listHtml(teamId) {
+      var team = snap.teams[teamId];
+      var col = getColor(team.colorId);
+      var words = teamId === 'A' ? r.wordsA : r.wordsB;
+      var rows = '';
+      if (words.length === 0) {
+        rows = '<p class="muted-text" style="text-align:center;margin-top:2rem;">Nenhuma palavra enviada.</p>';
+      } else {
+        for (var j = 0; j < words.length; j++) {
+          var w = words[j];
+          var isCur =
+            (activeWord && activeWord.id === w.id) ||
+            (triageWordA && triageWordA.id === w.id) ||
+            (triageWordB && triageWordB.id === w.id);
+          var rowCls = 'word-row';
+          if (isCur) rowCls += ' word-row-active';
+          else if (w.status === 'BLOCKED') rowCls += ' word-row-blocked';
+          else if (w.autoConfirmedMatch && w.status === 'APPROVED') rowCls += ' word-row-auto';
+          var dev = devMap[w.deviceId];
+          rows +=
+            '<div id="word-item-' + escapeHtml(w.id) + '" class="' + rowCls + '">' +
+            '<div style="display:flex;align-items:center;min-width:0;">' +
+            (dev ? '<span style="font-size:1.2rem;margin-right:0.45rem;">' + getEmoji(dev.iconId) + '</span>' : '') +
+            '<span class="word-text' + (w.status === 'BLOCKED' ? ' word-blocked-text' : '') + '">' +
+            escapeHtml(w.displayText) +
+            '</span>' +
+            '</div>' +
+            statusIcon(w) +
+            '</div>';
+        }
+      }
+      return (
+        '<div class="team-card" style="border-color:' + col.primary + ';padding:0.9rem 1rem;">' +
+        '<div class="team-header">' +
+        '<h3 class="title-md">' + escapeHtml(team.name) + '</h3>' +
+        '<span class="team-pill" style="background-color:' + col.primary + ';">' + words.length + '</span>' +
+        '</div>' +
+        '<div class="word-list-scroll">' + rows + '</div>' +
+        '</div>'
+      );
+    }
+
+    var highlightBox = '';
+    if (isTriage && triagePair && triageWordA && triageWordB) {
+      var colTA = getColor(snap.teams[triagePair.teamA].colorId).primary;
+      var colTB = getColor(snap.teams[triagePair.teamB].colorId).primary;
+      highlightBox =
+        '<div class="active-word-box">' +
+        '<div class="gold-text" style="font-size:0.75rem;font-weight:800;text-transform:uppercase;">' +
+        escapeHtml(triagePair.reasonLabel || 'Triagem') +
+        '</div>' +
+        '<div style="margin-top:0.35rem;">' +
+        '<span class="team-pill" style="background-color:' + colTA + ';font-size:1.2rem;">' + escapeHtml(triageWordA.displayText) + '</span>' +
+        ' <span class="gold-text" style="font-weight:900;">⚡</span> ' +
+        '<span class="team-pill" style="background-color:' + colTB + ';font-size:1.2rem;">' + escapeHtml(triageWordB.displayText) + '</span>' +
+        '</div></div>';
+    } else if (activeWord) {
+      highlightBox =
+        '<div class="active-word-box">' +
+        '<div class="gold-text" style="font-size:0.72rem;font-weight:800;text-transform:uppercase;">Em Conferência</div>' +
+        '<div class="active-word-text">' + escapeHtml(activeWord.displayText) + '</div>' +
+        '</div>';
+    }
+
+    var variant = resolveVariant(snap.settings.tvImageQuality);
+    var proofImg = r.imageUrl
+      ? '<img class="round-img" src="' + escapeHtml(buildVariantUrl(r.imageUrl, variant)) + '" alt="Prova" />'
+      : '';
+
+    var heading = isTriage
+      ? '⚖ Triagem — Palavras Parecidas'
+      : isFinal
+        ? '🎛 Ajustes Finais do Anfitrião'
+        : 'Apuração — Rodada ' + r.roundNumber;
+
+    rootEl.innerHTML =
+      '<div class="viewport-screen">' +
+      '<header class="review-header">' +
+      '<div class="review-title-wrap">' +
+      '<div class="letter-small">' + escapeHtml(r.letter) + '</div>' +
+      '<div>' +
+      '<h1 class="title-lg">' + escapeHtml(heading) + '</h1>' +
+      '<div class="muted-text" style="margin:0;font-size:0.85rem;">Jogadores podem mandar reações pelo celular!</div>' +
+      '</div>' +
+      '</div>' +
+      highlightBox +
+      '</header>' +
+      '<div class="review-body">' +
+      '<div class="review-image-col">' + proofImg + '</div>' +
+      '<div class="review-lists-grid">' + listHtml('A') + listHtml('B') + '</div>' +
+      '</div>' +
+      '</div>';
+
+    var scrollId = triageWordA ? triageWordA.id : activeWord ? activeWord.id : null;
+    if (scrollId) {
+      var targetEl = document.getElementById('word-item-' + scrollId);
+      if (targetEl && targetEl.scrollIntoView) {
+        try {
+          targetEl.scrollIntoView(false);
+        } catch (_e) { /* ignore */ }
+      }
+    }
+  }
+
+  function renderScoring(snap) {
+    clearTimers();
+    var r = snap.currentRound;
+    var sc = r ? r.scoring : null;
+    if (!sc) return;
+
+    var colorA = getColor(snap.teams.A.colorId);
+    var colorB = getColor(snap.teams.B.colorId);
+
+    var clashesHtml = '';
+    for (var i = 0; i < sc.annihilatedPairs.length; i++) {
+      var p = sc.annihilatedPairs[i];
+      var label =
+        p.wordA.displayText.toLowerCase() === p.wordB.displayText.toLowerCase()
+          ? p.wordA.displayText
+          : p.wordA.displayText + ' ↔ ' + p.wordB.displayText;
+      clashesHtml += '<span class="clash-pill">💥 ' + escapeHtml(label) + '</span>';
+    }
+
+    function uniqueList(words) {
+      if (!words.length) return '<p class="muted-text">Nenhum ponto único.</p>';
+      var out = '';
+      for (var j = 0; j < words.length; j++) {
+        out += '<span class="badge">' + escapeHtml(words[j].displayText) + '</span>';
+      }
+      return out;
+    }
+
+    rootEl.innerHTML =
+      '<div class="center-screen">' +
+      '<span class="badge badge-gold">✨ Contagem da Rodada ' + r.roundNumber + '</span>' +
+      '<h1 class="title-xl" style="margin-bottom:1rem;">Resultado da Rodada</h1>' +
+      (sc.annihilatedPairs.length > 0
+        ? '<div class="card" style="max-width:60rem;width:100%;margin-bottom:1.1rem;text-align:center;">' +
+          '<div class="muted-text" style="margin-top:0;">Anuladas por antimatéria (' + sc.annihilatedPairs.length + ')</div>' +
+          '<div>' + clashesHtml + '</div></div>'
+        : '') +
+      '<div class="two-col-grid">' +
+      '<div class="score-tile" style="border-color:' + colorA.primary + ';">' +
+      '<div class="title-md">' + escapeHtml(snap.teams.A.name) + '</div>' +
+      '<div class="score-big">+' + sc.roundPointsA + '</div>' +
+      '<div style="margin-top:0.75rem;">' + uniqueList(sc.uniqueWordsA) + '</div>' +
+      '</div>' +
+      '<div class="score-tile" style="border-color:' + colorB.primary + ';">' +
+      '<div class="title-md">' + escapeHtml(snap.teams.B.name) + '</div>' +
+      '<div class="score-big">+' + sc.roundPointsB + '</div>' +
+      '<div style="margin-top:0.75rem;">' + uniqueList(sc.uniqueWordsB) + '</div>' +
+      '</div>' +
+      '</div>' +
+      '</div>';
+  }
+
+  function renderPaginatedAwards(containerId, awards, visibleSlots, heading) {
+    var container = document.getElementById(containerId);
+    if (!container || !awards || awards.length === 0) return;
+
+    var totalPages = Math.max(1, Math.ceil(awards.length / visibleSlots));
+    var page = state.awardsPage % totalPages;
+    var slice = awards.slice(page * visibleSlots, page * visibleSlots + visibleSlots);
+
+    var cards = '';
+    for (var i = 0; i < slice.length; i++) {
+      var a = slice[i];
+      var winnersHtml = '';
+      var maxW = Math.min(3, a.winners.length);
+      for (var j = 0; j < maxW; j++) {
+        var w = a.winners[j];
+        if (w.partner) {
+          winnersHtml +=
+            '<div class="award-winner">' +
+            getEmoji(w.iconId) + ' ' + escapeHtml(w.playerNames.join(' & ')) +
+            ' 🤝 ' +
+            getEmoji(w.partner.iconId) + ' ' + escapeHtml(w.partner.playerNames.join(' & ')) +
+            '</div>';
+        } else {
+          winnersHtml +=
+            '<div class="award-winner">' +
+            getEmoji(w.iconId) + ' ' + escapeHtml(w.playerNames.join(' & ')) +
+            '</div>';
+        }
+      }
+      cards +=
+        '<div class="award-card">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+        '<div class="title-md">' + escapeHtml(a.emoji + ' ' + a.title) + '</div>' +
+        '<span class="badge badge-gold">' + escapeHtml(a.metricLabel) + '</span>' +
+        '</div>' +
+        '<div class="muted-text" style="font-size:0.8rem;margin:0.2rem 0 0.4rem 0;">' + escapeHtml(a.subtitle) + '</div>' +
+        (a.highlightText ? '<div class="gold-text" style="font-weight:800;text-align:center;margin:0.3rem 0;">“' + escapeHtml(a.highlightText) + '”</div>' : '') +
+        winnersHtml +
+        '</div>';
+    }
+
+    container.innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:space-between;max-width:' + (visibleSlots === 3 ? '68rem' : '62rem') + ';width:100%;margin:0 auto 0.6rem auto;">' +
+      '<div class="gold-text" style="font-weight:800;font-size:1.1rem;">🏅 ' + escapeHtml(heading) + ' (' + awards.length + ')</div>' +
+      (totalPages > 1 ? '<span class="badge">Página ' + (page + 1) + '/' + totalPages + '</span>' : '') +
+      '</div>' +
+      '<div class="' + (visibleSlots === 3 && slice.length >= 3 ? 'awards-grid-3' : 'awards-grid-2') + '">' +
+      cards +
+      '</div>';
+  }
+
+  function renderInterRound(snap) {
+    clearTimers();
+    var sum = snap.lastRoundSummary;
+    var isRoundWins = snap.settings.scoringMode === 'round_wins';
+    var colorA = getColor(snap.teams.A.colorId);
+    var colorB = getColor(snap.teams.B.colorId);
+    var gA = sum ? sum.pointsA : 0;
+    var gB = sum ? sum.pointsB : 0;
+
+    function badgeText(gained, other) {
+      if (!isRoundWins) return '+' + gained + (gained === 1 ? ' ponto' : ' pontos') + ' nesta rodada';
+      if (gained > other) return '🏆 +1 vitória (' + gained + ' pts na rodada)';
+      if (gained === other) return 'Empate na rodada (' + gained + ' pts)';
+      return gained + ' pts na rodada';
+    }
+
+    rootEl.innerHTML =
+      '<div class="center-screen">' +
+      '<span class="badge badge-gold">🏆 Resumo da Rodada ' + (sum ? sum.roundNumber : '') + '</span>' +
+      '<h1 class="title-xl" style="margin-bottom:1.1rem;">' + (isRoundWins ? 'Placar de Vitórias' : 'Placar Acumulado') + '</h1>' +
+      '<div class="two-col-grid" style="margin-bottom:1.25rem;">' +
+      '<div class="score-tile" style="border-color:' + colorA.primary + ';">' +
+      '<div class="title-lg">' + escapeHtml(snap.teams.A.name) + '</div>' +
+      '<div class="score-big">' + snap.teams.A.score + '</div>' +
+      '<div style="margin-top:0.5rem;"><span class="badge" style="background-color:' + colorA.primary + ';">' + badgeText(gA, gB) + '</span></div>' +
+      '</div>' +
+      '<div class="score-tile" style="border-color:' + colorB.primary + ';">' +
+      '<div class="title-lg">' + escapeHtml(snap.teams.B.name) + '</div>' +
+      '<div class="score-big">' + snap.teams.B.score + '</div>' +
+      '<div style="margin-top:0.5rem;"><span class="badge" style="background-color:' + colorB.primary + ';">' + badgeText(gB, gA) + '</span></div>' +
+      '</div>' +
+      '</div>' +
+      '<div id="ancient-awards-slot" style="width:100%;margin-bottom:1rem;"></div>' +
+      '<div class="card muted-text">Restam ' + snap.remainingImagesCount + ' cenas no pool • Aguardando o anfitrião avançar ou encerrar o jogo.</div>' +
+      '</div>';
+
+    var awards = sum && sum.awards ? sum.awards : [];
+    var resetKey = 'ir-' + (sum ? sum.roundNumber : 0);
+    if (state.awardsResetKey !== resetKey) {
+      state.awardsResetKey = resetKey;
+      state.awardsPage = 0;
+    }
+    renderPaginatedAwards('ancient-awards-slot', awards, 2, 'Destaques da Rodada');
+    if (awards.length > 2) {
+      state.awardsTimer = window.setInterval(function () {
+        state.awardsPage += 1;
+        renderPaginatedAwards('ancient-awards-slot', awards, 2, 'Destaques da Rodada');
+      }, 5500);
+    }
+  }
+
+  function renderGameOver(snap) {
+    clearTimers();
+    audio.playSfx('victory-fanfare');
+    var sA = snap.teams.A.score;
+    var sB = snap.teams.B.score;
+    var isTie = sA === sB;
+    var winner = sA > sB ? snap.teams.A : snap.teams.B;
+    var winCol = getColor(winner.colorId);
+    var isRoundWins = snap.settings.scoringMode === 'round_wins';
+
+    rootEl.innerHTML =
+      '<div class="center-screen">' +
+      '<span class="badge badge-gold">🏆 Fim de Jogo!</span>' +
+      '<h1 class="title-xl" style="margin-bottom:0.85rem;">' +
+      (isTie
+        ? 'EMPATE ÉPICO!'
+        : 'Vitória de <span style="color:' + winCol.secondary + ';">' + escapeHtml(winner.name) + '</span>!') +
+      '</h1>' +
+      '<div style="display:flex;align-items:center;justify-content:center;margin-bottom:1.25rem;">' +
+      '<div class="card" style="text-align:center;min-width:12rem;margin-right:1rem;">' +
+      '<div class="muted-text" style="margin:0;">' + escapeHtml(snap.teams.A.name) + '</div>' +
+      '<div class="score-big">' + sA + '</div>' +
+      '<div class="muted-text" style="margin:0;font-size:0.78rem;">' + (isRoundWins ? (sA === 1 ? 'vitória' : 'vitórias') : (sA === 1 ? 'ponto' : 'pontos')) + '</div>' +
+      '</div>' +
+      '<div class="title-lg muted-text" style="margin-right:1rem;">×</div>' +
+      '<div class="card" style="text-align:center;min-width:12rem;">' +
+      '<div class="muted-text" style="margin:0;">' + escapeHtml(snap.teams.B.name) + '</div>' +
+      '<div class="score-big">' + sB + '</div>' +
+      '<div class="muted-text" style="margin:0;font-size:0.78rem;">' + (isRoundWins ? (sB === 1 ? 'vitória' : 'vitórias') : (sB === 1 ? 'ponto' : 'pontos')) + '</div>' +
+      '</div>' +
+      '</div>' +
+      '<div id="ancient-awards-slot" style="width:100%;margin-bottom:1rem;"></div>' +
+      '<div class="muted-text">O anfitrião pode clicar em <strong>Reiniciar Sala</strong> no celular para jogar novamente!</div>' +
+      '</div>';
+
+    var awards = snap.mvpStats && snap.mvpStats.awards ? snap.mvpStats.awards : [];
+    if (state.awardsResetKey !== 'gameover') {
+      state.awardsResetKey = 'gameover';
+      state.awardsPage = 0;
+    }
+    renderPaginatedAwards('ancient-awards-slot', awards, 3, 'Prêmios & MVPs da Partida');
+    if (awards.length > 3) {
+      state.awardsTimer = window.setInterval(function () {
+        state.awardsPage += 1;
+        renderPaginatedAwards('ancient-awards-slot', awards, 3, 'Prêmios & MVPs da Partida');
+      }, 6000);
+    }
+  }
+
+  function syncAudioWithPhase(phase) {
+    if (
+      phase === 'LOBBY' ||
+      phase === 'ROUND_PREP' ||
+      phase === 'TRIAGE' ||
+      phase === 'REVIEW' ||
+      phase === 'FINAL_TOUCHES' ||
+      phase === 'INTER_ROUND'
+    ) {
+      audio.setBgm('lobby');
+    } else if (phase === 'PLAYING') {
+      audio.setBgm('round');
+    } else {
+      audio.setBgm('none');
+    }
+  }
+
+  function renderSnapshot(snap) {
+    syncAudioWithPhase(snap.phase);
+    runPreloader(snap);
+    if (snap.phase !== 'PLAYING' && snap.phase !== 'GRACE_PERIOD') {
+      state.renderedPlayingKey = '';
+    }
+    switch (snap.phase) {
+      case 'LOBBY':
+        renderLobby(snap);
+        break;
+      case 'ROUND_PREP':
+        renderRoundPrep(snap);
+        break;
+      case 'COUNTDOWN':
+        renderCountdown(snap);
+        break;
+      case 'PLAYING':
+      case 'PAUSED':
+      case 'GRACE_PERIOD':
+        renderPlaying(snap);
+        break;
+      case 'TRIAGE':
+      case 'REVIEW':
+      case 'FINAL_TOUCHES':
+        renderReview(snap);
+        break;
+      case 'SCORING':
+        renderScoring(snap);
+        break;
+      case 'INTER_ROUND':
+        renderInterRound(snap);
+        break;
+      case 'GAME_OVER':
+        renderGameOver(snap);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /* ===== SOCKET.IO CONNECTION ===== */
+  function disconnectSocket() {
+    clearTimers();
+    if (state.socket) {
+      try {
+        state.socket.disconnect();
+      } catch (_e) { /* ignore */ }
+      state.socket = null;
+    }
+  }
+
+  function connectRoom(code) {
+    disconnectSocket();
+    state.code = code;
+    rootEl.innerHTML =
+      '<div class="center-screen"><div class="card center-card"><h1 class="title-lg">Conectando à sala ' +
+      escapeHtml(code) +
+      '...</h1></div></div>';
+
+    if (typeof window.io !== 'function') {
+      renderError('Não foi possível carregar o cliente Socket.IO.');
+      return;
+    }
+
+    var socket = window.io({
+      path: '/socket.io',
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000
+    });
+    state.socket = socket;
+
+    function attach() {
+      var saved = loadTvSession();
+      var payload = {
+        code: code,
+        isSmartTv: true
+      };
+      if (saved && saved.code === code && saved.tvToken) {
+        payload.tvToken = saved.tvToken;
+      }
+      socket.emit('tv:attach', payload, function (res) {
+        if (!res || !res.ok) {
+          renderError((res && res.message) || 'Sala não encontrada.');
+          return;
+        }
+        saveTvSession({ code: res.code, tvToken: res.tvToken });
+      });
+    }
+
+    socket.on('connect', attach);
+    socket.on('room:state', function (snap) {
+      state.snapshot = snap;
+      renderSnapshot(snap);
+    });
+    socket.on('room:closed', function (data) {
+      clearTvSession();
+      renderError((data && data.reason) || 'Sala encerrada.');
+    });
+    socket.on('session:replaced', function (data) {
+      renderError((data && data.reason) || 'A tela da TV foi assumida em outro navegador.');
+    });
+    socket.on('review:emoteBurst', function (em) {
+      audio.playSfx('emote-pop');
+      spawnEmote(em);
+    });
+    socket.on('sfx:cue', function (data) {
+      var cueMap = {
+        round_end: 'round-end-buzzer',
+        countdown_tick: 'countdown-tick',
+        countdown_go: 'countdown-go',
+        word_approved: 'word-approved',
+        word_blocked: 'word-blocked',
+        word_corrected: 'word-corrected',
+        word_duplicate_removed: 'word-blocked',
+        roulette_spin: 'roulette-tick'
+      };
+      if (data && cueMap[data.cue]) {
+        audio.playSfx(cueMap[data.cue]);
+      }
+    });
+
+    if (socket.connected) attach();
+  }
+
+  function navigateToRoom(code) {
+    window.history.pushState(null, '', '/tv-ancient/' + code);
+    connectRoom(code);
+  }
+
+  window.addEventListener('popstate', function () {
+    var code = parseRoomCodeFromPath();
+    if (code) connectRoom(code);
+    else {
+      disconnectSocket();
+      renderHome();
+    }
+  });
+
+  /* ===== BOOTSTRAP ===== */
+  var initialCode = parseRoomCodeFromPath();
+  if (initialCode) {
+    connectRoom(initialCode);
+  } else {
+    renderHome();
+  }
+})();
