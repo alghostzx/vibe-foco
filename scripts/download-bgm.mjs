@@ -33,7 +33,7 @@ export const LOBBY_TRACKS = [
   'George Street Shuffle',
   'Night in Venice',
   'Cool Vibes',
-  'Backed Vibes (clean)',
+  'Hep Cats',
   'Deuces',
   'BossaBossa',
   'Casa Bossa Nova',
@@ -54,13 +54,13 @@ export const ROUND_TRACKS = [
   'Constance',
   'Machinations',
   'Hidden Agenda',
-  'Volatile Reaction',
-  'Movement Proposition',
+  'Spy Groove',
+  'Kool Kats',
   'Brain Dance',
   'Envision',
   'Investigations',
-  'Cipher',
-  'Laserpack',
+  'On the Ground',
+  'Impending Boom',
 ];
 
 function parseArgs(argv) {

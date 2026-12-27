@@ -25,7 +25,7 @@ Todas as 40 faixas abaixo são licenciadas sob **Creative Commons: By Attributio
 13. *"George Street Shuffle"* — Kevin MacLeod (incompetech.com)
 14. *"Night in Venice"* — Kevin MacLeod (incompetech.com)
 15. *"Cool Vibes"* — Kevin MacLeod (incompetech.com)
-16. *"Backed Vibes (clean)"* — Kevin MacLeod (incompetech.com)
+16. *"Hep Cats"* — Kevin MacLeod (incompetech.com)
 17. *"Deuces"* — Kevin MacLeod (incompetech.com)
 18. *"BossaBossa"* — Kevin MacLeod (incompetech.com)
 19. *"Casa Bossa Nova"* — Kevin MacLeod (incompetech.com)
@@ -45,13 +45,13 @@ Todas as 40 faixas abaixo são licenciadas sob **Creative Commons: By Attributio
 11. *"Constance"* — Kevin MacLeod (incompetech.com)
 12. *"Machinations"* — Kevin MacLeod (incompetech.com)
 13. *"Hidden Agenda"* — Kevin MacLeod (incompetech.com)
-14. *"Volatile Reaction"* — Kevin MacLeod (incompetech.com)
-15. *"Movement Proposition"* — Kevin MacLeod (incompetech.com)
+14. *"Spy Groove"* — Kevin MacLeod (incompetech.com)
+15. *"Kool Kats"* — Kevin MacLeod (incompetech.com)
 16. *"Brain Dance"* — Kevin MacLeod (incompetech.com)
 17. *"Envision"* — Kevin MacLeod (incompetech.com)
 18. *"Investigations"* — Kevin MacLeod (incompetech.com)
-19. *"Cipher"* — Kevin MacLeod (incompetech.com)
-20. *"Laserpack"* — Kevin MacLeod (incompetech.com)
+19. *"On the Ground"* — Kevin MacLeod (incompetech.com)
+20. *"Impending Boom"* — Kevin MacLeod (incompetech.com)
 
 ### Como baixar/atualizar as trilhas no seu servidor
 ```bash
