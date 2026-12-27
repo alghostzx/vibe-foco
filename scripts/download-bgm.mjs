@@ -145,7 +145,7 @@ async function downloadAndProcessTrack({ scene, index, piece, outDir, force, use
           '-metadata',
           'artist=Kevin MacLeod (incompetech.com)',
           '-metadata',
-          'comment=Licensed under Creative Commons: By Attribution 4.0 License (http://creativecommons.org/licenses/by/4.0/)',
+          'comment=Licensed under Creative Commons: By Attribution 4.0 License (https://creativecommons.org/licenses/by/4.0/). Modified from original: loudness-normalized to -16 LUFS (EBU R128) and re-encoded to 128 kbps MP3 via FFmpeg.',
           normTmp,
         ],
         { maxBuffer: 4 * 1024 * 1024 },
@@ -219,9 +219,13 @@ async function main() {
 
   const creditLines = [
     'Vibe-Foco — Créditos das Trilhas Instrumentais (CC BY 4.0)',
-    'Todas as faixas abaixo são de Kevin MacLeod (incompetech.com)',
+    'Todas as faixas abaixo são de Kevin MacLeod (https://incompetech.com)',
+    'Catálogo original: https://incompetech.com/music/royalty-free/music.html',
     'Licensed under Creative Commons: By Attribution 4.0 License',
-    'http://creativecommons.org/licenses/by/4.0/',
+    'https://creativecommons.org/licenses/by/4.0/',
+    ffmpegAvailable
+      ? 'Modificações (CC BY 4.0 §3(a)(1)(B)): arquivos originais normalizados em loudness EBU R128 (-16 LUFS, TP -1.5 dB, LRA 11) e recodificados para MP3 128 kbps via FFmpeg, sem alterações musicais.'
+      : 'Modificações: nenhuma (arquivos originais preservados com --no-normalize / sem FFmpeg).',
     '',
     '=== LOBBY (Jazz / Lounge / Sala de Espera) ===',
     ...results.filter((r) => r.scene === 'lobby').map((r) => `- "${r.title}" (${r.filename})`),

@@ -5,9 +5,10 @@
 O script [`scripts/download-bgm.mjs`](scripts/download-bgm.mjs) baixa e normaliza 40 faixas instrumentais (20 para o Lobby/Espera e 20 para as Rodadas) do catálogo oficial de **Kevin MacLeod (incompetech.com)**.
 
 Todas as 40 faixas abaixo são licenciadas sob **Creative Commons: By Attribution 4.0 License (CC BY 4.0)**:
-> Music by **Kevin MacLeod** (<https://incompetech.com>)  
+> Music by **Kevin MacLeod** (<https://incompetech.com> — catálogo original em <https://incompetech.com/music/royalty-free/music.html>)  
 > Licensed under Creative Commons: By Attribution 4.0 License  
-> <https://creativecommons.org/licenses/by/4.0/>
+> <https://creativecommons.org/licenses/by/4.0/>  
+> **Indicação de modificações (CC BY 4.0, Seção 3(a)(1)(B)):** os arquivos originais baixados pelo script são processados por padrão com normalização de volume/loudness EBU R128 (`ffmpeg -af loudnorm=I=-16:TP=-1.5:LRA=11`) e recodificados em MP3 a 128 kbps para uniformidade de volume durante o jogo, sem cortes nem alterações de composição, andamento ou arranjo. Caso prefira manter os arquivos originais intactos, execute o script com `--no-normalize`.
 
 ### Lobby / Sala de Espera (Jazz, Lounge & Bossa Nova — 20 faixas)
 1. *"Lobby Time"* — Kevin MacLeod (incompetech.com)
