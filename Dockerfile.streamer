@@ -13,7 +13,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-noto-color-emoji \
     fonts-liberation \
     ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /etc/chromium/policies/managed \
+    && printf '{"TranslateEnabled":false,"BrowserSignin":0,"DefaultNotificationsSetting":2,"PromotionalTabsEnabled":false}\n' > /etc/chromium/policies/managed/vibe-foco.json
 
 WORKDIR /app
 COPY packages/streamer/package.json ./package.json

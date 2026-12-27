@@ -230,7 +230,21 @@ class StreamSession {
       // 3. Launch Chromium in kiosk mode pointed at internal TV renderer URL
       this.stageLabel = `Abrindo sala ${this.code} no Chromium (${this.resolution.toUpperCase()})...`;
       this.broadcastStatus();
-      fs.mkdirSync(this.chromeProfileDir, { recursive: true });
+      const defaultProfileDir = path.join(this.chromeProfileDir, 'Default');
+      fs.mkdirSync(defaultProfileDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(defaultProfileDir, 'Preferences'),
+        JSON.stringify({
+          translate: { enabled: false },
+          intl: { accept_languages: 'pt-BR,pt' },
+          browser: { check_default_browser: false },
+        }),
+        'utf8',
+      );
+
+      // Chromium --window-size is in CSS DIP pixels (physical = windowSize * scale)
+      const logicalWidth = Math.round(width / scale);
+      const logicalHeight = Math.round(height / scale);
 
       const chromeArgs = [
         '--no-sandbox',
@@ -250,7 +264,7 @@ class StreamSession {
         '--autoplay-policy=no-user-gesture-required',
         '--kiosk',
         '--window-position=0,0',
-        `--window-size=${width},${height}`,
+        `--window-size=${logicalWidth},${logicalHeight}`,
         `--force-device-scale-factor=${scale}`,
         `--user-data-dir=${this.chromeProfileDir}`,
         '--hide-scrollbars',
