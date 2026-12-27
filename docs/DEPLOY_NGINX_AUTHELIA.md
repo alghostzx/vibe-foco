@@ -1,9 +1,10 @@
 # Deploy em Produção: Debian + Nginx + Certbot + Authelia
 
 Este guia cobre a hospedagem do **Vibe-Foco** em um subdomínio público (ex.: `foco.seudominio.com`) com:
-- O jogo acessível diretamente sem login para a TV e celulares;
-- O painel **`/admin`** (incluindo `/admin/api/*`) protegido pelo **Authelia** no Nginx;
-- TLS via **Certbot** e suporte completo a **WebSockets (Socket.IO)**.
+- O jogo acessível diretamente sem login para a TV (incluindo redirecionamento automático pelo app para `/tv-ancient` em Smart TVs antigas — sem precisar de regra extra no Nginx) e celulares;
+- O painel **`/admin`** (incluindo `/admin/api/*`, cache, coleções e Fábrica IA) protegido pelo **Authelia** no Nginx;
+- TLS via **Certbot**, suporte completo a **WebSockets (Socket.IO)** e streaming de áudio com **HTTP Range (`206`)**;
+- Chave da API Gemini isolada em arquivo de segredos fora do repositório (`chmod 400`).
 
 ---
 
@@ -12,27 +13,64 @@ Este guia cobre a hospedagem do **Vibe-Foco** em um subdomínio público (ex.: `
 No seu servidor Debian:
 
 ```bash
-mkdir -p /opt/vibe-foco/data/images
+mkdir -p /opt/vibe-foco/data/images /opt/vibe-foco/data/audio /opt/vibe-foco/data/cache/images /opt/vibe-foco/data/factory
 cd /opt/vibe-foco
 
-# Baixe o docker-compose.yml e crie o .env
-cat <<'EOF' > .env
-APP_ORIGIN=https://foco.seudominio.com
-ROOM_TTL_HOURS=4
-MAX_CONCURRENT_ROOMS=20
-MAX_DEVICES_PER_ROOM=30
-ADMIN_PASSWORD=
-EOF
+# (Opcional) Baixe as 40 faixas instrumentais CC BY 4.0 normalizadas (-16 LUFS)
+node scripts/download-bgm.mjs --out /opt/vibe-foco/data/audio
 
-docker compose pull
-docker compose up -d
+# (Opcional) Guarde a chave do Gemini em um arquivo de segredos restrito (fora do git)
+mkdir -p ~/.secrets && chmod 700 ~/.secrets
+echo 'GEMINI_API_KEY=sua_chave_aqui' > ~/.secrets/vibe-foco.env
+chmod 400 ~/.secrets/vibe-foco.env
 ```
 
-Verifique se o container responde localmente:
+Crie seu `compose.yaml` (ou use o `docker-compose.yml` do repositório + `.env` / `env_file`):
+
+```yaml
+services:
+  vibe-foco:
+    image: ghcr.io/alghostzx/vibe-foco:latest
+    container_name: vibe-foco
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    env_file:
+      - /home/seu-usuario/.secrets/vibe-foco.env # opcional (Fábrica IA)
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      APP_ORIGIN: "https://foco.seudominio.com"
+      TRUST_PROXY: "1"
+      DATA_DIR: "/data"
+      IMAGES_DIR: "/data/images"
+      AUDIO_DIR: "/data/audio"
+      IMAGE_CACHE_DIR: "/data/cache/images"
+      FACTORY_DIR: "/data/factory"
+      ENABLE_IMAGE_WARMUP: "true"
+      ROOM_TTL_HOURS: "4"
+      MAX_CONCURRENT_ROOMS: "20"
+      MAX_DEVICES_PER_ROOM: "30"
+      ADMIN_PASSWORD: ""
+      GEMINI_TEXT_MODEL: "gemini-4-neon"
+      GEMINI_IMAGE_MODEL: "gemini-nano-banana-3"
+    volumes:
+      - /opt/vibe-foco/data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+```
+
+Suba e valide o healthcheck:
 
 ```bash
+docker compose pull && docker compose up -d
 curl -fsS http://127.0.0.1:3000/health
 ```
+
+> **Dica de permissões:** o container roda como `USER node` (não-root). Certifique-se de que os diretórios de `/data/images`, `/data/audio` (leitura) e `/data`, `/data/cache/images`, `/data/factory` (escrita) estejam acessíveis pelo container.
 
 ---
 
@@ -71,6 +109,7 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
     }
 
     # 2. Socket.IO (WebSockets com upgrade e timeout longo)
@@ -83,11 +122,21 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
     }
 
-    # 3. Jogo público (TV, celulares e assets)
+    # 3. Assets estáticos fingerprinted do Vite + mídia
+    location /assets/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # 4. Jogo público (TV moderna, /tv-ancient, celulares, imagens WebP e áudio Range)
     location / {
         proxy_pass http://127.0.0.1:3000;
         proxy_http_version 1.1;
@@ -99,7 +148,7 @@ server {
 }
 ```
 
-Ative o site e emita/valide o certificado com Certbot:
+Ative o site e valide a sintaxe:
 
 ```bash
 sudo ln -s /etc/nginx/sites-available/vibe-foco.conf /etc/nginx/sites-enabled/
@@ -130,4 +179,4 @@ cd /opt/vibe-foco
 docker compose pull && docker compose up -d
 ```
 
-As salas ativas salvas em `/opt/vibe-foco/data/vibe-foco.db` são preservadas automaticamente e qualquer rodada em andamento volta pausada com segurança.
+As salas ativas salvas em `/opt/vibe-foco/data/vibe-foco.db`, as coleções de imagens, o cache WebP e as trilhas de áudio são preservados automaticamente, e qualquer rodada em andamento volta pausada com segurança.

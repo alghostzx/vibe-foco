@@ -1,173 +1,106 @@
-# Plano do Jogo Vibe-Foco (Auto-hospedado)
+# Especificação do Jogo Vibe-Foco (Auto-hospedado)
 
 ## 1. Arquitetura Geral
 
-* **Stack Técnico:** Monolito TypeScript (`shared/`, `client/`, `server/`) empacotado em **1 único container Docker** (`non-root`):
-  * **Frontend:** React + TypeScript + Vite + Tailwind CSS + Framer Motion (100% `pt-BR`).
-  * **Backend:** Node.js + Fastify + Socket.IO (fonte da verdade no servidor, servindo também o build estático do frontend).
-  * **Persistência:** SQLite em volume Docker (`/data`) persistindo o estado das salas ativas (sobrevive a restart do container), com descarte automático ao encerrar a sala ou atingir o TTL de inatividade (**4 horas** por padrão, configurável via variável de ambiente).
+* **Stack Técnico:** Monolito TypeScript (`packages/shared`, `packages/client`, `packages/server`) empacotado em **1 único container Docker** multi-arch (`linux/amd64` e `linux/arm64`, usuário `non-root`):
+  * **Frontend Moderno:** React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + Framer Motion (100% `pt-BR`).
+  * **Frontend Clássico (`/tv-ancient`):** Cliente leve dedicado em **ES5 + CSS3 puro** (zero `@layer`, `oklch`, `flex gap`, `backdrop-filter` ou ES2020+), servido diretamente pelo app com redirecionamento automático para navegadores antigos de Smart TVs (ex.: Samsung Tizen 5.0 / Chrome 63).
+  * **Backend:** Node.js 22 + Fastify + Socket.IO + Sharp (cache de miniaturas e downsamples WebP/JPEG) + Google Gemini API opcional (Fábrica de Imagens IA 4K no `/admin`).
+  * **Persistência:** SQLite WAL em volume Docker (`/data/vibe-foco.db`) persistindo o estado das salas ativas (sobrevive a restart do container), com descarte automático ao encerrar a sala ou atingir o TTL de inatividade (**4 horas** por padrão, configurável).
 * **Hospedagem e Segurança (Subdomínio público via Nginx + Certbot HTTPS):**
-  * `trust proxy` habilitado para respeitar o IP real via Nginx do Debian.
-  * Criação de sala aberta com **código alfanumérico de 6 caracteres** (alfabeto sem caracteres ambíguos como `0/O/1/I/L`), *rate-limit* por IP, teto global de salas simultâneas e expiração automática (TTL).
-  * Tokens criptográficos aleatórios por TV e por aparelho; toda ação de anfitrião é validada no servidor.
-  * Headers de segurança (`Helmet`/CSP), CORS restrito ao domínio configurado, sanitização anti-XSS e *rate-limit* para entrada, envio de palavras e emotes.
-* **Tela Principal (TV):** Display 100% passivo após selecionar o modo televisão (apenas um botão discreto de **tela cheia** no canto, com redimensionamento inteligente para espelhamento de tela em diferentes proporções) e **zero controles de volume no app** (volume 100% controlado pelo controle remoto da própria TV).
-  * **Reconexão da TV:** Identificador local (cookie/`localStorage`) para reconexão automática caso recarregue ou perca a rede, além de um botão de **reconectar / recuperar sessão** usando o próprio código alfanumérico de **6 caracteres** como fallback.
-* **Clientes (Celulares):** Acessam o mesmo endereço web para criar/configurar a sala (se anfitrião) e enviar respostas, com botão de **tela cheia** e redimensionamento inteligente via `visualViewport` acompanhando o aparecimento/desaparecimento do teclado virtual.
-* **Painel Admin (`/admin`):** Bloco separado concentrado estritamente sob `/admin` e `/admin/api/*` (protegido por **Authelia no Nginx**, com suporte opcional a senha interna via variável de ambiente `ADMIN_PASSWORD` caso hospedado sem Authelia). Permite listar salas ativas/ociosas, encerrar sessões zumbis e recarregar a pasta de imagens sem reiniciar o container.
+  * `TRUST_PROXY` habilitado para respeitar o IP real via Nginx.
+  * Criação de sala aberta com **código alfanumérico de 6 caracteres** (alfabeto sem ambiguidade: `0/O/1/I/L` excluídos), *rate-limit* por IP, teto global de salas simultâneas e expiração automática (TTL).
+  * Tokens criptográficos aleatórios de 256 bits por TV e por aparelho; toda ação de anfitrião é validada no servidor.
+  * Headers de segurança (`Helmet`/CSP), CORS restrito a `APP_ORIGIN`, sanitização anti-XSS, proteção contra *path traversal* e *rate-limit* para entrada, envio de palavras e reações.
+* **Tela Principal (TV):** Display 100% passivo após selecionar o modo televisão (apenas um botão discreto de **tela cheia somente com ícone**, escala proporcional independente de DPI para 720p/1080p/4K, redimensionamento adaptativo para espelhamento e `WakeLock`) e **zero controles de volume no app** (volume 100% no controle remoto da TV; apenas um aviso clicável temporário caso o navegador bloqueie autoplay após recarregar direto na sala).
+  * **Modo Performance da TV:** ativado automaticamente quando detectado navegador de Smart TV ou hardware restrito, e alternável a qualquer momento pelo Anfitrião via switch único na aba **Opções**. Desativa `backdrop-filter`, sombras pesadas, gradientes complexos e loops ociosos, simplifica emojis flutuantes para movimento puro em X/Y, pula a roleta rápida de letras e troca o marquee de prêmios por blocos paginados.
+  * **Reconexão da TV:** `localStorage` para reconexão automática caso recarregue ou perca a rede, além de recuperação manual por código de 6 caracteres.
+* **Clientes (Celulares):** Acessam o mesmo endereço web com botão de **tela cheia apenas com ícone**, `WakeLock` e redimensionamento inteligente via `visualViewport` acompanhando o teclado virtual sem cortar o campo de texto.
+* **Painel Admin (`/admin`):** Isolado estritamente sob `/admin` e `/admin/api/*` (protegido por **Authelia no Nginx**, com suporte opcional a `ADMIN_PASSWORD`). Permite listar/encerrar salas, inspecionar e reconstruir o cache de miniaturas/downsample, navegar/renomear/excluir coleções e imagens com lightbox, recarregar `/data/images` ao vivo e operar a **Fábrica de Imagens IA 4K**.
 
 ## 2. Entrada, Sala e Sessões
 
-* **Código e QR Code:** Ao entrar no modo televisão, a TV exibe um código **alfanumérico de 6 caracteres** (ex.: `A7K9M2`) e um **QR Code** com a URL direta da sessão.
-* **Entrada manual:** Jogadores podem abrir o site, escolher o modo jogador e digitar o código de 6 caracteres.
-* **Sem lista pública:** O servidor não exibe lista de salas ativas.
-* **Anfitrião:** O primeiro cliente a se conectar ao código de 6 caracteres torna-se o dono da sessão. Ele **é um jogador normal** dentro de uma equipe; a diferença é uma simbologia que remete a **juiz/autoridade** (como estrela de xerife, quepe de policial ou similar — **sem coroa**) para acessar os controles de gerenciamento e conduzir os momentos entre rodadas.
+* **Código e QR Code:** Ao entrar no modo televisão, a TV exibe o código **alfanumérico de 6 caracteres** (ex.: `A7K9M2`) e um **QR Code** com a URL direta da sessão (gerado no cliente na TV moderna e via `GET /api/rooms/:code/qr.svg` no `/tv-ancient`).
+* **Entrada manual:** Jogadores podem abrir o site e digitar o código de 6 caracteres.
+* **Sem lista pública:** O servidor nunca expõe lista pública de salas ativas.
+* **Anfitrião:** O primeiro cliente a se conectar torna-se o anfitrião. Ele **joga normalmente** em uma equipe e é identificado por uma **estrela de xerife ⭐** (sem coroa).
 * **Fluxo de entrada do celular:**
-  1. Escolher **1 ícone** (vinculado ao aparelho).
-  2. Informar a **quantidade** e os **nomes dos jogadores** que respondem por aquele aparelho.
-  3. Escolher em qual das duas equipes disponíveis entrar (como a composição das equipes já é pública na TV, não é necessário mostrar mais detalhes nessa etapa).
+  1. Escolher **1 ícone** (vinculado ao aparelho — 24 opções).
+  2. Informar os **nomes dos jogadores** (1 a 8 pessoas) que respondem por aquele aparelho.
+  3. Escolher em qual das duas equipes entrar.
 * **Entrada tardia (*Late Join*):** **Bloqueada totalmente** para novos aparelhos após o início da partida (apenas reconexão automática ou adoção de aparelho existente até o reinício da sala).
-* **Persistência, Reconexão e Adoção de Sessão Órfã (*Dangling Session*):**
-  * Sessões salvas no servidor e persistidas em SQLite (não são destruídas ao minimizar navegador, atender chamada, perder rede ou reiniciar o container).
-  * Reconexão automática para o mesmo aparelho.
-  * Ao entrar com o código sem sessão ativa no aparelho, é exibida a lista de **aparelhos desconectados** para assumir imediatamente, além de uma opção **"Forçar retomada"** para aparelhos ainda marcados como online (caso o aparelho antigo tenha travado — derrubando a conexão antiga).
-  * **Sem *guard rails* para desconexão do anfitrião:** Caso ele desconecte ou fique sem bateria, basta reconectar no mesmo aparelho ou adotar a sessão em outro (sem mecanismo automático de sucessão).
-* **Saída no meio da partida:** Permitida como opção, mas a equipe fica desfalcada (sem redistribuição automática), para desencorajar abandonos.
+* **Persistência, Reconexão e Adoção de Sessão Órfã:**
+  * Sessões persistidas em SQLite com reconexão automática em `visibilitychange` / `pageshow` (mitigando suspensões em segundo plano no iOS Safari e Android).
+  * Lista de aparelhos desconectados para adoção imediata + **"Forçar retomada"** para derrubar sessões travadas (`session:replaced`).
+* **Saída voluntária:** permitida, deixando a equipe desfalcada sem redistribuição automática.
 
 ## 3. Equipes e Jogadores
 
-* **Equipes:** Estritamente **duas equipes** de tamanho aproximadamente igual, balanceadas pela contagem de **pessoas** (não de aparelhos).
-* **Mínimo para iniciar:** Pelo menos **1 jogador em cada uma das 2 equipes** e pelo menos **1 imagem** selecionada no pool.
-* **Exibição:** Sempre que houver listagem de jogadores, os nomes aparecem **individualmente**, mas o ícone exibido é sempre o do **aparelho** onde aquele jogador está cadastrado.
-* **Pontos de entrada (Digitadores):** Um único celular pode representar 1 ou mais jogadores físicos (ex.: 1 digitador para uma equipe de 4, ou 4 digitadores dedicados).
-  * **Sem identificação individual por palavra:** O campo de texto é único e não pergunta quem digitou, para não atrasar aparelhos compartilhados.
-  * **Estatísticas por aparelho:** Pares, trios, quartetos ou qualquer quantidade de pessoas em um mesmo aparelho contam sempre como **uma única entidade** para fins de estatísticas e MVPs.
-* **Alteração de equipes:** Cabe **exclusivamente ao anfitrião** mudar jogadores de equipe — e **mudanças durante o jogo em andamento não são permitidas**.
+* **Equipes:** Estritamente **2 equipes** com **cores e nomes iniciais sorteados aleatoriamente** em duplas temáticas coerentes (ambas de uma lista "legal" ou ambas de uma lista "boba", nunca misturadas).
+* **Mínimo para iniciar:** pelo menos **1 pessoa em cada equipe** e pelo menos **1 imagem** selecionada no pool.
+* **Estatísticas por aparelho:** cada aparelho (seja 1 jogador ou um grupo compartilhando o celular) conta sempre como **uma única entidade** para MVPs e prêmios.
+* **Alteração de equipes:** exclusiva do anfitrião e permitida somente no pré-partida (`LOBBY`).
 
-## 4. Atribuições do Anfitrião
+## 4. Atribuições e Controles do Anfitrião
 
-* Definir **nome** e **cor temática** de cada equipe (azul, vermelho, verde, rosa, roxo, laranja etc., sem duplicidade entre as equipes).
-* Definir o **tempo de duração** das rodadas: presets rápidos (`60s`, `90s`, `120s`, `180s`) + valor livre entre `30s` e `300s` (padrão `120s`).
-* Escolher quais imagens (a partir da pasta montada via volume Docker, inicialmente com **12 imagens** / placeholders ricos em dev) entram no pool da partida. **O jogo não pode ter mais rodadas do que imagens disponíveis** *(futuramente poderá ter um módulo de geração de imagens por IA para remover esse limite)*.
-* Arrastar/mover jogadores (e pontos de entrada) entre equipes (apenas fora do jogo em andamento / pré-partida).
-* Decidir quando encerrar a espera e **iniciar a partida**.
-* **Pausar/retomar** o timer (exclusivo do anfitrião). **Não existe botão de encerrar a rodada antecipadamente** (para evitar cliques acidentais difíceis de desfazer).
-* **Letra e imagem da rodada:**
-  * **Letra:** Padrão por sorteio excluindo `K`, `W`, `Y` e letras já usadas, com opções de **resortear** e **escolha manual** de qualquer letra `A–Z`.
-  * **Imagem:** Sorteada aleatoriamente sem repetir a partir do pool selecionado, com opção de o anfitrião **trocar/escolher manualmente** outra imagem disponível no entre-rodadas.
-* **Conduzir a apuração:** Controlar o ritmo e decidir o status de cada palavra (aprovar, eliminar ou corrigir) na etapa pós-rodada, além de fazer os ajustes finais (*final touches*) antes da contagem.
-* **Encerrar o jogo** entre rodadas para exibir a tela de placar final / premiação na TV.
-* **Reiniciar a sala** após o fim do jogo, mantendo todos os jogadores logados de volta na tela de configuração, ou **desmantelar a sala** (encerrando a sessão e desconectando TV e celulares).
-* **Transferir o papel de anfitrião** para outro cliente conectado.
+No lobby, o celular do Anfitrião organiza os controles em 3 abas:
+1. **Equipes:** editar nomes e cores (sem duplicidade), mover aparelhos entre equipes e transferir o papel de anfitrião.
+2. **Opções:**
+   * **Duração da rodada:** presets (`60s`, `90s`, `120s`, `180s`) + slider livre entre `30s` e `300s` (padrão `120s`).
+   * **Placar entre rodadas:** **Pontos Acumulados** (`total_points`) ou **Vitórias de Rodada** (`round_wins`, +1 por vitória, 0 no empate).
+   * **Cola de regras combinadas** no lobby da TV (liga/desliga).
+   * **Qualidade das imagens na TV:** `Auto` (escolhe `720p`, `1080p` ou `4K` **exclusivamente pela resolução do viewport da TV**), `720p`, `1080p`, `4K` ou `Original`.
+   * **Modo Performance da TV:** switch único liga/desliga (mostrando badge `Auto: Smart TV` quando auto-ativado).
+3. **Imagens:** seletor organizado por **coleções/pastas** de `/data/images` (com miniaturas leves `?variant=thumb`), permitindo selecionar imagens avulsas, misturar coleções ou usar uma coleção fechada com 1 clique (*Só esta* / *+ Todas*).
 
-## 5. Interface no Pré-partida (Lobby na TV)
+Durante a partida, o Anfitrião também controla:
+* **Letra e cena da rodada:** sorteio automático (sem repetir e excluindo `K`, `W`, `Y` por padrão) ou seleção manual (`A–Z` e qualquer cena ainda não usada), acompanhando em tempo real o status de pré-carregamento da imagem na TV.
+* **Pausar/retomar** o timer (sem botão de encerrar rodada antecipadamente).
+* **Conduzir triagem (`TRIAGE`), apuração (`REVIEW`) e ajustes finais (`FINAL_TOUCHES`)** com acesso à lista completa de palavras de ambas as equipes.
+* **Avançar rodadas, encerrar partida, reiniciar sala** (mantendo todos conectados) ou **desmantelar a sala**.
 
-* **Equipes:** Quantas pessoas e quem está em cada equipe.
-* **Identidade visual:** Logotipo criativo do Vibe-Foco, cores temáticas, ícones (do aparelho) e nomes das equipes.
-* **Configurações atuais:** Exibição em tempo real das configurações selecionadas pelo anfitrião (tempo de rodada, imagens selecionadas etc.).
-* **Regras combinadas (cola opcional):** Lembrete visual sobre plural, diminutivo/aumentativo e acentuação — policiado pelos próprios jogadores, sem bloqueio automático pelo jogo.
-* **Entrada:** Código alfanumérico de 6 caracteres e QR Code para quem ainda estiver entrando.
+## 5. Coleções de Imagens, Preload e Fábrica IA 4K
 
-## 6. Início e Interface Durante a Rodada
+* **Estrutura em `/data/images`:** cada subpasta vira uma coleção (com `Coleção-de-Demonstração` populada automaticamente com 12 cenas 4:3 quando a pasta está vazia); arquivos soltos na raiz aparecem na coleção artificial **`Imagens Avulsas`**.
+* **Cache & Downsample (`ImageProcessor`):** gera sob demanda e em segundo plano variantes WebP/JPEG em `/data/cache/images`: `thumb` (400px), `eco` (720p), `hd` (1080p) e `uhd` (4K), além de `original`.
+* **Pré-carregamento progressivo na TV:** prioriza o download + decode da cena da rodada atual logo em `ROUND_PREP` (exibindo barra de progresso na TV e no celular do Anfitrião) e pré-carrega o restante em segundo plano (limitado a 2 cenas à frente em `eco` / baixa RAM / Smart TVs).
+* **Fábrica de Imagens IA 4K (`/admin`):** pipeline opcional via Google Gemini em 2 etapas (roteirista denso PT-BR + gerador de ilustração retrô 4K no estilo *hidden-object* sem contornos artificiais), suportando geração individual, sugestão de subtemas e geração em lote para coleções com revisão em staging antes de publicar (limpando automaticamente lotes vazios `0/0`).
 
-### Início da Primeira Rodada (e seguintes)
+## 6. Rodada Ativa, Pausa e *Grace Time*
 
-* Ao iniciar a partida, a **primeira rodada** segue exatamente o mesmo fluxo do entre rodadas: exibe o placar (zerado na primeira), realiza o sorteio/seleção da imagem e o sorteio/seleção da letra da rodada.
-* Em seguida, **contagem regressiva (`3, 2, 1...`)** na TV antes da imagem aparecer, com a letra em efeito em destaque para preparar os jogadores.
+* **Fluxo da rodada:** `ROUND_PREP` (placar + sorteio/preload) → `COUNTDOWN` (`3, 2, 1...`) → `PLAYING` → `GRACE_PERIOD` (5s).
+* **Tela da TV:** quadro 4:3 em destaque à esquerda (`object-contain`) + painel lateral com letra, cronômetro isolado em componente memoizado (sem re-renderizar a imagem a cada tick), placar, contagem de palavras e jogadores.
+* **Celulares:** tema claro na cor da equipe, validação em tempo real da letra inicial (normalização NFD + espaços/hífens), limite de 25 caracteres, deduplicação automática na mesma equipe e **foco/teclado mantidos abertos** ao enviar ou ao limpar palavra repetida.
+* **Pausa:** esconde a imagem na TV, pausa a música exatamente onde está e envia listas vazias para **todos** os celulares (inclusive o Anfitrião).
+* ***Grace Time* (5s):** dispara buzina na TV, oculta a imagem imediatamente, bloqueia quem estava com o campo vazio e permite até 1 envio para quem já estava digitando.
 
-### Tela Principal (TV)
+## 7. Pós-rodada: Triagem PT-BR, Apuração, Reações e Contagem
 
-* **Esquerda:** Imagem da rodada em quadro de proporção **4:3** (maior destaque), renderizada com `object-contain` e moldura/fundo temático elegante para nunca cortar detalhes importantes caso a imagem original não seja estritamente 4:3.
-* **Direita (painel lateral):**
-  * Placar das duas equipes.
-  * Quantidade de palavras submetidas por cada equipe na rodada.
-  * Letra em efeito.
-  * **Timer numérico** com mudança de cor por faixa de tempo (ex.: amarelo nos últimos ~30s, vermelho nos últimos ~10s).
-  * Indicador da **rodada atual** (sem número final fixo, limitado à quantidade de imagens disponíveis).
-  * **Lista dos jogadores** em cada equipe (nomes individuais informados na entrada, com o ícone do respectivo aparelho).
+1. **Triagem Inteligente PT-BR (`TRIAGE`, 2 estágios):**
+   * **Estágio 1A (Mesma Equipe):** agrupa potenciais duplicatas internas (plurais, diminutivos/aumentativos, compostos e erros de digitação — bloqueando falsos positivos comuns em PT-BR) para o Anfitrião manter uma ou ambas.
+   * **Estágio 1B (Entre Equipes):** agrupa variantes parecidas entre Equipe A e Equipe B para o Anfitrião decidir se são a mesma coisa (anulam-se na antimatéria) ou coisas distintas.
+2. **Apuração (`REVIEW`) e Ajustes Finais (`FINAL_TOUCHES`):**
+   * Palavras idênticas entre equipes já chegam **auto-confirmadas** (`🔗`) e pulam a fila pendente.
+   * Conferência palavra a palavra alternando a equipe inicial a cada rodada; selos na TV são puramente ícones (`✓`, `✕`, `✨`, `🔗`, `⏱`), com palavras exibidas por inteiro (quebra de linha + animação ping-pong para palavras longas) e auto-scroll centrado na palavra atual.
+   * Ações do Anfitrião: **Aprovar**, **Bloquear** ou **Corrigir** (validando letra inicial e removendo automaticamente se virar duplicata da mesma equipe).
+   * **Reações estilo Google Meet:** durante `TRIAGE`, `REVIEW` e `FINAL_TOUCHES`, jogadores não-anfitrião enviam emojis puros (`😂`, `👏`, `🤡`, `🤬`, `🔥`, `😱`, `🧠`, `💩`) que voam de forma independente na TV sem texto, moldura ou nome (em movimento puro X/Y no Modo Performance e `/tv-ancient`).
+3. **Contagem Animada (`SCORING`):**
+   * **Aniquilação de antimatéria:** pares equivalentes entre Equipe A e Equipe B se anulam (0 ponto).
+   * Palavras únicas válidas somam **+1 ponto** cada; no modo *Vitórias de Rodada*, a equipe com mais pontos na rodada ganha `+1` vitória no placar geral.
 
-### Clientes (Celulares)
+## 8. Entre Rodadas, Prêmios & Fim de Jogo
 
-* **Tema claro** com a cor temática da própria equipe.
-* Apenas a **lista de palavras já enviadas** pela equipe na rodada e o **campo de texto** em aberto.
-* **Pós-processamento, normalização e limites de entrada:**
-  * *Trim* (remoção de espaços extras nas pontas) e conversão automática para **minúsculas**.
-  * **Palavras compostas** são permitidas.
-  * **Limite máximo de caracteres** para evitar textos excessivamente longos (25 caracteres).
-  * **Normalização para validação e comparação:** Ignora acentos (NFD sem diacríticos) e normaliza espaços/hífens (`guarda-chuva` = `guarda chuva`; `árvore` vale para letra `A`; `agua` equivale a `água`), preservando o texto original digitado para exibição.
-* **Validação de letra inicial:** Bloqueia palavras que não comecem com a letra em efeito (já considerando normalização de acentos) na digitação/envio. O jogador **precisa digitar a palavra completa** (incluindo a letra inicial, ex.: `banana` na letra `B`, e não `anana`).
-* **Deduplicação automática:** Palavras equivalentes (após normalização) enviadas na mesma equipe são barradas automaticamente, avisando o segundo a digitar que a palavra já foi enviada (mesmo se quase simultâneo).
+* **Entre Rodadas (`INTER_ROUND`):** placar atualizado + **vitrine de Destaques da Rodada** (MVPs de cada equipe + prêmios temáticos como *Aurélio*, *No Apagar das Luzes*, *Mentes Conectadas*, *Mais Polêmico*, *Queridinho da Plateia*, *Eco da Equipe* etc.), pausando primeiro para celebrar o MVP e depois rolando suavemente (ou paginando no Modo Performance / `/tv-ancient`).
+* **Fim de Jogo (`GAME_OVER`):** banner de vitória ou empate épico + placar final + **vitrine de Prêmios & MVPs da Partida** (mais pontuadas, mais digitadas, digitador mais rápido/lento por CPS com mínimo de 3 palavras e prêmios especiais acumulados).
+* **Pós-partida:** Anfitrião pode **Reiniciar Sala** (mantendo todos conectados de volta ao `LOBBY`) ou **Desmantelar Sala**.
 
-### Estado de Pausa
+## 9. Áudio e Identidade Visual
 
-* Quando o anfitrião pausa o jogo:
-  * A **imagem da TV é escondida**.
-  * Toda a interface de palavras de **todos os celulares é oculta — inclusive a do anfitrião** (que vê apenas o botão de **Retomar** e controles básicos da sala), impedindo qualquer leitura ou digitação durante a pausa.
+* **Logotipo vetorial SVG** (*Kinetic Party Spotlight* com lupa e olho estilizado).
+* **SFX via Web Audio API (`AudioBuffer`):** 11 efeitos sonoros pré-carregados e decodificados uma única vez em memória (< 5 ms de latência, polifonia ilimitada).
+* **Trilhas Dinâmicas (`/data/audio/{lobby,round}`):** elemento `<audio>` único persistente pré-autorizado no gesto inicial, tocando playlists embaralhadas (40 faixas instrumentais CC BY 4.0 via `scripts/download-bgm.mjs` — 20 jazz/lounge no Lobby e 20 tensão/mistério nas Rodadas — com fallback embutido), pausa/retomada exata da mesma faixa em `PAUSED` e aviso discreto se o autoplay for bloqueado após `F5`.
 
-## 7. Pós-rodada e Apuração
+## 10. Qualidade, CI/CD e Documentação
 
-* **Fim do timer:**
-  * Dispara um **sinal sonoro alto** na TV.
-  * A **imagem desaparece** imediatamente.
-  * **Bloqueio de input e *grace time* (5 segundos):** Se o campo de texto estiver **vazio** quando o timer zerar, bloqueia na hora. Se já houver texto em andamento, permite apenas **terminar de digitar e enviar aquela única palavra** em até 5 segundos (bloqueando imediatamente após enviar ou caso apague o texto).
-* **Início da conferência:**
-  * As **listas das duas equipes ficam 100% públicas** na tela (já que não é mais possível enviar palavras).
-  * A **imagem volta a aparecer estática** na TV para servir de consulta/prova caso haja contestação (sem zoom ou recursos extras).
-  * **Celulares não-anfitrião e emotes:** Durante a conferência, os celulares que **não são o anfitrião** exibem a palavra atualmente em destaque na apuração + botões de **emotes/reações** que disparam animações flutuantes na TV para dar um clima leve e festivo (*whimsical*).
-* **Auto-confirmação de palavras idênticas:** Palavras equivalentes (após normalização) submetidas pelas **duas equipes** já chegam **automaticamente confirmadas** (`Auto-confirmada`) e são puladas na conferência palavra a palavra (indo direto para *Final Touches* se todas forem idênticas, onde ainda podem ser contestadas/alteradas pelo anfitrião).
-* **Exibição e auto-scroll na TV:** As palavras na tela de conferência/resultados aparecem **por inteiro** (com quebra de linha natural, e efeito de deslizar de um lado para o outro em palavras únicas compridas demais que não cabem nem com quebra de linha), e a lista rola automaticamente acompanhando a palavra atualmente em conferência pelo anfitrião.
-* **Ordem de conferência:** Passagem **palavra a palavra** pelas palavras pendentes, alternando a cada rodada qual equipe é conferida primeiro. (Se não houver nenhuma palavra enviada na rodada, pula direto para o resumo entre rodadas).
-* **Controle da apuração:** O ritmo e as decisões ficam integralmente a cargo do **anfitrião** (para ambas as equipes), que visualiza também a **lista completa das palavras de ambas as equipes** no próprio celular durante toda a conferência para facilitar a checagem de repetições, plurais e variações.
-* **Ações e selos visuais por palavra:**
-  * **Aprovar** → recebe selo **Aprovada**.
-  * **Eliminar** → recebe selo **Bloqueada** (descarta palavra contestada ou inválida).
-  * **Corrigir** → edita erro de digitação (ex.: `esfer` → `esfera`), **exigindo que a palavra corrigida continue começando com a letra da rodada**, e recebe selo **Corrigida e Aprovada**.
-    * *Duplicata pós-correção:* Se após a correção a palavra ficar equivalente (após normalização) a outra já existente na **mesma equipe**, ela é **apagada** com uma mensagem de aviso de *palavra duplicada*.
-* **Ajustes finais (*Final Touches*):** Ao terminar de passar por todas as palavras, há uma etapa rápida onde o anfitrião visualiza as listas completas e pode voltar a qualquer palavra anterior para bloquear, aprovar ou corrigir novamente antes de acionar a contagem.
-* **Contagem de placar animada (pós-conferência):**
-  * Acontece **somente depois** da conferência e dos ajustes finais.
-  * **Aniquilação de antimatéria:** Palavras equivalentes (após normalização) enviadas pelas duas equipes se encontram e se autodestroem em uma animação de aniquilação (0 ponto).
-  * Sobram apenas as palavras únicas e válidas de cada lado, somando **1 ponto** cada de forma animada.
-* **Feedback audiovisual:** Efeitos visuais e sonoros claros na TV ao aprovar, eliminar ou anular palavras repetidas.
-* **Regra de pontuação:**
-  * Questões de idioma (plural, diminutivo, palavras compostas etc.) ficam sob **policiamento manual dos jogadores**, sem monitoramento automático.
-
-## 8. Entre Rodadas e Fim de Jogo
-
-* **Resumo entre rodadas (TV):**
-  * Pontos ganhos na rodada atual + placar acumulado lado a lado.
-  * Opcional: destaque de MVP de cada equipe na rodada.
-  * Exibição da próxima letra selecionada ou **sorteio animado estilo roleta** (e seleção/sorteio da próxima imagem do pool).
-* **Fim de jogo (TV):**
-  * Tela de premiação / placar final acionada pelo anfitrião entre rodadas.
-  * **Empates são aceitáveis** (exibidos normalmente na tela final).
-  * **Painel geral de estatísticas e MVPs da partida:**
-    * Maior quantidade de palavras digitadas.
-    * Maior quantidade de palavras pontuadas.
-    * **Digitador mais rápido:** maior média de **caracteres por segundo (CPS)** medidos entre a 1ª tecla digitada no campo e o envio de cada palavra (exigindo mínimo de **3 palavras** enviadas na partida).
-    * **Digitador mais lento:** menor média de **CPS** sob a mesma regra (mínimo de **3 palavras** enviadas na partida).
-    * *Regra de exibição:* Pares, trios, quartetos ou mais pessoas em um mesmo aparelho contam sempre como **uma única entidade** nas estatísticas (exibindo o grupo/ícone daquele aparelho).
-* **Reinício de partida:** Opção para o anfitrião voltar todos os jogadores já logados para a **tela de configuração de partida** (pré-partida), permitindo rebalancear equipes e mudar regras sem que ninguém precise se reconectar.
-
-## 9. Identidade Visual, Logotipo, Áudio e Vibe (Jackbox-like)
-
-* **Logotipo e direção estética:** Logotipo criativo proprietário do Vibe-Foco integrado a uma interface bem vívida, animada e festiva, com energia de *party game* estilo **Jackbox**.
-* **Animações:** Transições e animações expressivas em todo o fluxo (entrada de jogadores, roleta, contagem regressiva, aniquilação de palavras repetidas, pontuação, emotes na conferência, revelação de MVPs etc.).
-* **Trilha sonora dinâmica e SFX:**
-  * **Entre rodadas / Lobby:** Músicas festivas.
-  * **Durante as rodadas:** Músicas tensas de timer acompanhando a contagem regressiva.
-  * **Efeitos sonoros:** Sinais claros para fim de timer, aprovações, eliminações, anulações na apuração e emotes.
-  * **Origem:** Áudios de bibliotecas de domínio público / CC0 (com fallback para geração por IA/API ou síntese caso necessário).
-
-## 10. Engenharia, Qualidade, CI/CD e Documentação
-
-* **Testes Automatizados Abrangentes:**
-  * Testes unitários (regras de normalização, motor de estado/FSM, cálculo de CPS/MVPs, aniquilação de antimatéria, deduplicação, rate-limit, gerador de códigos).
-  * Testes de integração (API REST, rotas `/admin/api/*`, persistência e recuperação SQLite, eventos Socket.IO multi-cliente simulando TV + anfitrião + jogadores + pausa + *grace time* + adoção de sessão órfã + reconexão).
-  * Testes End-to-End (Playwright) exercitando fluxos completos com navegador real (TV + múltiplos celulares + apuração + contagem + reinício + admin).
-* **Publicação de Imagem Docker (GHCR):**
-  * `Dockerfile` multi-stage otimizado (`non-root`, healthcheck, volumes `/data` e `/data/images`) + `docker-compose.yml` de produção e desenvolvimento.
-  * Workflow GitHub Actions (`.github/workflows/ci-publish.yml`) rodando lint, typecheck, testes automatizados e publicando imagem multi-arch (`linux/amd64`, `linux/arm64`) no **GitHub Container Registry (`ghcr.io/alghostzx/vibe-foco`)** via `GITHUB_TOKEN`.
-* **Documentação Rica:**
-  * `README.md` completo (apresentação visual com logotipo, início rápido local e Docker, variáveis de ambiente, guia de imagens/áudios, guia de deploy com **Nginx + Certbot + Authelia** para `/admin`, troubleshooting).
-  * Documentação técnica em `docs/` (arquitetura e diagrama de estados, protocolo WebSocket, guia de segurança, guia de contribuição e testes).
+* **Testes Automatizados:** 18 suítes Vitest (91 testes unitários e de integração) + 3 suítes Playwright E2E (partida completa, triagem PT-BR 2 estágios + preload + coleções, e redirecionamento automático Tizen Chrome 63 → `/tv-ancient`).
+* **CI/CD no GitHub Actions (`.github/workflows/ci-publish.yml`):** roda lint, typecheck, cobertura, E2E e publica imagem multi-arch nativa (`linux/amd64` + `linux/arm64`) em `ghcr.io/alghostzx/vibe-foco`, ignorando alterações exclusivamente de documentação ou arquivos que não influenciam a imagem do container (`paths-ignore`).

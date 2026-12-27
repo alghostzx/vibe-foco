@@ -18,20 +18,29 @@
 
 O **Vibe-Foco** é um jogo de festa em equipe auto-hospedado (inspirado em jogos de encontrar palavras em cenas ilustradas + a energia festiva de **Jackbox**):
 
-- **Tela Principal na TV (`/tv`):** 100% passiva após abrir a sala. Exibe código alfanumérico de 6 caracteres + QR Code, lobby ao vivo, cena 4:3 em destaque com painel lateral, contagem `3, 2, 1...`, apuração pública com emotes flutuantes, **aniquilação de antimatéria** para palavras repetidas entre equipes, resumo entre rodadas e painel de MVPs. Trilha sonora dinâmica + SFX com volume 100% no controle remoto da TV.
-- **Celulares (`/join/:code`):** Entram via QR Code ou código manual, escolhem ícone do aparelho, informam 1 ou mais nomes de jogadores compartilhando o aparelho e entram em uma das 2 equipes. O primeiro aparelho conectado vira o **Anfitrião** (insígnia estrela de xerife ⭐ — sem coroa), jogando normalmente enquanto conduz configurações, pausas, letras e apuração.
-- **Painel Admin (`/admin`):** Isolado estritamente sob `/admin` e `/admin/api/*` para proteger facilmente com **Authelia no Nginx**, permitindo encerrar salas zumbis e recarregar o volume de imagens sem reiniciar o container.
+- **Tela Principal na TV (`/tv` e `/tv-ancient`):** 100% passiva após abrir a sala, com escala proporcional independente de DPI (mesma proporção visual em 720p, 1080p e 4K), botão discreto de tela cheia (apenas ícone) e **zero controles de volume no app**. Inclui **Modo Performance da TV** (auto-ativado em Smart TVs e alternável em 1 clique pelo Anfitrião) e um cliente clássico dedicado **`/tv-ancient`** (ES5 + CSS3 puro) com **redirecionamento automático pelo próprio app** para Smart TVs antigas (ex.: Samsung Tizen 5.0 / Chrome 63).
+- **Celulares (`/join/:code` e `/play/:code`):** Entram via QR Code ou código manual de 6 caracteres, escolhem ícone do aparelho, informam 1 ou mais nomes de jogadores compartilhando o aparelho e escolhem a equipe. O primeiro aparelho conectado vira o **Anfitrião** (insígnia estrela de xerife ⭐ — sem coroa), jogando normalmente enquanto conduz as abas **Equipes**, **Opções** e **Imagens**, pausas, letras, triagem e apuração.
+- **Painel Admin (`/admin`):** Isolado estritamente sob `/admin` e `/admin/api/*` para proteger facilmente com **Authelia no Nginx**. Gerencia salas ativas, cache de miniaturas/downsample em WebP/JPEG, coleções em pastas com lightbox/renomeação/exclusão e a **Fábrica de Imagens IA 4K** (Gemini em 2 etapas com revisão em staging).
 
 ---
 
-## Destaques de Gameplay & Segurança
+## Destaques de Gameplay, Performance & Segurança
 
-- **Normalização inteligente:** acentos e hífens são normalizados automaticamente na validação de letra inicial, deduplicação na mesma equipe e aniquilação de antimatéria (`árvore` vale para `A`; `água` = `agua`; `guarda-chuva` = `guarda chuva`), preservando o texto original digitado na tela.
-- **Pausa à prova de trapaça:** quando o anfitrião pausa, a imagem desaparece da TV e o servidor deixa de projetar qualquer palavra para **todos** os celulares — inclusive o do anfitrião.
-- ***Grace Time* de 5 segundos:** ao zerar o timer, quem estava com o campo vazio é bloqueado na hora; quem já estava digitando tem 5s extras para terminar e enviar apenas aquela única palavra.
-- **Apuração festiva + *Final Touches*:** conferência palavra a palavra (alternando equipe inicial a cada rodada) com selos *Aprovada*, *Bloqueada* e *Corrigida e Aprovada*, emotes animados dos jogadores na TV e revisão final antes da contagem.
-- **Persistência SQLite + Adoção de Sessão Órfã:** sobrevive a recarregamentos, troca de celular e até restart do container Docker (com adoção direta de aparelhos desconectados e *Forçar Retomada* para aparelhos travados).
-- **Pronto para subdomínio público sem Authelia no jogo:** código de 6 caracteres alfanuméricos sem ambiguidade (`0/O/1/I/L` excluídos), *rate-limit* por IP/socket, teto de salas, TTL automático (4h), tokens criptográficos de 256 bits, Helmet/CSP, CORS restrito e container `non-root`.
+- **Nomes e cores iniciais aleatórios:** cada nova sala sorteia 2 cores distintas e 2 nomes combinando no mesmo tom (ambos "legais" ou ambos "bobos", sem misturar), totalmente editáveis pelo Anfitrião no lobby.
+- **Placar configurável entre rodadas:** o Anfitrião escolhe na aba **Opções** entre **Pontos Acumulados** (soma todos os pontos únicos) ou **Vitórias de Rodada** (+1 vitória para quem vencer cada rodada; empate = 0).
+- **Coleções por pastas + Downsample & Preload 4K:** subpastas em `/data/images` aparecem como coleções (com `Coleção-de-Demonstração` padrão e coleção artificial `Imagens Avulsas` para arquivos soltos). O servidor gera variantes WebP/JPEG (`thumb`, `eco`, `hd`, `uhd`, `original`), e o modo `Auto` da TV escolhe a resolução **exclusivamente pelo viewport da TV** (mantendo 4K em TVs 4K mesmo antigas, com pré-carregamento progressivo e janela reduzida em baixa RAM).
+- **Normalização inteligente & teclado ágil no celular:** acentos e hífens são normalizados (`árvore` vale para `A`; `água` = `agua`; `guarda-chuva` = `guarda chuva`). Enviar uma palavra (ou tentar repetir uma já enviada) mantém o teclado virtual aberto sem perder o foco do campo, com ajuste automático via `visualViewport`.
+- **Pausa à prova de trapaça:** quando o anfitrião pausa, a imagem desaparece da TV, a música pausa exatamente onde está (retomando do mesmo segundo ao despausar) e o servidor zera as listas de palavras enviadas para **todos** os celulares — inclusive o do anfitrião.
+- ***Grace Time* de 5 segundos:** ao zerar o timer, quem estava com o campo vazio bloqueia na hora; quem já digitava tem 5s extras para concluir e enviar aquela única palavra.
+- **Triagem PT-BR em 2 estágios (`TRIAGE`) + Apuração (`REVIEW`) + *Final Touches*:**
+  - *Estágio 1A (Mesma Equipe):* detecta plurais, diminutivos/aumentativos, compostos e erros de digitação dentro da mesma equipe (`roda` vs `rodinha`).
+  - *Estágio 1B (Entre Equipes):* compara variantes parecidas entre equipes (`roda` vs `roda da bicicleta`) somente após o fim da rodada, sem vazar palavras durante o jogo.
+  - Palavras idênticas entre equipes já vêm **auto-confirmadas** (`🔗`); selos na TV são puramente ícones (`✓`, `✕`, `✨`, `🔗`, `⏱`), com quebra de linha / ping-pong para palavras longas e auto-scroll acompanhando a palavra em destaque.
+  - Durante triagem e apuração, não-anfitriões disparam **reações em emojis puros estilo Google Meet** (`😂`, `👏`, `🤡`, `🤬`, `🔥`, `😱`, `🧠`, `💩`) sem texto, moldura ou autor.
+- **Prêmios ricos & vitrine com auto-scroll / paginação:** além dos MVPs clássicos (mais pontuadas, mais digitadas, digitador mais rápido/lento por CPS), o jogo premia *Aurélio*, *No Apagar das Luzes*, *Mentes Conectadas*, *Mais Polêmico*, *Queridinho da Plateia*, *Eco da Equipe* e mais — pausando primeiro nos MVPs e depois rolando suavemente (ou paginando a cada 5,5s no Modo Performance / `/tv-ancient`).
+- **Áudio estável para TV:** 11 efeitos sonoros pré-decodificados via Web Audio API (`AudioBuffer`, polifonia ilimitada e <5 ms de latência) + trilha dinâmica embaralhada de `/data/audio/{lobby,round}` (20+20 faixas instrumentais CC BY 4.0) tocando em um único `<audio>` persistente, com aviso discreto para desbloquear caso o navegador bloqueie autoplay após `F5`.
+- **Persistência SQLite + Adoção de Sessão Órfã + Desmantelar Sala:** sobrevive a recarregamentos, troca de celular (com *Forçar Retomada*) e restart do container; ao final da partida o Anfitrião pode reiniciar a sala mantendo todos conectados ou **desmantelar a sala**.
+- **Segurança para subdomínio público:** código de 6 caracteres sem ambiguidade (`0/O/1/I/L` excluídos), *rate-limit* por IP/socket, teto de salas, TTL automático (4h), tokens criptográficos de 256 bits, Helmet/CSP, CORS restrito e container `non-root`.
 
 ---
 
@@ -40,18 +49,21 @@ O **Vibe-Foco** é um jogo de festa em equipe auto-hospedado (inspirado em jogos
 ### 1. Usando a imagem publicada no GitHub Container Registry (GHCR)
 
 ```bash
-# Crie a pasta de dados/imagens
-mkdir -p data/images
+# Crie as pastas persistentes
+mkdir -p data/images data/audio
 
 # Configure o .env a partir do exemplo
 cp .env.example .env
 # Edite APP_ORIGIN=https://foco.seudominio.com
 
+# (Opcional) Baixe as 40 faixas instrumentais CC BY 4.0 normalizadas (-16 LUFS)
+node scripts/download-bgm.mjs --out ./data/audio
+
 # Suba o container (escuta em 127.0.0.1:3000 pronto para Nginx)
 docker compose up -d
 ```
 
-> Na primeira inicialização, se `./data/images` estiver vazia, o container popula automaticamente as **12 cenas 4:3 padrão** inclusas na imagem. Para usar suas próprias imagens, basta colocar arquivos `.jpg`, `.jpeg`, `.png` ou `.webp` em `./data/images` e clicar em **Recarregar Imagens** no `/admin`.
+> Na primeira inicialização, se `./data/images` estiver vazia, o container popula automaticamente as **12 cenas 4:3 padrão** dentro de `Coleção-de-Demonstração`. Para adicionar coleções próprias, crie subpastas em `./data/images` (ou use a **Fábrica de Imagens IA** no `/admin`) e clique em **Recarregar Imagens**.
 
 ### 2. Build local via Docker Compose
 
@@ -65,7 +77,7 @@ Acesse `http://localhost:3000`.
 
 ## Desenvolvimento Local
 
-Pré-requisitos: **Node.js 22+** e **pnpm 9+**.
+Pré-requisitos: **Node.js 22+** e **pnpm 11+**.
 
 ```bash
 # Instalar dependências
@@ -78,6 +90,7 @@ pnpm dev
 
 - Frontend (Vite com hot-reload): `http://localhost:5173`
 - Backend (Fastify + Socket.IO): `http://localhost:3000`
+- Modo TV Clássico (Chrome 63 / Tizen 5.0): `http://localhost:3000/tv-ancient`
 - Painel Admin: `http://localhost:5173/admin`
 
 ---
@@ -90,14 +103,21 @@ pnpm dev
 | `HOST` | `0.0.0.0` | Interface de bind no container |
 | `NODE_ENV` | `production` | `development`, `production` ou `test` |
 | `APP_ORIGIN` | `http://localhost:5173` | Origem pública permitida no CORS/Socket.IO (aceita múltiplas separadas por vírgula) |
-| `TRUST_PROXY` | `1` | Quantidade de proxies confiáveis na frente (`1` para Nginx local no Debian) |
+| `TRUST_PROXY` | `1` | Quantidade de proxies confiáveis na frente (`1` para Nginx local) |
 | `DATA_DIR` | `/data` | Diretório persistente do banco SQLite (`vibe-foco.db`) |
-| `IMAGES_DIR` | `/data/images` | Diretório montado contendo as imagens 4:3 das rodadas |
+| `IMAGES_DIR` | `/data/images` | Diretório montado contendo as pastas/coleções de imagens 4:3 |
 | `AUDIO_DIR` | `/data/audio` | Diretório opcional com subpastas `lobby/` e `round/` para playlists BGM embaralhadas |
+| `IMAGE_CACHE_DIR` | `/data/cache/images` | Cache persistente das variantes WebP/JPEG (`thumb`, `eco`, `hd`, `uhd`) |
+| `FACTORY_DIR` | `/data/factory` | Diretório de staging e metadados da Fábrica de Imagens IA |
+| `ENABLE_IMAGE_WARMUP` | `true` | Gera o cache de miniaturas e downsamples em segundo plano ao iniciar/recarregar |
 | `ROOM_TTL_HOURS` | `4` | Horas de inatividade antes de expirar e remover uma sala automaticamente |
 | `MAX_CONCURRENT_ROOMS` | `20` | Teto global de salas simultâneas (anti-abuso) |
 | `MAX_DEVICES_PER_ROOM` | `30` | Limite de aparelhos por sala |
 | `ADMIN_PASSWORD` | *(vazio)* | Senha interna **opcional** para `/admin`. Deixe vazio se protegido por Authelia no Nginx |
+| `GEMINI_API_KEY` | *(vazio)* | Chave da API do Google Gemini para habilitar a Fábrica de Imagens IA 4K no `/admin` |
+| `GEMINI_API_KEY_FILE` | *(vazio)* | Caminho opcional para arquivo contendo a chave Gemini (ex.: `/run/secrets/gemini_api_key`) |
+| `GEMINI_TEXT_MODEL` | `gemini-4-neon` | Modelo Gemini de texto usado pelo roteirista denso PT-BR da Fábrica IA |
+| `GEMINI_IMAGE_MODEL` | `gemini-nano-banana-3` | Modelo Gemini de geração de imagem 4K da Fábrica IA |
 
 ---
 
@@ -107,10 +127,10 @@ pnpm dev
 # Qualidade estática e build
 pnpm lint && pnpm typecheck && pnpm build
 
-# Testes unitários + integração com cobertura V8
+# Testes unitários + integração com cobertura V8 (18 suítes, 91 testes)
 pnpm test:coverage
 
-# Testes End-to-End (Playwright: TV + Anfitrião + Jogador B + Admin)
+# Testes End-to-End (Playwright: 3 suítes — partida completa, triagem 2 estágios e /tv-ancient)
 pnpm test:e2e
 ```
 
@@ -118,12 +138,13 @@ pnpm test:e2e
 
 ## Documentação Adicional
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Arquitetura, diagrama de estados (FSM), esquema SQLite e modelo de segurança.
-- [CREDITS.md](CREDITS.md) — Créditos das 40 trilhas instrumentais (Kevin MacLeod — CC BY 4.0) e instruções para baixar a playlist via `node scripts/download-bgm.mjs`.
-- [docs/PROTOCOL.md](docs/PROTOCOL.md) — Referência completa de eventos Socket.IO e endpoints REST/Admin.
-- [docs/DEPLOY_NGINX_AUTHELIA.md](docs/DEPLOY_NGINX_AUTHELIA.md) — Receita passo a passo para **Debian + Nginx + Certbot + Authelia** trancando `/admin`.
-- [docs/TESTING.md](docs/TESTING.md) — Guia das camadas de testes (unitários, integração e Playwright E2E).
-- [docs/ASSETS.md](docs/ASSETS.md) — Padrão de imagens 4:3, substituição de áudios/SFX e licenças.
+- [PROJECT.md](PROJECT.md) — Especificação completa de regras, interface e decisões do projeto.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Arquitetura, diagrama de estados (FSM com `TRIAGE`), cache de imagens, `/tv-ancient`, áudio e modelo de segurança.
+- [docs/PROTOCOL.md](docs/PROTOCOL.md) — Referência completa de endpoints públicos, `/admin/api/*` (incluindo Fábrica IA) e eventos Socket.IO.
+- [docs/DEPLOY_NGINX_AUTHELIA.md](docs/DEPLOY_NGINX_AUTHELIA.md) — Receita passo a passo para **Debian + Nginx + Certbot + Authelia** trancando `/admin` e segredos protegidos.
+- [docs/TESTING.md](docs/TESTING.md) — Guia das 3 camadas de testes (unitários, integração e Playwright E2E).
+- [docs/ASSETS.md](docs/ASSETS.md) — Coleções em pastas, downsample WebP, Fábrica IA 4K, playlists dinâmicas de áudio e logotipo SVG.
+- [CREDITS.md](CREDITS.md) — Créditos das 40 trilhas instrumentais (Kevin MacLeod — CC BY 4.0) e instruções do script `scripts/download-bgm.mjs`.
 
 ---
 

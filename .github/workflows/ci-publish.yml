@@ -4,8 +4,24 @@ on:
   push:
     branches: ["main"]
     tags: ["v*.*.*"]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".env.example"
+      - "docker-compose*.yml"
+      - "scripts/**"
+      - ".gitignore"
   pull_request:
     branches: ["main"]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".env.example"
+      - "docker-compose*.yml"
+      - "scripts/**"
+      - ".gitignore"
   workflow_dispatch:
 
 concurrency:
