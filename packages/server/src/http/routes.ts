@@ -143,6 +143,16 @@ export function registerPublicRoutes(
     return audioCatalog.listAll();
   });
 
+  app.get('/api/audio/credits', async () => {
+    if (!audioCatalog) {
+      return { creditsText: null, tracks: { lobby: [], round: [] } };
+    }
+    return {
+      creditsText: audioCatalog.readCreditsText(),
+      tracks: audioCatalog.listAll(),
+    };
+  });
+
   app.get<{ Params: { scene: string; filename: string } }>(
     '/api/audio/:scene/:filename',
     async (req, reply) => {

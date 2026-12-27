@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Smartphone, Tv, RotateCcw, ArrowRight } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { isValidRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from '@vibe-foco/shared';
 import { soundManager } from '../audio/soundManager.js';
 import { BrandLogo } from '../components/common/BrandLogo.js';
@@ -215,6 +215,25 @@ export const HomePage: React.FC = () => {
           </form>
         </motion.div>
       </div>
+
+      <footer className="mt-8 text-center text-xs font-bold text-cream/55 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+        <Link
+          to="/credits"
+          data-testid="link-credits"
+          className="hover:text-cream underline underline-offset-4 transition"
+        >
+          Créditos & Licenças
+        </Link>
+        <span>•</span>
+        <a
+          href="https://github.com/alghostzx/vibe-foco"
+          target="_blank"
+          rel="noreferrer"
+          className="hover:text-cream underline underline-offset-4 transition"
+        >
+          GitHub (MIT)
+        </a>
+      </footer>
     </div>
   );
 };

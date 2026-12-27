@@ -1,4 +1,13 @@
-# Créditos e Licenças de Mídia — Vibe-Foco
+# Créditos e Licenças — Vibe-Foco
+
+## Autoria & Projeto
+
+- **Idealização e direção:** Augusto Massini Pinto
+- **Execução e desenvolvimento:** 100% construído pelo **Antigravity** utilizando modelos **Gemini 4** do Google
+- **Repositório oficial:** <https://github.com/alghostzx/vibe-foco>
+- **Licença do Vibe-Foco:** [MIT License](LICENSE)
+
+---
 
 ## Trilhas Sonoras Instrumentais (Playlist Dinâmica `/data/audio`)
 
@@ -59,3 +68,22 @@ Todas as 40 faixas abaixo são licenciadas sob **Creative Commons: By Attributio
 node scripts/download-bgm.mjs --out ./data/audio
 ```
 Você também pode adicionar ou remover qualquer arquivo `.mp3`, `.ogg`, `.m4a`, `.webm` ou `.wav` diretamente nas pastas `data/audio/lobby/` e `data/audio/round/` — a TV detecta e embaralha automaticamente sem precisar reiniciar o servidor.
+
+---
+
+## Efeitos Sonoros (SFX) e Faixas Padrão
+
+Os 11 efeitos sonoros e as faixas de fallback embutidas em `packages/client/public/audio/` foram sintetizados originalmente para este projeto e são distribuídos sob licença **CC0 / MIT**.
+
+## Fontes Tipográficas & Dicionário PT-BR
+
+- **Fredoka** e **Nunito** (`@fontsource/fredoka`, `@fontsource/nunito` — <https://fontsource.org>): **SIL Open Font License 1.1 (OFL-1.1)**.
+- **`dictionary-pt` (VERO / Corretor Ortográfico LibreOffice PT-BR):** desenvolvido por **Raimundo Moura e equipe**, empacotado por Titus Wormer (<https://github.com/wooorm/dictionaries>) sob licença dupla **LGPL-3.0 OR MPL-2.0**.
+
+## Principais Bibliotecas Open Source & Ferramentas
+
+- **Frontend:** React 19 (MIT), React Router (MIT), Vite (MIT), Tailwind CSS (MIT), Framer Motion (MIT), Socket.IO Client (MIT), Lucide Icons (ISC), `qrcode.react` (ISC).
+- **Backend & Mídia:** Fastify e plugins `@fastify/*` (MIT), Socket.IO (MIT), `better-sqlite3` (MIT), Sharp / libvips (Apache-2.0 / LGPL-3.0), `qrcode` (MIT), Zod (MIT).
+- **Recursos opcionais:** Google Gemini API (Fábrica de Imagens IA 4K no `/admin`) e FFmpeg (normalização EBU R128 no script `scripts/download-bgm.mjs`).
+
+> Estes créditos também ficam acessíveis diretamente dentro da aplicação em **`/credits`** (lendo `/data/audio/CREDITS.txt` dinamicamente via `GET /api/audio/credits`).

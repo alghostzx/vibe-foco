@@ -6,7 +6,7 @@
 | :--- | :--- |
 | `GET /`, `GET /tv`, `GET /tv/:code` | Serve a SPA moderna (`Vary: User-Agent`, `Cache-Control: no-cache`) ou redireciona (`302`, `Cache-Control: no-store`) para `/tv-ancient` / `/tv-ancient/:code` quando o `User-Agent` é incompatível com Tailwind v4 / ES2020+ (ex.: Samsung Tizen 5.0 / Chrome 63). |
 | `GET /tv-ancient`, `GET /tv-ancient/:code` | Serve o cliente leve dedicado em ES5 + CSS3 puro para Smart TVs antigas. |
-| `GET /join/:code`, `GET /play/:code`, `GET /admin` | Servem a SPA React sem redirecionamento para `/tv-ancient`. |
+| `GET /join/:code`, `GET /play/:code`, `GET /admin`, `GET /credits` | Servem a SPA React sem redirecionamento para `/tv-ancient`. |
 
 ## Endpoints HTTP Públicos
 
@@ -18,6 +18,7 @@
 | `GET` | `/api/rooms/:code/qr.svg` | Gera QR Code vetorial SVG (`image/svg+xml`) apontando para `/join/:code` (usado pelo `/tv-ancient`) |
 | `GET` | `/api/images/:id?variant=...` | Serve imagem catalogada de `IMAGES_DIR` na variante solicitada (`thumb`, `eco`, `hd`, `uhd`, `original`) com negociação WebP/JPEG, `ETag` e proteção contra *path traversal* |
 | `GET` | `/api/audio/tracks` | Lista as trilhas dinâmicas encontradas em `AUDIO_DIR/lobby` e `AUDIO_DIR/round` |
+| `GET` | `/api/audio/credits` | Retorna `CREDITS.txt` de `AUDIO_DIR` e a lista de faixas ativas para a página `/credits` (CC BY 4.0) |
 | `GET` | `/api/audio/:scene/:filename` | Faz streaming de faixa de áudio (`lobby` ou `round`) com suporte a HTTP Range (`206 Partial Content`) |
 
 ## Endpoints Admin (`/admin/api/*`)

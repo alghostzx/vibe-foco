@@ -95,6 +95,25 @@ describe('AudioCatalog & /api/audio routes', () => {
         url: '/api/audio/invalid/01-Airport-Lounge.mp3',
       });
       expect(badScene.statusCode).toBe(404);
+
+      // /api/audio/credits returns null creditsText when absent, and file text when CREDITS.txt exists
+      const noCreditsRes = await app.fastify.inject({ method: 'GET', url: '/api/audio/credits' });
+      expect(noCreditsRes.statusCode).toBe(200);
+      expect((noCreditsRes.json() as { creditsText: string | null }).creditsText).toBeNull();
+
+      fs.writeFileSync(
+        path.join(audioDir, 'CREDITS.txt'),
+        'Music by Kevin MacLeod (CC BY 4.0) - normalized to -16 LUFS',
+      );
+      const creditsRes = await app.fastify.inject({ method: 'GET', url: '/api/audio/credits' });
+      expect(creditsRes.statusCode).toBe(200);
+      const creditsBody = creditsRes.json() as {
+        creditsText: string;
+        tracks: { lobby: unknown[]; round: unknown[] };
+      };
+      expect(creditsBody.creditsText).toContain('Kevin MacLeod');
+      expect(creditsBody.creditsText).toContain('-16 LUFS');
+      expect(creditsBody.tracks.lobby).toHaveLength(1);
     } finally {
       await app.close();
     }

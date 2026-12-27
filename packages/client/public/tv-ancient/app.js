@@ -750,6 +750,7 @@
       '<input id="input-ancient-code" class="input-code" type="text" maxlength="6" placeholder="CÓDIGO (6 CARACTERES)" />' +
       '<button type="submit" class="btn btn-gold">Abrir</button>' +
       '</form>' +
+      '<p class="muted-text" style="font-size:0.78rem;margin-top:1rem;">Idealizado por Augusto Massini Pinto • Músicas: Kevin MacLeod (CC BY 4.0, normalizadas -16 LUFS) • Créditos completos em /credits</p>' +
       '</div></div>';
 
     rootEl.innerHTML = html;

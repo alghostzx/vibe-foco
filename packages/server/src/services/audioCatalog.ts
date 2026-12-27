@@ -103,6 +103,19 @@ export class AudioCatalog {
     };
   }
 
+  readCreditsText(): string | null {
+    const creditsPath = path.resolve(this.audioDir, 'CREDITS.txt');
+    if (!creditsPath.startsWith(this.audioDir + path.sep)) return null;
+    if (!fs.existsSync(creditsPath)) return null;
+    try {
+      const stat = fs.statSync(creditsPath);
+      if (!stat.isFile() || stat.size <= 0 || stat.size > 64 * 1024) return null;
+      return fs.readFileSync(creditsPath, 'utf8');
+    } catch {
+      return null;
+    }
+  }
+
   resolveTrack(scene: AudioScene, filename: string): InternalAudioTrack | null {
     const safeName = path.basename(filename);
     if (!safeName || safeName !== filename) return null;

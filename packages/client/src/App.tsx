@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { useViewportMetrics } from './hooks/useViewport.js';
 import { AdminPage } from './pages/AdminPage.js';
+import { CreditsPage } from './pages/CreditsPage.js';
 import { HomePage } from './pages/HomePage.js';
 import { PlayPage } from './pages/PlayPage.js';
 import { TvPage } from './pages/TvPage.js';
@@ -19,6 +20,7 @@ export const App: React.FC = () => {
         <Route path="/play" element={<PlayPage />} />
         <Route path="/join/:code" element={<PlayPage />} />
         <Route path="/admin" element={<AdminPage />} />
+        <Route path="/credits" element={<CreditsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

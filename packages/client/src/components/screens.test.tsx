@@ -1,7 +1,9 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { ClientRoomSnapshot } from '@vibe-foco/shared';
+import { CreditsPage } from '../pages/CreditsPage.js';
 import { AutoFitWord } from './common/AutoFitWord.js';
 import { FullscreenButton } from './common/FullscreenButton.js';
 import { HostLobbyControls } from './play/HostLobbyControls.js';
@@ -797,6 +799,45 @@ describe('Mobile Host & Review Controls', () => {
       expect(screen.getByTestId('award-card-a3')).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('renders CreditsPage with author, Antigravity/Gemini 4, open-source licenses, and live /api/audio/credits data', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        creditsText: 'Music by Kevin MacLeod (CC BY 4.0) - normalized to -16 LUFS',
+        tracks: {
+          lobby: [{ id: 'lobby/01.mp3', scene: 'lobby', filename: '01.mp3', title: 'Lobby Time', url: '/api/audio/lobby/01.mp3' }],
+          round: [{ id: 'round/01.mp3', scene: 'round', filename: '01.mp3', title: 'Spy Groove', url: '/api/audio/round/01.mp3' }],
+        },
+      }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      render(
+        <MemoryRouter>
+          <CreditsPage />
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByTestId('credits-page')).toBeInTheDocument();
+      expect(screen.getByText(/Augusto Massini Pinto/i)).toBeInTheDocument();
+      expect(screen.getByText(/Antigravity/i)).toBeInTheDocument();
+      expect(screen.getByText(/Gemini 4/i)).toBeInTheDocument();
+      expect(screen.getByText(/dictionary-pt/i)).toBeInTheDocument();
+      expect(screen.getByText(/SIL OFL 1.1/i)).toBeInTheDocument();
+
+      await waitFor(() => {
+        expect(screen.getByText(/“Lobby Time” — Kevin MacLeod/)).toBeInTheDocument();
+        expect(screen.getByText(/“Spy Groove” — Kevin MacLeod/)).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByTestId('btn-toggle-raw-credits'));
+      expect(screen.getByTestId('raw-audio-credits')).toHaveTextContent('-16 LUFS');
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });
