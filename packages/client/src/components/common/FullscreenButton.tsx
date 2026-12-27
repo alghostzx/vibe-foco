@@ -24,10 +24,9 @@ export const FullscreenButton: React.FC<FullscreenButtonProps> = ({
         data-testid="btn-fullscreen-tv"
         aria-label={label}
         title={label}
-        className={`fixed bottom-4 right-4 z-50 cursor-pointer rounded-2xl bg-plum-950/75 hover:bg-plum-900 border border-white/20 px-3.5 py-2 text-xs font-bold text-cream/85 hover:text-cream opacity-45 hover:opacity-100 focus:opacity-100 transition flex items-center gap-1.5 shadow-lg backdrop-blur-md ${className}`}
+        className={`fixed bottom-4 right-4 z-50 cursor-pointer rounded-2xl bg-plum-950/75 hover:bg-plum-900 border border-white/20 p-2.5 text-cream/85 hover:text-cream opacity-45 hover:opacity-100 focus:opacity-100 transition flex items-center justify-center shadow-lg backdrop-blur-md ${className}`}
       >
-        {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-        <span className="hidden sm:inline">{isFullscreen ? 'Sair da Tela Cheia' : 'Tela Cheia'}</span>
+        {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
       </button>
     );
   }
