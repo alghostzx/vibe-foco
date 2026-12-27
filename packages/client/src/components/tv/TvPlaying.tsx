@@ -220,7 +220,7 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
       {/* Right / Bottom Sidebar */}
       <aside
         className={`flex flex-col justify-between gap-3 min-h-0 overflow-y-auto shrink-0 ${
-          isStacked ? 'w-full' : 'w-[280px] lg:w-[320px] xl:w-[360px]'
+          isStacked ? 'w-full' : 'w-[17.5rem] lg:w-[19rem] xl:w-[21rem]'
         }`}
       >
         {/* Round badge + Letter + Timer */}
@@ -231,7 +231,7 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
 
           <div className="flex items-center justify-center gap-3">
             <div className="flex flex-col items-center shrink-0">
-              <span className="text-[11px] uppercase font-bold text-cream/60">Letra</span>
+              <span className="text-[0.6875rem] uppercase font-bold text-cream/60">Letra</span>
               <div
                 data-testid="tv-active-letter"
                 className="w-16 h-16 xl:w-20 xl:h-20 rounded-2xl bg-gradient-to-br from-brand-magenta to-brand-tangerine font-display text-4xl xl:text-5xl font-bold text-white flex items-center justify-center tile-shadow"
@@ -241,7 +241,7 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
             </div>
 
             <div className="flex flex-col items-center flex-1 min-w-0">
-              <span className="text-[11px] uppercase font-bold text-cream/60 flex items-center gap-1">
+              <span className="text-[0.6875rem] uppercase font-bold text-cream/60 flex items-center gap-1">
                 <Timer className="w-3.5 h-3.5" />
                 {isGrace ? 'Tempo Extra' : 'Tempo'}
               </span>

@@ -124,7 +124,7 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({ snapshot }) => {
           <div className="party-card rounded-2xl px-6 py-3">
             <div className="text-xs font-bold uppercase text-cream/65">{snapshot.teams.A.name}</div>
             <div className="font-display text-4xl font-bold">{scoreA}</div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-cream/60">
+            <div className="text-[0.6875rem] font-bold uppercase tracking-wider text-cream/60">
               {isRoundWins
                 ? scoreA === 1
                   ? 'vitória'
@@ -138,7 +138,7 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({ snapshot }) => {
           <div className="party-card rounded-2xl px-6 py-3">
             <div className="text-xs font-bold uppercase text-cream/65">{snapshot.teams.B.name}</div>
             <div className="font-display text-4xl font-bold">{scoreB}</div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-cream/60">
+            <div className="text-[0.6875rem] font-bold uppercase tracking-wider text-cream/60">
               {isRoundWins
                 ? scoreB === 1
                   ? 'vitória'

@@ -250,7 +250,7 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedIm
             data-testid="tv-triage-card"
             className="party-card rounded-2xl px-5 py-3 border-brand-gold flex flex-col items-center gap-1.5 max-w-2xl shrink-0"
           >
-            <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider font-bold">
+            <div className="flex items-center gap-2 text-[0.6875rem] uppercase tracking-wider font-bold">
               <span className="text-brand-gold">
                 {triagePair.kind === 'SAME_TEAM'
                   ? `Mesma Equipe (${snapshot.teams[triagePair.teamA].name})`
@@ -292,9 +292,9 @@ export const TvReview: React.FC<TvReviewProps> = ({ snapshot, emotes, resolvedIm
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               data-testid="tv-review-current-word"
-              className="party-card rounded-2xl px-6 py-3 border-brand-gold text-center max-w-xl min-w-[240px] flex flex-col items-center justify-center shrink-0"
+              className="party-card rounded-2xl px-6 py-3 border-brand-gold text-center max-w-xl min-w-[15rem] flex flex-col items-center justify-center shrink-0"
             >
-              <div className="text-[11px] uppercase tracking-widest text-brand-gold font-bold leading-tight">
+              <div className="text-[0.6875rem] uppercase tracking-widest text-brand-gold font-bold leading-tight">
                 Em Conferência
               </div>
               <div className="w-full flex items-center justify-center mt-0.5">

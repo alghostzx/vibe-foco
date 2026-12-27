@@ -44,6 +44,14 @@ export const TvPage: React.FC = () => {
   // Physical TV switches seamlessly into lightweight GPU video player when Host activates stream mode
   const isStreamingMode = !isInternalRenderer && snapshot?.streamState?.mode === 'stream';
 
+  // Enable proportional DPI-independent root scaling while TV screen is mounted
+  useEffect(() => {
+    document.documentElement.classList.add('tv-scale-root');
+    return () => {
+      document.documentElement.classList.remove('tv-scale-root');
+    };
+  }, []);
+
   // Keep TV / mirrored display awake during active room session
   useWakeLock(Boolean(snapshot) && !isInternalRenderer);
 

@@ -63,7 +63,7 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({ snapshot, preloadStatu
           <div className="font-display text-xl font-bold truncate">{snapshot.teams.A.name}</div>
           <div className="font-display text-5xl font-bold mt-1">{snapshot.teams.A.score}</div>
           {isRoundWins && (
-            <div className="text-[11px] uppercase tracking-widest font-bold text-cream/70 mt-0.5">
+            <div className="text-[0.6875rem] uppercase tracking-widest font-bold text-cream/70 mt-0.5">
               {snapshot.teams.A.score === 1 ? 'vitória' : 'vitórias'}
             </div>
           )}
@@ -86,7 +86,7 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({ snapshot, preloadStatu
           <div className="font-display text-xl font-bold truncate">{snapshot.teams.B.name}</div>
           <div className="font-display text-5xl font-bold mt-1">{snapshot.teams.B.score}</div>
           {isRoundWins && (
-            <div className="text-[11px] uppercase tracking-widest font-bold text-cream/70 mt-0.5">
+            <div className="text-[0.6875rem] uppercase tracking-widest font-bold text-cream/70 mt-0.5">
               {snapshot.teams.B.score === 1 ? 'vitória' : 'vitórias'}
             </div>
           )}
@@ -134,7 +134,7 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({ snapshot, preloadStatu
               🔍
             </div>
             {selectedImg?.collectionName && (
-              <div className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-cyan-100/90 max-w-full truncate">
+              <div className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[0.6875rem] font-bold text-cyan-100/90 max-w-full truncate">
                 <FolderOpen className="w-3 h-3 shrink-0" />
                 <span className="truncate">{selectedImg.collectionName}</span>
               </div>
@@ -145,7 +145,7 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({ snapshot, preloadStatu
 
             {preloadStatus && preloadStatus.totalSelectedCount > 0 ? (
               <div data-testid="tv-preload-bar" className="w-full space-y-1.5 pt-1">
-                <div className="flex items-center justify-between text-[11px] font-bold">
+                <div className="flex items-center justify-between text-[0.6875rem] font-bold">
                   <span
                     className={`inline-flex items-center gap-1 ${
                       isImageLoading ? 'text-brand-gold' : 'text-emerald-300'

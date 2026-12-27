@@ -25,6 +25,13 @@
   }
 }
 
+/* DPI- and resolution-independent proportional TV UI scaling:
+   Base canvas is 80rem x 45rem (16:9), so 1280x720 = 16px, 1920x1080 = 24px,
+   and native 3840x2160 (dpr=1) = 48px — identical visual % at every DPI/resolution. */
+html.tv-scale-root {
+  font-size: clamp(13px, min(1.25vw, 2.222vh), 48px);
+}
+
 .stage-spotlight {
   background:
     radial-gradient(ellipse 65% 42% at 50% -6%, rgba(236, 72, 153, 0.34), transparent 60%),

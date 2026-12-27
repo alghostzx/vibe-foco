@@ -8,10 +8,10 @@ interface BrandLogoProps {
 export const BrandLogo: React.FC<BrandLogoProps> = ({ size = 'md', className = '' }) => {
   const sizeClass =
     size === 'sm'
-      ? 'h-12 max-w-[230px]'
+      ? 'h-12 max-w-[14.5rem]'
       : size === 'lg'
-        ? 'h-28 sm:h-40 max-w-[600px]'
-        : 'h-16 sm:h-20 max-w-[360px]';
+        ? 'h-28 sm:h-40 max-w-[37.5rem]'
+        : 'h-16 sm:h-20 max-w-[22.5rem]';
 
   return (
     <div className={`relative inline-flex items-center justify-center ${className}`}>

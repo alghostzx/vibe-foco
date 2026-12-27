@@ -65,7 +65,7 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
           </span>
         </div>
 
-        <div className="flex-1 space-y-2 min-h-[160px]">
+        <div className="flex-1 space-y-2 min-h-[10rem]">
           {playerRows.length === 0 ? (
             <div className="h-full flex items-center justify-center text-cream/45 font-semibold text-base py-8">
               Aguardando jogadores entrarem...
@@ -113,7 +113,7 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
           <div className="party-card rounded-2xl px-4 py-3 flex items-center gap-2.5">
             <Clock className="w-5 h-5 text-brand-gold" />
             <div>
-              <div className="text-[11px] uppercase tracking-wider text-cream/60 font-bold">
+              <div className="text-[0.6875rem] uppercase tracking-wider text-cream/60 font-bold">
                 Duração
               </div>
               <div className="font-display text-xl font-bold text-cream">
@@ -125,7 +125,7 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
           <div className="party-card rounded-2xl px-4 py-3 flex items-center gap-2.5">
             <Images className="w-5 h-5 text-brand-teal" />
             <div>
-              <div className="text-[11px] uppercase tracking-wider text-cream/60 font-bold">
+              <div className="text-[0.6875rem] uppercase tracking-wider text-cream/60 font-bold">
                 Imagens
               </div>
               <div className="font-display text-xl font-bold text-cream">
@@ -137,7 +137,7 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
           <div className="party-card rounded-2xl px-4 py-3 flex items-center gap-2.5">
             <Trophy className="w-5 h-5 text-brand-tangerine" />
             <div>
-              <div className="text-[11px] uppercase tracking-wider text-cream/60 font-bold">
+              <div className="text-[0.6875rem] uppercase tracking-wider text-cream/60 font-bold">
                 Placar
               </div>
               <div
@@ -158,7 +158,7 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
         <div className="lg:col-span-4 flex items-center justify-end">
           <div className="party-card rounded-3xl p-4 flex items-center gap-4 border-brand-gold/40">
             <div className="bg-white p-2 rounded-2xl shadow-inner shrink-0">
-              <QRCodeSVG value={joinUrl} size={96} level="M" />
+              <QRCodeSVG value={joinUrl} size={256} level="M" className="w-24 h-24" />
             </div>
             <div className="pr-2">
               <div className="text-xs uppercase tracking-widest text-cream/70 font-bold">
@@ -170,7 +170,7 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
               >
                 {snapshot.code}
               </div>
-              <div className="text-xs text-cream/65 mt-1 max-w-[210px] leading-snug">
+              <div className="text-xs text-cream/65 mt-1 max-w-[13.5rem] leading-snug">
                 Escaneie o QR • <span className="text-cream/85 font-bold">iPhone: use o app Câmera</span>
               </div>
             </div>

@@ -141,7 +141,7 @@ const AwardCard: React.FC<{
           );
         })}
         {award.winners.length > 3 && (
-          <div className="text-[11px] font-bold text-cream/55 text-center">
+          <div className="text-[0.6875rem] font-bold text-cream/55 text-center">
             +{award.winners.length - 3} empatado(s)
           </div>
         )}
@@ -176,8 +176,8 @@ export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
   const durationSeconds = Math.max(12, awards.length * secondsPerCard);
   const cardWidthClass =
     visibleSlots === 3
-      ? 'w-[320px] sm:w-[350px] xl:w-[385px]'
-      : 'w-[330px] sm:w-[390px] xl:w-[440px]';
+      ? 'w-[20rem] sm:w-[22rem] xl:w-[24rem]'
+      : 'w-[21rem] sm:w-[24rem] xl:w-[27rem]';
 
   return (
     <motion.section
