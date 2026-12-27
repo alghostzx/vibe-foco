@@ -22,11 +22,13 @@ import {
   buildImageVariantUrl,
   type AdminImageDetail,
   type AdminRoomSummary,
+  type AdminStreamStatus,
   type FactoryImageMetadata,
   type ImageAsset,
   type ImageCacheStats,
   type ImageCollectionGroup,
 } from '@vibe-foco/shared';
+import { AdminStreamPanel } from '../components/admin/AdminStreamPanel.js';
 import { ImageFactoryPanel } from '../components/admin/ImageFactoryPanel.js';
 import { BrandLogo } from '../components/common/BrandLogo.js';
 
@@ -42,6 +44,7 @@ interface AdminStatus {
   collections?: ImageCollectionGroup[];
   imageDetails?: AdminImageDetail[];
   cache?: ImageCacheStats;
+  stream?: AdminStreamStatus | null;
 }
 
 function formatBytes(bytes: number | undefined): string {
@@ -437,6 +440,15 @@ export const AdminPage: React.FC = () => {
               <div className="font-display text-3xl font-bold mt-1">{status.roomTtlHours}h</div>
             </div>
           </div>
+        )}
+
+        {/* Optional GPU Remote TV Streamer Section */}
+        {status?.stream && (
+          <AdminStreamPanel
+            stream={status.stream}
+            onUpdated={loadData}
+            onFeedback={setFeedback}
+          />
         )}
 
         {/* AI Image Factory Section */}
