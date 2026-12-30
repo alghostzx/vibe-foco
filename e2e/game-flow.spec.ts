@@ -24,7 +24,7 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       const roomCode = (await codeEl.textContent())!.trim();
       expect(roomCode).toMatch(/^[A-Z0-9]{6}$/);
 
-      // 2. Host joins via /join/:code (Team A) & exposes Fullscreen button
+      // 2. Host joins via /join/:code (Team A), sees first-time spotlight tour & Fullscreen button
       await host.goto(`/join/${roomCode}`);
       await host.getByTestId('icon-opt-fox').click();
       await host.getByTestId('wizard-next-1').click();
@@ -33,6 +33,16 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await host.getByTestId('wizard-pick-team-A').click();
       await expect(host.getByTestId('btn-host-start-match')).toBeVisible();
       await expect(host.getByTestId('btn-fullscreen-mobile')).toBeVisible();
+
+      // Walk through the 3-step Host Lobby spotlight tutorial (hybrid click + Next -> Entendi!)
+      await expect(host.getByTestId('host-lobby-tour-card')).toHaveAttribute('data-tour-step', 'teams');
+      await host.getByTestId('host-tab-options').click();
+      await expect(host.getByTestId('host-lobby-tour-card')).toHaveAttribute('data-tour-step', 'rules');
+      await host.getByTestId('btn-host-tour-next').click();
+      await expect(host.getByTestId('host-lobby-tour-card')).toHaveAttribute('data-tour-step', 'images');
+      await host.getByTestId('btn-host-tour-next').click();
+      await expect(host.getByTestId('host-lobby-tour-card')).toBeHidden();
+      await expect(host.getByTestId('btn-host-tour-open')).toBeVisible();
 
       // 3. Player B joins via /join/:code (Team B)
       await playerB.goto(`/join/${roomCode}`);
@@ -198,7 +208,10 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await playerB.getByTestId('wizard-next-2').click();
       await playerB.getByTestId('wizard-pick-team-B').click();
 
-      // Verify folder collection UI in Host Lobby Images tab
+      // Dismiss first-time Host tour via Pular & verify folder collection UI in Host Lobby Images tab
+      await expect(host.getByTestId('host-lobby-tour-card')).toBeVisible();
+      await host.getByTestId('btn-host-tour-skip').click();
+      await expect(host.getByTestId('host-lobby-tour-card')).toBeHidden();
       await host.getByRole('button', { name: /Imagens/i }).click();
       await expect(host.getByText('Coleção de Demonstração')).toBeVisible();
 
@@ -292,7 +305,8 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await host.getByTestId('wizard-next-2').click();
       await host.getByTestId('wizard-pick-team-A').click();
 
-      // Host sees Auto: Smart TV badge in Opções tab
+      // Host dismisses first-time tour and sees Auto: Smart TV badge in Opções tab
+      await host.getByTestId('btn-host-tour-skip').click();
       await host.getByTestId('host-tab-options').click();
       await expect(host.getByTestId('tv-perf-auto-badge')).toBeVisible();
 

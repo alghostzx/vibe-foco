@@ -840,4 +840,61 @@ describe('Mobile Host & Review Controls', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('guides a first-time Host through Equipes -> Opções -> Imagens spotlight tour, persists seen flag, and reopens via help button', () => {
+    window.localStorage.clear();
+
+    const { unmount } = render(
+      <HostLobbyControls
+        snapshot={baseSnapshot({ viewerRole: 'HOST', selfDeviceId: 'dev_1' })}
+        onUpdateTeam={vi.fn()}
+        onUpdateSettings={vi.fn()}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={vi.fn()}
+      />,
+    );
+
+    // 1. Opens automatically on first visit at step 1 (Equipes)
+    expect(screen.getByTestId('host-lobby-tour-card')).toHaveAttribute('data-tour-step', 'teams');
+    expect(screen.getByText(/Você é o Anfitrião/i)).toBeInTheDocument();
+
+    // Tapping outside backdrop intentionally does NOT close the tutorial
+    fireEvent.click(screen.getByTestId('host-lobby-tour-backdrop'));
+    expect(screen.getByTestId('host-lobby-tour-card')).toHaveAttribute('data-tour-step', 'teams');
+
+    // 2. Hybrid advance: clicking directly on Opções tab advances to step 2 (rules) and reveals options
+    fireEvent.click(screen.getByTestId('host-tab-options'));
+    expect(screen.getByTestId('host-lobby-tour-card')).toHaveAttribute('data-tour-step', 'rules');
+    expect(screen.getByTestId('toggle-tv-performance-mode')).toBeInTheDocument();
+
+    // 3. Clicking Próximo advances to step 3 (images) and opens Imagens tab
+    fireEvent.click(screen.getByTestId('btn-host-tour-next'));
+    expect(screen.getByTestId('host-lobby-tour-card')).toHaveAttribute('data-tour-step', 'images');
+    expect(screen.getByTestId('btn-host-tour-next')).toHaveTextContent(/Entendi!/i);
+
+    // 4. Completing marks localStorage and closes the tour
+    fireEvent.click(screen.getByTestId('btn-host-tour-next'));
+    expect(screen.queryByTestId('host-lobby-tour-card')).not.toBeInTheDocument();
+    expect(window.localStorage.getItem('vibe_foco_host_lobby_tour_seen_v1')).toBe('1');
+    unmount();
+
+    // 5. Second mount does NOT auto-open, but ? button reopens and Pular dismisses
+    render(
+      <HostLobbyControls
+        snapshot={baseSnapshot({ viewerRole: 'HOST', selfDeviceId: 'dev_1' })}
+        onUpdateTeam={vi.fn()}
+        onUpdateSettings={vi.fn()}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('host-lobby-tour-card')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('btn-host-tour-open'));
+    expect(screen.getByTestId('host-lobby-tour-card')).toHaveAttribute('data-tour-step', 'teams');
+    fireEvent.click(screen.getByTestId('btn-host-tour-skip'));
+    expect(screen.queryByTestId('host-lobby-tour-card')).not.toBeInTheDocument();
+  });
 });

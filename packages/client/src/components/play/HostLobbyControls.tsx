@@ -15,6 +15,7 @@ import {
   Monitor,
   Trophy,
   Zap,
+  HelpCircle,
 } from 'lucide-react';
 import {
   buildImageVariantUrl,
@@ -34,6 +35,13 @@ import {
   type TvImageQuality,
 } from '@vibe-foco/shared';
 import { SheriffBadge } from '../common/BrandLogo.js';
+import {
+  hasSeenHostLobbyTour,
+  HOST_TOUR_STEPS,
+  HostLobbyTour,
+  markHostLobbyTourSeen,
+  type HostLobbyTab,
+} from './HostLobbyTour.js';
 
 interface HostLobbyControlsProps {
   snapshot: ClientRoomSnapshot;
@@ -61,7 +69,46 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
 }) => {
   const [nameA, setNameA] = useState(snapshot.teams.A.name);
   const [nameB, setNameB] = useState(snapshot.teams.B.name);
-  const [tab, setTab] = useState<'teams' | 'rules' | 'images'>('teams');
+  const [tab, setTab] = useState<HostLobbyTab>('teams');
+  const [tourStep, setTourStep] = useState<number | null>(() =>
+    hasSeenHostLobbyTour() ? null : 0,
+  );
+
+  const isTourActive = tourStep !== null;
+  const activeTourSpec = tourStep !== null ? HOST_TOUR_STEPS[tourStep] ?? null : null;
+
+  const handleSelectTab = (nextTab: HostLobbyTab) => {
+    setTab(nextTab);
+    if (tourStep !== null) {
+      const matchingIndex = HOST_TOUR_STEPS.findIndex((s) => s.id === nextTab);
+      if (matchingIndex >= 0) {
+        setTourStep(matchingIndex);
+      }
+    }
+  };
+
+  const handleTourNext = () => {
+    if (tourStep === null) return;
+    if (tourStep + 1 < HOST_TOUR_STEPS.length) {
+      const nextIdx = tourStep + 1;
+      const nextSpec = HOST_TOUR_STEPS[nextIdx]!;
+      setTab(nextSpec.id);
+      setTourStep(nextIdx);
+      return;
+    }
+    markHostLobbyTourSeen();
+    setTourStep(null);
+  };
+
+  const handleTourSkip = () => {
+    markHostLobbyTourSeen();
+    setTourStep(null);
+  };
+
+  const handleReopenTour = () => {
+    setTab('teams');
+    setTourStep(0);
+  };
 
   const collections = useMemo(
     () => groupImagesByCollection(snapshot.availableImages),
@@ -111,12 +158,12 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div className={`space-y-4 ${isTourActive ? 'pb-48' : ''}`}>
       {/* Sheriff Header */}
-      <div className="party-card rounded-2xl p-3.5 flex items-center justify-between border-brand-gold/50">
-        <div className="flex items-center gap-2.5">
-          <SheriffBadge className="w-7 h-7" />
-          <div>
+      <div className="party-card rounded-2xl p-3.5 flex items-center justify-between gap-2 border-brand-gold/50">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <SheriffBadge className="w-7 h-7 shrink-0" />
+          <div className="min-w-0">
             <div className="font-display text-base font-bold text-brand-gold leading-tight">
               Controles do Anfitrião
             </div>
@@ -125,42 +172,70 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
             </div>
           </div>
         </div>
+        <button
+          type="button"
+          data-testid="btn-host-tour-open"
+          onClick={handleReopenTour}
+          title="Ver tutorial rápido do anfitrião"
+          aria-label="Ver tutorial rápido do anfitrião"
+          className="cursor-pointer rounded-xl bg-white/10 hover:bg-brand-gold/25 border border-white/15 hover:border-brand-gold/60 p-2 text-cream/80 hover:text-brand-gold transition shrink-0"
+        >
+          <HelpCircle className="w-4 h-4" />
+        </button>
       </div>
 
-      {/* Tabs */}
-      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-plum-950/75 border border-white/10">
-        <button
-          type="button"
-          onClick={() => setTab('teams')}
-          className={`cursor-pointer rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1 ${
-            tab === 'teams' ? 'bg-brand-gold text-plum-950' : 'text-cream/75'
-          }`}
-        >
-          <Palette className="w-3.5 h-3.5" />
-          Equipes
-        </button>
-        <button
-          type="button"
-          data-testid="host-tab-options"
-          onClick={() => setTab('rules')}
-          className={`cursor-pointer rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1 ${
-            tab === 'rules' ? 'bg-brand-gold text-plum-950' : 'text-cream/75'
-          }`}
-        >
-          <SlidersHorizontal className="w-3.5 h-3.5" />
-          Opções
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('images')}
-          className={`cursor-pointer rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1 ${
-            tab === 'images' ? 'bg-brand-gold text-plum-950' : 'text-cream/75'
-          }`}
-        >
-          <Images className="w-3.5 h-3.5" />
-          Imagens ({selectedImages.size})
-        </button>
-      </div>
+      {/* Spotlight container: elevates tab bar + active tab content cleanly above backdrop during tutorial */}
+      <div
+        className={`space-y-4 ${
+          isTourActive
+            ? 'relative z-50 rounded-3xl p-2 -m-2 bg-plum-950/55 ring-2 ring-brand-gold shadow-[0_0_28px_rgba(250,204,21,0.3)]'
+            : ''
+        }`}
+      >
+        {/* Tabs */}
+        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-plum-950/75 border border-white/10">
+          <button
+            type="button"
+            data-testid="host-tab-teams"
+            onClick={() => handleSelectTab('teams')}
+            className={`cursor-pointer rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1 transition ${
+              tab === 'teams' ? 'bg-brand-gold text-plum-950' : 'text-cream/75'
+            }`}
+          >
+            <Palette className="w-3.5 h-3.5" />
+            Equipes
+          </button>
+          <button
+            type="button"
+            data-testid="host-tab-options"
+            onClick={() => handleSelectTab('rules')}
+            className={`cursor-pointer rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1 transition ${
+              tab === 'rules'
+                ? 'bg-brand-gold text-plum-950'
+                : activeTourSpec?.highlightNextTab === 'rules'
+                  ? 'text-brand-gold ring-2 ring-brand-gold/80 bg-brand-gold/15'
+                  : 'text-cream/75'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Opções
+          </button>
+          <button
+            type="button"
+            data-testid="host-tab-images"
+            onClick={() => handleSelectTab('images')}
+            className={`cursor-pointer rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1 transition ${
+              tab === 'images'
+                ? 'bg-brand-gold text-plum-950'
+                : activeTourSpec?.highlightNextTab === 'images'
+                  ? 'text-brand-gold ring-2 ring-brand-gold/80 bg-brand-gold/15'
+                  : 'text-cream/75'
+            }`}
+          >
+            <Images className="w-3.5 h-3.5" />
+            Imagens ({selectedImages.size})
+          </button>
+        </div>
 
       {tab === 'teams' && (
         <div className="space-y-4">
@@ -598,6 +673,7 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
           </div>
         </div>
       )}
+      </div>
 
       {/* Start Match CTA */}
       <div className="space-y-2 pt-1">
@@ -619,6 +695,12 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
           Iniciar Partida!
         </button>
       </div>
+
+      <HostLobbyTour
+        stepIndex={tourStep}
+        onNext={handleTourNext}
+        onSkip={handleTourSkip}
+      />
     </div>
   );
 };

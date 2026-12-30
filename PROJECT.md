@@ -43,7 +43,7 @@
 
 ## 4. Atribuições e Controles do Anfitrião
 
-No lobby, o celular do Anfitrião organiza os controles em 3 abas:
+Na primeira vez que um aparelho assume o papel de Anfitrião no `LOBBY`, um **tutorial rápido em spotlight** (salvo em `localStorage` e reabrível pelo ícone `?` no cabeçalho) apresenta em 3 passos as 3 abas de configuração:
 1. **Equipes:** editar nomes e cores (sem duplicidade), mover aparelhos entre equipes e transferir o papel de anfitrião.
 2. **Opções:**
    * **Duração da rodada:** presets (`60s`, `90s`, `120s`, `180s`) + slider livre entre `30s` e `300s` (padrão `120s`).

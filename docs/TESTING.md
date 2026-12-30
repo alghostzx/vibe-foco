@@ -1,6 +1,6 @@
 # Guia de Testes Automatizados — Vibe-Foco
 
-O projeto possui 3 camadas complementares de testes automatizados (**18 suítes Vitest com 91 testes** + **3 suítes Playwright E2E**), executadas localmente e no CI (`.github/workflows/ci-publish.yml`, que ignora alterações somente de documentação via `paths-ignore`).
+O projeto possui 3 camadas complementares de testes automatizados (**18 suítes Vitest com 93 testes** + **3 suítes Playwright E2E**), executadas localmente e no CI (`.github/workflows/ci-publish.yml`, que ignora alterações somente de documentação via `paths-ignore`).
 
 ## 1. Testes Unitários (`Vitest`)
 
@@ -23,7 +23,7 @@ O projeto possui 3 camadas complementares de testes automatizados (**18 suítes 
 
 ### Cliente (`packages/client`)
 - **`packages/client/src/components/client.test.tsx`**: `SheriffBadge`, `MobilePauseScreen` sem palavras, `MobileRoundPlay` (validação, foco persistente no input e *grace time*) e componentes base.
-- **`packages/client/src/components/screens.test.tsx`**: `TvLobby`, `TvRoundPrep` (com barra de preload), `TvPlaying`, `TvReview` (selos em ícones, emojis puros e modo X/Y lite no Modo Performance), `TvScoring`, `TvInterRound`, `TvGameOver`, `AwardsAutoScroller` (marquee + paginação no Modo Performance), `HostLobbyControls` (aba `Opções`, `scoringMode`, switch `Modo Performance da TV` + badge `Auto: Smart TV`) e `FullscreenButton`.
+- **`packages/client/src/components/screens.test.tsx`**: `TvLobby`, `TvRoundPrep` (com barra de preload), `TvPlaying`, `TvReview` (selos em ícones, emojis puros e modo X/Y lite no Modo Performance), `TvScoring`, `TvInterRound`, `TvGameOver`, `AwardsAutoScroller` (marquee + paginação no Modo Performance), `HostLobbyControls` + `HostLobbyTour` (aba `Opções`, `scoringMode`, switch `Modo Performance da TV` + badge `Auto: Smart TV`, tour spotlight 3 passos com persistência `localStorage` e botão `?`), `CreditsPage` e `FullscreenButton`.
 - **`packages/client/src/components/triageAndPages.test.tsx`**: fluxos de triagem no celular do Anfitrião, `AdminPage` (cache, coleções, lightbox, fábrica IA) e miniaturas no seletor de imagens.
 - **`packages/client/src/hooks/hooksAndLibs.test.tsx`**: `resolveTvImageProfile` (resolução automática exclusivamente pelo viewport + `lowMemoryMode`), `detectSmartTvBrowser`, `useTvImagePreloader`, `useViewportMetrics` (`visualViewport`/teclado virtual), `useWakeLock`, `localStorage` e `soundManager` (playlists embaralhadas, detecção de autoplay bloqueado e pausa/retomada `PLAYING → PAUSED → PLAYING`).
 
