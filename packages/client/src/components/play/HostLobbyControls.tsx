@@ -272,7 +272,13 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
         .reduce((sum, d) => sum + d.playerNames.length, 0) < 1,
   );
 
-  const selectedImages = new Set(snapshot.settings.selectedImageIds);
+  const availableImageIdSet = useMemo(
+    () => new Set(snapshot.availableImages.map((img) => img.id)),
+    [snapshot.availableImages],
+  );
+  const selectedImages = new Set(
+    snapshot.settings.selectedImageIds.filter((id) => availableImageIdSet.has(id)),
+  );
   const votingModeEnabled = Boolean(snapshot.settings.votingModeEnabled);
   const votingEligibility = useMemo(
     () => validateVotingModeEligibility(snapshot.devices),
@@ -463,7 +469,9 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
                     }
                     onBlur={() => {
                       const trimmed = localName.trim();
-                      if (trimmed && trimmed !== team.name) {
+                      if (!trimmed) {
+                        setTeamNames((prev) => ({ ...prev, [tid]: team.name }));
+                      } else if (trimmed !== team.name) {
                         onUpdateTeam(tid, trimmed, team.colorId);
                       }
                     }}

@@ -247,4 +247,43 @@ describe('Round & Match Awards Engine', () => {
     // 3 unique valid words out of 5 typed => 60% acerto (never inflated by 5x1 points!)
     expect(sniper?.metricLabel).toBe('60% acerto');
   });
+
+  it('emits round_antimatter_magnet independently alongside round_connected_minds and keeps departed player real teamId', () => {
+    const room = createInitialRoomState('AWDDEP', MOCK_IMAGES, 1000);
+    const host = joinNewDevice(room, { iconId: 'fox', playerNames: ['Alice'], teamId: 'A' }, 10, 1000).device;
+    const pB = joinNewDevice(room, { iconId: 'robot', playerNames: ['Bruno'], teamId: 'B' }, 10, 1100).device;
+    room.settings.wordScoringMode = 'classic_5_1';
+
+    startMatch(room, host.id, VALID_IMG_IDS, 2000);
+    pickRoundLetter(room, host.id, 'manual', 'E', 2000);
+    startCountdown(room, host.id, 3000, 2000);
+    beginPlaying(room, 5000);
+
+    submitWord(room, host.id, 'espelho', 800, 6000);
+    submitWord(room, pB.id, 'espelho', 800, 6100);
+    const wLongB = submitWord(room, pB.id, 'estetoscopio', 800, 6200);
+    enterGracePeriod(room, 5000, 7000);
+    endGracePeriod(room, 12_000);
+
+    while (room.phase === 'REVIEW' && room.currentRound?.reviewCursor) {
+      const cur = room.currentRound.reviewCursor;
+      const list = cur.teamOrder[cur.teamIndex] === 'A' ? room.currentRound.wordsA : room.currentRound.wordsB;
+      reviewCurrentWord(room, host.id, { wordId: list[cur.wordIndex]!.id, action: 'approve' });
+    }
+    startScoring(room, host.id, 13_000);
+    finishScoring(room, 14_000);
+
+    // Simulate Bruno leaving AFTER the round finished
+    delete room.devices[pB.id];
+
+    const interSnap = projectRoomSnapshot(room, 'TV', null, MOCK_IMAGES, 15_000);
+    const awards = interSnap.lastRoundSummary?.awards ?? [];
+    const ids = awards.map((a) => a.id);
+    expect(ids).toContain('round_connected_minds');
+    expect(ids).toContain('round_antimatter_magnet');
+
+    const longest = awards.find((a) => a.id === 'round_longest_word')!;
+    expect(longest.highlightText).toBe(wLongB.displayText);
+    expect(longest.winners[0]?.teamId).toBe('B');
+  });
 });

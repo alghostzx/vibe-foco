@@ -70,14 +70,30 @@ export const PlayPage: React.FC = () => {
   };
 
   const saved = loadPlayerSession();
-  const activeCode = routeCode ? normalizeRoomCode(routeCode) : saved?.code ?? '';
+  const [activeCode, setActiveCode] = useState<string>(() =>
+    routeCode ? normalizeRoomCode(routeCode) : saved?.code ?? '',
+  );
+  const boundRef = useRef(false);
+
+  useEffect(() => {
+    const nextCode = routeCode ? normalizeRoomCode(routeCode) : loadPlayerSession()?.code ?? '';
+    if (nextCode && nextCode !== activeCode) {
+      setActiveCode(nextCode);
+      setBannerError(null);
+      setSnapshot(null);
+      setTvPreloadStatus(null);
+      boundRef.current = false;
+    } else if (!nextCode && !bannerError && !activeCode) {
+      navigate('/', { replace: true });
+    }
+  }, [routeCode, activeCode, bannerError, navigate]);
 
   // Prevent screen from dimming/locking during active sessions (iOS Safari 16.4+/18.4+ & Android)
   useWakeLock(Boolean(snapshot));
 
   useEffect(() => {
     if (!activeCode) {
-      navigate('/', { replace: true });
+      if (!bannerError) navigate('/', { replace: true });
       return;
     }
 
@@ -92,21 +108,31 @@ export const PlayPage: React.FC = () => {
           { code: activeCode, deviceToken: currentSaved.deviceToken },
           (res) => {
             if (!res.ok) {
-              clearPlayerSession();
-              setNeedsJoin(true);
+              boundRef.current = false;
+              const isTerminal =
+                res.code === 'INVALID_SESSION' ||
+                res.code === 'ROOM_NOT_FOUND' ||
+                res.code === 'INVALID_PAYLOAD';
+              if (isTerminal) {
+                clearPlayerSession();
+                setNeedsJoin(true);
+              }
             } else {
+              boundRef.current = true;
               setNeedsJoin(false);
               setBannerError(null);
             }
           },
         );
       } else {
+        boundRef.current = false;
         setNeedsJoin(true);
       }
     };
 
     socket.on('connect', tryAutoReconnect);
     socket.on('room:state', (next) => {
+      boundRef.current = true;
       reportServerVersion(next.serverVersion);
       setSnapshot(next);
       setNeedsJoin(false);
@@ -116,11 +142,13 @@ export const PlayPage: React.FC = () => {
       setTvPreloadStatus(preload);
     });
     socket.on('room:closed', ({ reason }) => {
+      boundRef.current = false;
       clearPlayerSession();
       setSnapshot(null);
       setBannerError(reason);
     });
     socket.on('session:replaced', ({ reason }) => {
+      boundRef.current = false;
       clearPlayerSession();
       setSnapshot(null);
       setBannerError(reason);
@@ -128,19 +156,20 @@ export const PlayPage: React.FC = () => {
 
     if (socket.connected) tryAutoReconnect();
 
-    // iOS Safari / Android background recovery: immediately reconnect WS when tab becomes visible again
+    // iOS Safari / Android background recovery: reconnect WS only when disconnected or unbound
     const onWake = () => {
       if (document.visibilityState === 'visible') {
         if (!socket.connected) {
           socket.connect();
-        } else {
+        } else if (!boundRef.current) {
           tryAutoReconnect();
         }
       }
     };
-    const onPageShow = () => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
       if (!socket.connected) socket.connect();
-      else tryAutoReconnect();
+      else if (!boundRef.current) tryAutoReconnect();
     };
     document.addEventListener('visibilitychange', onWake);
     window.addEventListener('pageshow', onPageShow);
@@ -151,6 +180,7 @@ export const PlayPage: React.FC = () => {
       if (actionErrorTimerRef.current) window.clearTimeout(actionErrorTimerRef.current);
       socket.disconnect();
       socketRef.current = null;
+      boundRef.current = false;
     };
   }, [activeCode, navigate]);
 

@@ -314,6 +314,15 @@ export class ImageFactoryService {
   ): FactoryStagingItem | null {
     const item = this.items.get(id);
     if (!item) return null;
+    if (item.status === 'queued' || item.status === 'planning' || item.status === 'generating') {
+      throw new Error('Aguarde a geração atual terminar antes de regenerar.');
+    }
+    if (item.status === 'published') {
+      throw new Error('Esta imagem já foi publicada e não pode ser regenerada.');
+    }
+    if (item.batchId && this.cancelledBatches.has(item.batchId)) {
+      item.batchId = null;
+    }
 
     if (overrides?.theme?.trim()) {
       item.theme = overrides.theme.trim();
@@ -406,12 +415,14 @@ export class ImageFactoryService {
 
     this.cancelledBatches.add(batchId);
     // Remove queued items belonging to this batch
+    const cancelledItems: FactoryStagingItem[] = [];
     this.queue = this.queue.filter((task) => {
       const item = this.items.get(task.itemId);
       if (item && item.batchId === batchId && item.status === 'queued') {
         item.status = 'error';
         item.error = 'Lote cancelado pelo administrador.';
         item.updatedAt = Date.now();
+        cancelledItems.push(item);
         return false;
       }
       return true;
@@ -421,6 +432,9 @@ export class ImageFactoryService {
     batch.updatedAt = Date.now();
     this.recomputeBatchCounters(batchId);
     this.persistState();
+    for (const item of cancelledItems) {
+      this.notifyItemComplete(item);
+    }
     return true;
   }
 
@@ -538,12 +552,14 @@ export class ImageFactoryService {
 
         const avoidObjects = this.collectRecentAvoidObjects(item);
         plan = await this.planScene(item.theme, { avoidObjects });
+        if (!this.items.has(item.id)) return;
         item.plan = plan;
         item.title = plan.title || item.theme;
         item.updatedAt = Date.now();
         this.persistState();
       }
 
+      if (!this.items.has(item.id)) return;
       if (item.batchId && this.cancelledBatches.has(item.batchId)) {
         throw new Error('Lote cancelado pelo administrador.');
       }
@@ -553,6 +569,7 @@ export class ImageFactoryService {
       this.persistState();
 
       const rendered = await this.renderScene4K(plan);
+      if (!this.items.has(item.id)) return;
       const imageFile = `${item.id}.jpg`;
       const destPath = path.join(this.stagingDir, imageFile);
       const tmpPath = `${destPath}.tmp-${process.pid}-${Date.now()}`;
@@ -648,7 +665,7 @@ export class ImageFactoryService {
       label: title,
       url: `/api/images/${encodeURIComponent(saved.imageId)}`,
       thumbUrl: `/api/images/${encodeURIComponent(saved.imageId)}?variant=thumb`,
-      collectionId: '',
+      collectionId: saved.collectionId,
       collectionName: saved.folderName,
       sizeBytes: item.sizeBytes,
       width: item.width,
@@ -673,10 +690,12 @@ export class ImageFactoryService {
 
     const batchId = item.batchId;
     this.items.delete(id);
+    this.queue = this.queue.filter((t) => t.itemId !== id);
     if (batchId) {
       this.recomputeBatchCounters(batchId);
     }
     this.persistState();
+    this.notifyItemComplete(item);
     return true;
   }
 

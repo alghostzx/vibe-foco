@@ -33,7 +33,7 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
 
   const [text, setText] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'error' | 'ok'; msg: string } | null>(null);
-  const [graceLocked, setGraceLocked] = useState(false);
+  const [graceLocked, setGraceLocked] = useState(() => snapshot.phase === 'GRACE_PERIOD');
 
   const firstKeystrokeAtRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);

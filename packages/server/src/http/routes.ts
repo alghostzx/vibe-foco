@@ -92,14 +92,11 @@ export function registerPublicRoutes(
       if (!isValidRoomCode(normalized)) {
         return reply.code(400).send({ error: 'INVALID_CODE', message: 'Código de sala inválido.' });
       }
-      const rawProto = String(req.headers['x-forwarded-proto'] ?? req.protocol ?? 'http')
+      const proto = req.protocol === 'https' ? 'https' : 'http';
+      const rawHost = String(req.hostname || req.headers.host || 'localhost:3000')
         .split(',')[0]!
         .trim();
-      const proto = rawProto === 'https' ? 'https' : 'http';
-      const rawHost = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost:3000')
-        .split(',')[0]!
-        .trim();
-      const safeHost = /^[a-zA-Z0-9.:-]+$/.test(rawHost) ? rawHost : 'localhost:3000';
+      const safeHost = /^[a-zA-Z0-9._:-]+$/.test(rawHost) ? rawHost : 'localhost:3000';
       const joinUrl = `${proto}://${safeHost}/join/${normalized}`;
       const svg = await QRCode.toString(joinUrl, {
         type: 'svg',
@@ -109,7 +106,8 @@ export function registerPublicRoutes(
         color: { dark: '#140724', light: '#FFFFFF' },
       });
       reply.header('Content-Type', 'image/svg+xml; charset=utf-8');
-      reply.header('Cache-Control', 'public, max-age=3600');
+      reply.header('Vary', 'Host, X-Forwarded-Host, X-Forwarded-Proto');
+      reply.header('Cache-Control', 'private, no-store');
       return reply.send(svg);
     },
   );
@@ -131,11 +129,20 @@ export function registerPublicRoutes(
         return reply.code(304).send();
       }
 
+      if (!fs.existsSync(served.absolutePath)) {
+        return reply.code(404).send({ error: 'IMAGE_NOT_FOUND', message: 'Imagem não encontrada.' });
+      }
       reply.header('Content-Type', served.mimeType);
       reply.header('Content-Length', String(served.sizeBytes));
       reply.header('ETag', served.etag);
       reply.header('Cache-Control', 'public, max-age=3600');
-      return reply.send(fs.createReadStream(served.absolutePath));
+      const stream = fs.createReadStream(served.absolutePath);
+      stream.on('error', () => {
+        if (!reply.sent) {
+          void reply.code(404).send({ error: 'IMAGE_NOT_FOUND', message: 'Imagem não encontrada.' });
+        }
+      });
+      return reply.send(stream);
     },
   );
 
@@ -181,8 +188,27 @@ export function registerPublicRoutes(
       if (rangeHeader) {
         const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
         if (match) {
-          const start = match[1] ? Number.parseInt(match[1], 10) : 0;
-          const end = match[2] ? Math.min(total - 1, Number.parseInt(match[2], 10)) : total - 1;
+          const startStr = match[1];
+          const endStr = match[2];
+          let start = NaN;
+          let end = NaN;
+
+          if (!startStr && !endStr) {
+            reply.code(416);
+            reply.header('Content-Range', `bytes */${total}`);
+            return reply.send();
+          } else if (!startStr && endStr) {
+            // RFC 9110 suffix-byte-range-spec: bytes=-500 (last 500 bytes)
+            const suffixLen = Number.parseInt(endStr, 10);
+            if (Number.isFinite(suffixLen) && suffixLen > 0) {
+              start = Math.max(0, total - suffixLen);
+              end = total - 1;
+            }
+          } else {
+            start = Number.parseInt(startStr!, 10);
+            end = endStr ? Math.min(total - 1, Number.parseInt(endStr, 10)) : total - 1;
+          }
+
           if (!Number.isNaN(start) && !Number.isNaN(end) && start >= 0 && start <= end && start < total) {
             const chunkSize = end - start + 1;
             reply.code(206);

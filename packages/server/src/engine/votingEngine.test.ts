@@ -706,4 +706,46 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
     expect(voting.eligibleVoterIds).toEqual([pC.id]);
     expect(voting.votes[otherVoter.id]).toBeUndefined();
   });
+
+  it('splices tombstones cleanly when live correction collapses all linked words into same-team duplicates and reconciles already-decided cross-team matches', () => {
+    const room = createInitialRoomState('VOTCLN', IMAGES, 1000);
+    const host = joinNewDevice(room, { iconId: 'fox', playerNames: ['Alice'], teamId: 'A' }, 12, 1000).device;
+    const pA2 = joinNewDevice(room, { iconId: 'dog', playerNames: ['Ana'], teamId: 'A' }, 12, 1001).device;
+    const pB = joinNewDevice(room, { iconId: 'robot', playerNames: ['Bruno'], teamId: 'B' }, 12, 1002).device;
+    addRoomTeam(room, host.id, 1003);
+    const pC = joinNewDevice(room, { iconId: 'cat', playerNames: ['Carla'], teamId: 'C' }, 12, 1004).device;
+
+    room.settings.votingModeEnabled = true;
+    advanceToPlaying(room, host.id, 'E');
+
+    submitWord(room, host.id, 'esfinge', 700, 6000);
+    submitWord(room, pA2.id, 'escada', 700, 6100);
+    submitWord(room, pB.id, 'elefante', 700, 6200);
+    enterGracePeriod(room, 5000, 10_000);
+    endGracePeriod(room, 15_000);
+
+    const voting = room.currentRound!.voting!;
+    expect(voting.queueWordIds).toHaveLength(3);
+    const firstId = voting.queueWordIds[0]!;
+    const firstWord = [...room.currentRound!.wordsByTeam!.A!, ...room.currentRound!.wordsByTeam!.B!].find(
+      (w) => w.id === firstId,
+    )!;
+    // Mark another team's word as already APPROVED with text 'escada' if first is B, or collide on A
+    if (firstWord.teamId === 'A') {
+      const targetText = firstWord.normalizedKey === 'esfinge' ? 'escada' : 'esfinge';
+      const res = correctCurrentVotingWord(room, host.id, { wordId: firstId, correctedText: targetText }, 16_000);
+      expect(res.removedAsDuplicate).toBe(true);
+      // Tombstone MUST be spliced out -> queue drops from 3 to 2!
+      expect(voting.queueWordIds).toHaveLength(2);
+      expect(voting.queueWordIds).not.toContain(firstId);
+    } else {
+      // Force the 'elefante' slot to collide with an already-approved 'escada' on Team A
+      const wEscada = room.currentRound!.wordsByTeam!.A!.find((w) => w.normalizedKey === 'escada')!;
+      wEscada.status = 'APPROVED';
+      const res = correctCurrentVotingWord(room, host.id, { wordId: firstId, correctedText: 'escada' }, 16_000);
+      expect(res.removedAsDuplicate).toBe(false);
+      expect(firstWord.status).toBe('CORRECTED');
+    }
+    void pC;
+  });
 });

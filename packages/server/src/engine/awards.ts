@@ -21,6 +21,32 @@ function isScoredWord(w: SubmittedWord): boolean {
   return isValidWord(w) && !w.annihilated;
 }
 
+function isAwardScoredWord(w: SubmittedWord, collisionPoints: number): boolean {
+  return isValidWord(w) && (collisionPoints > 0 || !w.annihilated);
+}
+
+function wordLetterCount(text: string): number {
+  return text.replace(/[\s\-–—]+/g, '').length;
+}
+
+function buildDeviceTeamMap(
+  words: readonly SubmittedWord[],
+  extraDevices?: readonly DeviceStatSummary[],
+): Map<string, TeamId> {
+  const map = new Map<string, TeamId>();
+  if (extraDevices) {
+    for (const d of extraDevices) {
+      map.set(d.deviceId, d.teamId);
+    }
+  }
+  for (const w of words) {
+    if (!map.has(w.deviceId)) {
+      map.set(w.deviceId, w.teamId);
+    }
+  }
+  return map;
+}
+
 function resolveWinner(
   room: ServerRoomState,
   deviceId: string,
@@ -105,12 +131,15 @@ function buildEmoteAwards(
   room: ServerRoomState,
   stats: EmoteStats,
   scope: 'round' | 'match',
+  fallbackTeams?: ReadonlyMap<string, TeamId>,
 ): AwardItem[] {
   const awards: AwardItem[] = [];
+  const win = (id: string) => resolveWinner(room, id, fallbackTeams?.get(id) ?? 'A');
 
   // 1. Mais Polêmico (received BOTH positive and negative emotes)
   const allTargets = new Set([...stats.posReceived.keys(), ...stats.negReceived.keys()]);
-  let bestControversyScore = -1;
+  let bestMinCount = -1;
+  let bestTotalCount = -1;
   let controversialIds: string[] = [];
   let bestPos = 0;
   let bestNeg = 0;
@@ -119,13 +148,18 @@ function buildEmoteAwards(
     const pos = stats.posReceived.get(devId) ?? 0;
     const neg = stats.negReceived.get(devId) ?? 0;
     if (pos >= 1 && neg >= 1) {
-      const score = Math.min(pos, neg) * 100 + (pos + neg);
-      if (score > bestControversyScore) {
-        bestControversyScore = score;
+      const minCount = Math.min(pos, neg);
+      const totalCount = pos + neg;
+      if (
+        minCount > bestMinCount ||
+        (minCount === bestMinCount && totalCount > bestTotalCount)
+      ) {
+        bestMinCount = minCount;
+        bestTotalCount = totalCount;
         controversialIds = [devId];
         bestPos = pos;
         bestNeg = neg;
-      } else if (score === bestControversyScore) {
+      } else if (minCount === bestMinCount && totalCount === bestTotalCount) {
         controversialIds.push(devId);
       }
     }
@@ -139,7 +173,7 @@ function buildEmoteAwards(
       subtitle: 'Dividiu opiniões na sala',
       tone: 'tangerine',
       metricLabel: `${bestPos}👍 • ${bestNeg}👎`,
-      winners: controversialIds.map((id) => resolveWinner(room, id)),
+      winners: controversialIds.map(win),
     });
   }
 
@@ -153,7 +187,7 @@ function buildEmoteAwards(
       subtitle: 'Mais reações positivas recebidas',
       tone: 'emerald',
       metricLabel: `${fav.value} reações`,
-      winners: fav.keys.map((id) => resolveWinner(room, id)),
+      winners: fav.keys.map(win),
     });
   }
 
@@ -167,7 +201,7 @@ function buildEmoteAwards(
       subtitle: 'Mais 🤬 🤡 💩 recebidos na revisão',
       tone: 'red',
       metricLabel: `${heckled.value} cornetas`,
-      winners: heckled.keys.map((id) => resolveWinner(room, id)),
+      winners: heckled.keys.map(win),
     });
   }
 
@@ -181,7 +215,7 @@ function buildEmoteAwards(
       subtitle: 'Mais 🧠 e 😱 em palavras válidas',
       tone: 'violet',
       metricLabel: `${visionary.value} reações`,
-      winners: visionary.keys.map((id) => resolveWinner(room, id)),
+      winners: visionary.keys.map(win),
     });
   }
 
@@ -195,7 +229,7 @@ function buildEmoteAwards(
       subtitle: 'Quem mais mandou emojis na conferência',
       tone: 'magenta',
       metricLabel: `${cheer.value} emojis`,
-      winners: cheer.keys.map((id) => resolveWinner(room, id)),
+      winners: cheer.keys.map(win),
     });
   }
 
@@ -309,15 +343,19 @@ export function computeRoundAwards(
     });
   }
 
+  const deviceTeamMap = buildDeviceTeamMap(round.words);
+  const resolveRoundWinner = (id: string) => resolveWinner(room, id, deviceTeamMap.get(id) ?? 'A');
+  const collisionPoints = round.scoring.collisionWordPoints ?? 0;
+
   const validWordIds = new Set(round.words.filter(isValidWord).map((w) => w.id));
-  const scoredWords = round.words.filter(isScoredWord);
+  const scoredWords = round.words.filter((w) => isAwardScoredWord(w, collisionPoints));
   const validWords = round.words.filter(isValidWord);
 
-  // 2. Aurélio da Rodada (longest valid scored word, >= 6 chars)
+  // 2. Aurélio da Rodada (longest valid scored word, >= 6 letters)
   let longestLen = 5;
   let longestWords: SubmittedWord[] = [];
   for (const w of scoredWords) {
-    const len = w.displayText.length;
+    const len = wordLetterCount(w.displayText);
     if (len > longestLen) {
       longestLen = len;
       longestWords = [w];
@@ -335,7 +373,7 @@ export function computeRoundAwards(
       tone: 'teal',
       metricLabel: `${longestLen} letras`,
       highlightText: longestWords[0]!.displayText,
-      winners: uniqueDevIds.map((id) => resolveWinner(room, id)),
+      winners: uniqueDevIds.map(resolveRoundWinner),
     });
   }
 
@@ -357,18 +395,20 @@ export function computeRoundAwards(
         tone: 'tangerine',
         metricLabel: topBuzzer.value === 1 ? 'no limite!' : `${topBuzzer.value} no limite`,
         highlightText: sampleWord?.displayText,
-        winners: topBuzzer.keys.map((id) => resolveWinner(room, id)),
+        winners: topBuzzer.keys.map(resolveRoundWinner),
       });
     }
   }
 
   // 4. Emote awards (Polêmico, Queridinho, Corneta, Gênio, Corneteiro)
   const emoteStats = aggregateEmotes(round.emoteLog ?? [], validWordIds);
-  awards.push(...buildEmoteAwards(room, emoteStats, 'round'));
+  awards.push(...buildEmoteAwards(room, emoteStats, 'round', deviceTeamMap));
 
-  // 5. Gatilho Rápido (first valid word submitted in the round, if >= 2 valid words)
+  // 5. Gatilho Rápido (first valid word submitted in the round, if >= 2 valid words; ties kept)
   if (validWords.length >= 2) {
-    const earliest = [...validWords].sort((a, b) => a.submittedAt - b.submittedAt)[0]!;
+    const minSubmittedAt = Math.min(...validWords.map((w) => w.submittedAt));
+    const earliestWords = validWords.filter((w) => w.submittedAt === minSubmittedAt);
+    const earliestDevIds = Array.from(new Set(earliestWords.map((w) => w.deviceId)));
     awards.push({
       id: 'round_first_trigger',
       emoji: '🔫',
@@ -376,8 +416,8 @@ export function computeRoundAwards(
       subtitle: 'Primeira palavra válida da rodada',
       tone: 'emerald',
       metricLabel: '1ª enviada',
-      highlightText: earliest.displayText,
-      winners: [resolveWinner(room, earliest.deviceId, earliest.teamId)],
+      highlightText: earliestWords[0]!.displayText,
+      winners: earliestDevIds.map(resolveRoundWinner),
     });
   }
 
@@ -410,7 +450,7 @@ export function computeRoundAwards(
       subtitle: 'Tentou emplacar e foi bloqueado',
       tone: 'red',
       metricLabel: `${topBlocked.value} ${topBlocked.value === 1 ? 'bloqueada' : 'bloqueadas'}`,
-      winners: topBlocked.keys.map((id) => resolveWinner(room, id)),
+      winners: topBlocked.keys.map(resolveRoundWinner),
     });
   }
 
@@ -423,27 +463,26 @@ export function computeRoundAwards(
       subtitle: 'Mais palavras corrigidas na revisão',
       tone: 'teal',
       metricLabel: `${topCorrected.value} ${topCorrected.value === 1 ? 'corrigida' : 'corrigidas'}`,
-      winners: topCorrected.keys.map((id) => resolveWinner(room, id)),
+      winners: topCorrected.keys.map(resolveRoundWinner),
     });
   }
 
-  // 7. Mentes Conectadas (pair) or Ímã de Colisões
+  // 7. Mentes Conectadas (pair) and Ímã de Colisões (independent)
   const connected = buildConnectedMindsAward(room, [round], 'round');
   if (connected) {
     awards.push(connected);
-  } else {
-    const topAnnihilated = pickTopMapKeys(annihilatedCounts, 1);
-    if (topAnnihilated) {
-      awards.push({
-        id: 'round_antimatter_magnet',
-        emoji: '💥',
-        title: 'Ímã de Colisões',
-        subtitle: 'Mais palavras em colisão com outras equipes',
-        tone: 'magenta',
-        metricLabel: `${topAnnihilated.value} ${topAnnihilated.value === 1 ? 'colisão' : 'colisões'}`,
-        winners: topAnnihilated.keys.map((id) => resolveWinner(room, id)),
-      });
-    }
+  }
+  const topAnnihilated = pickTopMapKeys(annihilatedCounts, 1);
+  if (topAnnihilated) {
+    awards.push({
+      id: 'round_antimatter_magnet',
+      emoji: '💥',
+      title: 'Ímã de Colisões',
+      subtitle: 'Mais palavras em colisão com outras equipes',
+      tone: 'magenta',
+      metricLabel: `${topAnnihilated.value} ${topAnnihilated.value === 1 ? 'colisão' : 'colisões'}`,
+      winners: topAnnihilated.keys.map(resolveRoundWinner),
+    });
   }
 
   const topEcho = pickTopMapKeys(echoCounts, 1);
@@ -455,7 +494,7 @@ export function computeRoundAwards(
       subtitle: 'Mandou variação quase igual ao colega',
       tone: 'violet',
       metricLabel: `${topEcho.value} ${topEcho.value === 1 ? 'repetida' : 'repetidas'}`,
-      winners: topEcho.keys.map((id) => resolveWinner(room, id)),
+      winners: topEcho.keys.map(resolveRoundWinner),
     });
   }
 
@@ -543,29 +582,39 @@ export function computeMatchAwards(
 
   // --- Aggregate special awards across all rounds ---
   const allWords: SubmittedWord[] = [];
+  const allWordsWithCollisionPts: Array<{ word: SubmittedWord; collisionPoints: number }> = [];
   const allEmotes: RoundEmoteRecord[] = [];
   const validWordIds = new Set<string>();
   const firstTriggerCounts = new Map<string, number>();
 
   for (const round of room.history) {
+    const collisionPoints = round.scoring.collisionWordPoints ?? 0;
     allWords.push(...round.words);
+    for (const w of round.words) {
+      allWordsWithCollisionPts.push({ word: w, collisionPoints });
+    }
     if (round.emoteLog) allEmotes.push(...round.emoteLog);
 
     const roundValid = round.words.filter(isValidWord);
     for (const w of roundValid) validWordIds.add(w.id);
 
     if (roundValid.length >= 2) {
-      const earliest = [...roundValid].sort((a, b) => a.submittedAt - b.submittedAt)[0]!;
-      firstTriggerCounts.set(
-        earliest.deviceId,
-        (firstTriggerCounts.get(earliest.deviceId) ?? 0) + 1,
+      const minSubmittedAt = Math.min(...roundValid.map((w) => w.submittedAt));
+      const earliestDevIds = Array.from(
+        new Set(roundValid.filter((w) => w.submittedAt === minSubmittedAt).map((w) => w.deviceId)),
       );
+      for (const devId of earliestDevIds) {
+        firstTriggerCounts.set(devId, (firstTriggerCounts.get(devId) ?? 0) + 1);
+      }
     }
   }
 
+  const deviceTeamMap = buildDeviceTeamMap(allWords, classic.allDevices);
+  const resolveMatchWinner = (id: string) => resolveWinner(room, id, deviceTeamMap.get(id) ?? 'A');
+
   // Emote awards across the whole match
   const emoteStats = aggregateEmotes(allEmotes, validWordIds);
-  awards.push(...buildEmoteAwards(room, emoteStats, 'match'));
+  awards.push(...buildEmoteAwards(room, emoteStats, 'match', deviceTeamMap));
 
   // Judgment, timing & vocabulary accumulators
   const blockedCounts = new Map<string, number>();
@@ -578,7 +627,7 @@ export function computeMatchAwards(
   let longestLen = 5;
   let longestWords: SubmittedWord[] = [];
 
-  for (const w of allWords) {
+  for (const { word: w, collisionPoints } of allWordsWithCollisionPts) {
     if (w.removedInSameTeamTriage) {
       echoCounts.set(w.deviceId, (echoCounts.get(w.deviceId) ?? 0) + 1);
     } else if (w.status === 'BLOCKED') {
@@ -590,11 +639,11 @@ export function computeMatchAwards(
     if (w.annihilated) {
       annihilatedCounts.set(w.deviceId, (annihilatedCounts.get(w.deviceId) ?? 0) + 1);
     }
-    if (isScoredWord(w)) {
+    if (isAwardScoredWord(w, collisionPoints)) {
       if (w.submittedInLastSeconds) {
         buzzerCounts.set(w.deviceId, (buzzerCounts.get(w.deviceId) ?? 0) + 1);
       }
-      const len = w.displayText.length;
+      const len = wordLetterCount(w.displayText);
       if (len > longestLen) {
         longestLen = len;
         longestWords = [w];
@@ -604,7 +653,7 @@ export function computeMatchAwards(
     }
     if (isValidWord(w)) {
       const entry = validLenSum.get(w.deviceId) ?? { sum: 0, count: 0 };
-      entry.sum += w.displayText.length;
+      entry.sum += wordLetterCount(w.displayText);
       entry.count += 1;
       validLenSum.set(w.deviceId, entry);
     }
@@ -652,7 +701,7 @@ export function computeMatchAwards(
       subtitle: 'Mais palavras bloqueadas na partida',
       tone: 'red',
       metricLabel: `${topBlocked.value} ${topBlocked.value === 1 ? 'bloqueada' : 'bloqueadas'}`,
-      winners: topBlocked.keys.map((id) => resolveWinner(room, id)),
+      winners: topBlocked.keys.map(resolveMatchWinner),
     });
   }
 
@@ -666,7 +715,7 @@ export function computeMatchAwards(
       subtitle: 'Mais palavras corrigidas pelo anfitrião',
       tone: 'teal',
       metricLabel: `${topCorrected.value} ${topCorrected.value === 1 ? 'corrigida' : 'corrigidas'}`,
-      winners: topCorrected.keys.map((id) => resolveWinner(room, id)),
+      winners: topCorrected.keys.map(resolveMatchWinner),
     });
   }
 
@@ -680,7 +729,7 @@ export function computeMatchAwards(
       subtitle: 'Mais palavras em colisão com outras equipes',
       tone: 'magenta',
       metricLabel: `${topAnnihilated.value} ${topAnnihilated.value === 1 ? 'colisão' : 'colisões'}`,
-      winners: topAnnihilated.keys.map((id) => resolveWinner(room, id)),
+      winners: topAnnihilated.keys.map(resolveMatchWinner),
     });
   }
 
@@ -700,7 +749,7 @@ export function computeMatchAwards(
       subtitle: 'Mais pontos nos últimos 5s ou Tempo Extra',
       tone: 'tangerine',
       metricLabel: `${topBuzzer.value} no limite`,
-      winners: topBuzzer.keys.map((id) => resolveWinner(room, id)),
+      winners: topBuzzer.keys.map(resolveMatchWinner),
     });
   }
 
@@ -714,7 +763,7 @@ export function computeMatchAwards(
       subtitle: 'Mais vezes mandou a 1ª palavra da rodada',
       tone: 'emerald',
       metricLabel: `${topFirst.value}x primeiro`,
-      winners: topFirst.keys.map((id) => resolveWinner(room, id)),
+      winners: topFirst.keys.map(resolveMatchWinner),
     });
   }
 
@@ -729,16 +778,17 @@ export function computeMatchAwards(
       tone: 'gold',
       metricLabel: `${longestLen} letras`,
       highlightText: longestWords[0]!.displayText,
-      winners: uniqueDevIds.map((id) => resolveWinner(room, id)),
+      winners: uniqueDevIds.map(resolveMatchWinner),
     });
   }
 
   // Minimalista (shortest avg valid word length, min 3 valid words, avg <= 6.5)
-  let bestAvg = 6.51;
+  let bestAvg = Infinity;
   let minimalistIds: string[] = [];
   for (const [devId, info] of validLenSum.entries()) {
     if (info.count < 3) continue;
     const avg = info.sum / info.count;
+    if (avg > 6.5 + 1e-9) continue;
     if (avg < bestAvg - 0.001) {
       bestAvg = avg;
       minimalistIds = [devId];
@@ -754,7 +804,7 @@ export function computeMatchAwards(
       subtitle: 'Menor média de letras por palavra válida',
       tone: 'violet',
       metricLabel: `${bestAvg.toFixed(1)} letras`,
-      winners: minimalistIds.map((id) => resolveWinner(room, id)),
+      winners: minimalistIds.map(resolveMatchWinner),
     });
   }
 
@@ -768,7 +818,7 @@ export function computeMatchAwards(
       subtitle: 'Mais palavras repetidas com o próprio time',
       tone: 'violet',
       metricLabel: `${topEcho.value} ${topEcho.value === 1 ? 'repetida' : 'repetidas'}`,
-      winners: topEcho.keys.map((id) => resolveWinner(room, id)),
+      winners: topEcho.keys.map(resolveMatchWinner),
     });
   }
 

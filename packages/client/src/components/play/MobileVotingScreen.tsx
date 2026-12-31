@@ -125,7 +125,12 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
     setNotice(null);
     setCorrectionInput(voting.currentWordText);
     setLocalEditing(true);
-    await onSetEditing(true);
+    const err = await onSetEditing(true);
+    if (err) {
+      setLocalEditing(false);
+      setCorrectionInput('');
+      setNotice(err);
+    }
   };
 
   const handleCancelEdit = async () => {
@@ -165,10 +170,15 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
 
   const handleEmote = async (emoteId: string) => {
     if (Date.now() < cooldownUntil) return;
-    setCooldownUntil(Date.now() + EMOTE_COOLDOWN_MS);
     setLastEmote(emoteId);
     const err = await onSendEmote(emoteId);
-    if (err) setNotice(err);
+    setCooldownUntil(Date.now() + EMOTE_COOLDOWN_MS);
+    if (err) {
+      setNotice(err);
+      window.setTimeout(() => {
+        setNotice((cur) => (cur === err ? null : cur));
+      }, 2500);
+    }
     window.setTimeout(() => setLastEmote(null), 500);
   };
 
@@ -239,16 +249,27 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
           {/* Host-only live edit / force-close toolbar */}
           {isHost && voting.subPhase !== 'VERDICT' && !localEditing && (
             <div className="flex items-center justify-center gap-2 pt-1">
-              {voting.subPhase === 'VOTING' && (
+              {voting.subPhase === 'VOTING' && voting.hostEditing ? (
                 <button
                   type="button"
-                  data-testid="btn-voting-host-edit"
-                  onClick={() => void handleOpenEdit()}
-                  className="cursor-pointer rounded-xl bg-brand-teal/25 hover:bg-brand-teal/40 border border-brand-teal/60 px-3 py-1.5 text-xs font-bold text-cyan-100 inline-flex items-center gap-1"
+                  data-testid="btn-voting-host-resume"
+                  onClick={() => void handleCancelEdit()}
+                  className="cursor-pointer rounded-xl bg-brand-gold/25 hover:bg-brand-gold/40 border border-brand-gold/70 px-3 py-1.5 text-xs font-bold text-brand-gold inline-flex items-center gap-1"
                 >
-                  <Pencil className="w-3.5 h-3.5" />
-                  Corrigir texto
+                  Retomar votação
                 </button>
+              ) : (
+                voting.subPhase === 'VOTING' && (
+                  <button
+                    type="button"
+                    data-testid="btn-voting-host-edit"
+                    onClick={() => void handleOpenEdit()}
+                    className="cursor-pointer rounded-xl bg-brand-teal/25 hover:bg-brand-teal/40 border border-brand-teal/60 px-3 py-1.5 text-xs font-bold text-cyan-100 inline-flex items-center gap-1"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Corrigir texto
+                  </button>
+                )
               )}
               <button
                 type="button"

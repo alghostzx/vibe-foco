@@ -287,6 +287,18 @@ export const ImageFactoryPanel: React.FC<ImageFactoryPanelProps> = ({
         setErrorMsg(data.message ?? 'Erro ao regerar imagem.');
         return;
       }
+      if (regeneratePlan) {
+        setPlanDrafts((prev) => {
+          const next = { ...prev };
+          delete next[item.id];
+          return next;
+        });
+        setPublishTargets((prev) => {
+          const cur = prev[item.id];
+          if (!cur) return prev;
+          return { ...prev, [item.id]: { ...cur, title: '' } };
+        });
+      }
       onFeedback(`Regeração 4K iniciada para "${item.title}".`);
       await loadFactory();
     } finally {

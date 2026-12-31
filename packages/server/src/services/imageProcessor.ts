@@ -48,8 +48,10 @@ interface ImageDimensions {
 type StorageTierKey = DerivedVariant | 'native';
 
 interface SerialTask {
+  key?: string;
   priority: 'high' | 'low';
   run: () => Promise<void>;
+  cancel: () => void;
 }
 
 function makeSourceSignature(entry: ResolvedImageFile): string {
@@ -96,6 +98,7 @@ export class ImageProcessor {
   private readonly cacheDir: string;
   private readonly metadataCache = new Map<string, ImageDimensions>();
   private readonly inFlight = new Map<string, Promise<ResolvedVariantFile>>();
+  private readonly activeTmpFiles = new Set<string>();
 
   // Serialized priority queue (concurrency = 1 so small containers never OOM)
   private readonly pendingTasks: SerialTask[] = [];
@@ -122,17 +125,43 @@ export class ImageProcessor {
     return this.cacheDir;
   }
 
-  private scheduleSerialized<T>(priority: 'high' | 'low', work: () => Promise<T>): Promise<T> {
+  private promotePendingTask(key: string): void {
+    const idx = this.pendingTasks.findIndex((t) => t.key === key && t.priority === 'low');
+    if (idx === -1) return;
+    const [task] = this.pendingTasks.splice(idx, 1);
+    if (!task) return;
+    task.priority = 'high';
+    const firstLowIdx = this.pendingTasks.findIndex((t) => t.priority === 'low');
+    if (firstLowIdx === -1) this.pendingTasks.push(task);
+    else this.pendingTasks.splice(firstLowIdx, 0, task);
+  }
+
+  private scheduleSerialized<T>(
+    priority: 'high' | 'low',
+    work: () => Promise<T>,
+    onCancel: () => T,
+    key?: string,
+  ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
+      let settled = false;
       const task: SerialTask = {
+        key,
         priority,
         run: async () => {
+          if (settled) return;
           try {
             const result = await work();
+            settled = true;
             resolve(result);
           } catch (err) {
+            settled = true;
             reject(err);
           }
+        },
+        cancel: () => {
+          if (settled) return;
+          settled = true;
+          resolve(onCancel());
         },
       };
 
@@ -260,14 +289,62 @@ export class ImageProcessor {
     const inflightKey = `${cacheName}`;
     const existingPromise = this.inFlight.get(inflightKey);
     if (existingPromise) {
+      if (priority === 'high') {
+        this.promotePendingTask(inflightKey);
+      }
       return existingPromise;
     }
 
-    const promise = this.scheduleSerialized(priority, async (): Promise<ResolvedVariantFile> => {
-      // Double-check cache after waiting in queue
-      if (fs.existsSync(cachePath)) {
-        const stat = fs.statSync(cachePath);
-        if (stat.size > 0) {
+    const promise = this.scheduleSerialized(
+      priority,
+      async (): Promise<ResolvedVariantFile> => {
+        // Double-check cache after waiting in queue
+        if (fs.existsSync(cachePath)) {
+          const stat = fs.statSync(cachePath);
+          if (stat.size > 0) {
+            return {
+              absolutePath: cachePath,
+              mimeType,
+              sizeBytes: stat.size,
+              etag,
+              variant,
+              format,
+              fromCache: true,
+            };
+          }
+        }
+
+        fs.mkdirSync(this.cacheDir, { recursive: true });
+        const tmpPath = `${cachePath}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+        this.activeTmpFiles.add(tmpPath);
+
+        try {
+          let pipeline = sharp(entry.absolutePath, {
+            sequentialRead: true,
+            limitInputPixels: MAX_INPUT_PIXELS,
+          }).rotate();
+
+          if (storageKey !== 'native') {
+            const maxEdge = VARIANT_SPECS[storageKey].maxEdge;
+            pipeline = pipeline.resize({
+              width: maxEdge,
+              height: maxEdge,
+              fit: 'inside',
+              withoutEnlargement: true,
+            });
+          }
+
+          const spec = storageKey === 'native' ? VARIANT_SPECS.hd : VARIANT_SPECS[storageKey];
+          if (format === 'webp') {
+            pipeline = pipeline.webp({ quality: spec.webpQuality, effort: 4 });
+          } else {
+            pipeline = pipeline.jpeg({ quality: spec.jpegQuality, progressive: true, mozjpeg: true });
+          }
+
+          await pipeline.toFile(tmpPath);
+          fs.renameSync(tmpPath, cachePath);
+
+          const stat = fs.statSync(cachePath);
           return {
             absolutePath: cachePath,
             mimeType,
@@ -275,60 +352,23 @@ export class ImageProcessor {
             etag,
             variant,
             format,
-            fromCache: true,
+            fromCache: false,
           };
-        }
-      }
-
-      fs.mkdirSync(this.cacheDir, { recursive: true });
-      const tmpPath = `${cachePath}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
-
-      try {
-        let pipeline = sharp(entry.absolutePath, {
-          sequentialRead: true,
-          limitInputPixels: MAX_INPUT_PIXELS,
-        }).rotate();
-
-        if (storageKey !== 'native') {
-          const maxEdge = VARIANT_SPECS[storageKey].maxEdge;
-          pipeline = pipeline.resize({
-            width: maxEdge,
-            height: maxEdge,
-            fit: 'inside',
-            withoutEnlargement: true,
-          });
-        }
-
-        const spec = storageKey === 'native' ? VARIANT_SPECS.hd : VARIANT_SPECS[storageKey];
-        if (format === 'webp') {
-          pipeline = pipeline.webp({ quality: spec.webpQuality, effort: 4 });
-        } else {
-          pipeline = pipeline.jpeg({ quality: spec.jpegQuality, progressive: true, mozjpeg: true });
-        }
-
-        await pipeline.toFile(tmpPath);
-        fs.renameSync(tmpPath, cachePath);
-
-        const stat = fs.statSync(cachePath);
-        return {
-          absolutePath: cachePath,
-          mimeType,
-          sizeBytes: stat.size,
-          etag,
-          variant,
-          format,
-          fromCache: false,
-        };
-      } catch {
-        // Clean up temp file if failed and fall back safely to original file
-        try {
-          if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
         } catch {
-          // Ignore cleanup error
+          // Clean up temp file if failed and fall back safely to original file
+          try {
+            if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+          } catch {
+            // Ignore cleanup error
+          }
+          return this.makeOriginalResult(entry);
+        } finally {
+          this.activeTmpFiles.delete(tmpPath);
         }
-        return this.makeOriginalResult(entry);
-      }
-    }).finally(() => {
+      },
+      () => this.makeOriginalResult(entry),
+      inflightKey,
+    ).finally(() => {
       this.inFlight.delete(inflightKey);
     });
 
@@ -352,6 +392,7 @@ export class ImageProcessor {
     let removed = 0;
     for (const name of fs.readdirSync(this.cacheDir)) {
       const fullPath = path.join(this.cacheDir, name);
+      if (this.activeTmpFiles.has(fullPath)) continue;
       // Clean stray temp files or files whose prefix is not in validPrefixes
       const isTmp = name.includes('.tmp-');
       let keep = false;
@@ -386,10 +427,12 @@ export class ImageProcessor {
     this.cleanupOrphans(entries);
     const runId = ++this.warmupRunId;
 
-    // Remove previously queued low-priority tasks from superseded warmup runs
+    // Remove & cleanly settle previously queued low-priority tasks from superseded warmup runs
     for (let i = this.pendingTasks.length - 1; i >= 0; i--) {
-      if (this.pendingTasks[i]?.priority === 'low') {
+      const task = this.pendingTasks[i];
+      if (task?.priority === 'low') {
         this.pendingTasks.splice(i, 1);
+        task.cancel();
       }
     }
 
@@ -438,8 +481,10 @@ export class ImageProcessor {
 
     if (fs.existsSync(this.cacheDir)) {
       for (const name of fs.readdirSync(this.cacheDir)) {
+        const fullPath = path.join(this.cacheDir, name);
+        if (this.activeTmpFiles.has(fullPath)) continue;
         try {
-          fs.unlinkSync(path.join(this.cacheDir, name));
+          fs.unlinkSync(fullPath);
         } catch {
           // Ignore
         }
@@ -538,7 +583,10 @@ export class ImageProcessor {
   shutdown(): void {
     this.disposed = true;
     this.warmupRunId += 1;
-    this.pendingTasks.length = 0;
+    const cancelled = this.pendingTasks.splice(0, this.pendingTasks.length);
+    for (const task of cancelled) {
+      task.cancel();
+    }
     this.warmupActive = false;
     this.queuePending = 0;
   }

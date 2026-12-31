@@ -691,7 +691,7 @@ export function assessWordSimilarity(
 
 /**
  * Stage 1A: Finds suspected duplicate/variant pairs inside each team's own list.
- * Only compares non-blocked words where at least one word is still PENDING.
+ * Compares all non-blocked words (including all-team auto-confirmed matches).
  */
 export function findSameTeamTriagePairs(
   wordsAOrLists: SubmittedWord[] | SubmittedWord[][],
@@ -711,7 +711,6 @@ export function findSameTeamTriagePairs(
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j]!;
         if (b.status === 'BLOCKED') continue;
-        if (a.status !== 'PENDING' && b.status !== 'PENDING') continue;
 
         const match = assessWordSimilarity(a.displayText, b.displayText);
         if (match) {

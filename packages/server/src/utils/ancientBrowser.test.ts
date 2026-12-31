@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { Linter } from 'eslint';
 import { buildApp, type AppInstance } from '../app.js';
 import { loadConfig } from '../config.js';
 import { isAncientBrowserUserAgent, resolveAncientTvRedirect } from './ancientBrowser.js';
@@ -41,10 +42,15 @@ describe('ancientBrowser detection, app auto-redirect, QR SVG & Chrome-63 asset 
     expect(resolveAncientTvRedirect('/', MODERN_CHROME_UA)).toBeNull();
     expect(resolveAncientTvRedirect('/tv/A7K9M2', MODERN_CHROME_UA)).toBeNull();
 
-    // Older iPhones visiting `/` can still join as players, but explicit `/tv` redirects
+    // Older iPhones & Android Mobile phones visiting `/` can still join as players, but explicit `/tv` redirects
     expect(isAncientBrowserUserAgent(OLD_IPHONE_UA, false)).toBe(false);
     expect(resolveAncientTvRedirect('/', OLD_IPHONE_UA)).toBeNull();
     expect(resolveAncientTvRedirect('/tv', OLD_IPHONE_UA)).toBe('/tv-ancient');
+    const OLD_ANDROID_MOBILE_UA =
+      'Mozilla/5.0 (Linux; Android 8.0.0; SM-G930F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/70.0.3538.110 Mobile Safari/537.36';
+    expect(isAncientBrowserUserAgent(OLD_ANDROID_MOBILE_UA, false)).toBe(false);
+    expect(resolveAncientTvRedirect('/', OLD_ANDROID_MOBILE_UA)).toBeNull();
+    expect(resolveAncientTvRedirect('/tv', OLD_ANDROID_MOBILE_UA)).toBe('/tv-ancient');
   });
 
   it('performs app-level 302 redirect for Tizen Chrome 63, serves /tv-ancient HTML, and generates QR SVG', async () => {
@@ -103,7 +109,7 @@ describe('ancientBrowser detection, app auto-redirect, QR SVG & Chrome-63 asset 
     expect(resModern.statusCode).toBe(200);
     expect(resModern.body).toContain('MODERN');
 
-    // /tv-ancient & /tv-ancient/:code serve ancient HTML directly
+    // /tv-ancient & /tv-ancient/:code (including trailing slash) serve ancient HTML directly
     const resAncient = await app.fastify.inject({
       method: 'GET',
       url: '/tv-ancient/A7K9M2',
@@ -111,6 +117,14 @@ describe('ancientBrowser detection, app auto-redirect, QR SVG & Chrome-63 asset 
     });
     expect(resAncient.statusCode).toBe(200);
     expect(resAncient.body).toContain('ANCIENT_TV');
+
+    const resAncientSlash = await app.fastify.inject({
+      method: 'GET',
+      url: '/tv-ancient/A7K9M2/',
+      headers: { 'user-agent': TIZEN_TV_UA },
+    });
+    expect(resAncientSlash.statusCode).toBe(200);
+    expect(resAncientSlash.body).toContain('ANCIENT_TV');
 
     // QR SVG endpoint returns crisp SVG for valid 6-char code and 400 for invalid code
     const qrRes = await app.fastify.inject({
@@ -154,6 +168,21 @@ describe('ancientBrowser detection, app auto-redirect, QR SVG & Chrome-63 asset 
     // Ensure /tv-ancient never leaks voting intervals under the mistyped state.timerHandle name
     expect(ancientJs).not.toMatch(/\bstate\.timerHandle\b/);
     expect(ancientJs).toMatch(/\bstate\.clockOffsetMs\b/);
+
+    // Strict ES5 parse check (catches ES2017 trailing commas in calls, const/let, arrows, etc.)
+    const linter = new Linter();
+    const rawAncientJs = fs.readFileSync(path.join(publicDir, 'tv-ancient/app.js'), 'utf8');
+    const rawRedirectJs = fs.readFileSync(path.join(publicDir, 'legacy-redirect.js'), 'utf8');
+    for (const [label, src] of [
+      ['tv-ancient/app.js', rawAncientJs],
+      ['legacy-redirect.js', rawRedirectJs],
+    ] as const) {
+      const messages = linter.verify(src, {
+        languageOptions: { ecmaVersion: 5, sourceType: 'script' },
+      });
+      const fatalErrors = messages.filter((m) => m.fatal);
+      expect(fatalErrors, `${label} must parse strictly as ES5`).toEqual([]);
+    }
 
     // Ensure /tv-ancient CLIENT_VERSION stays strictly synchronized with root package.json
     const rootPkg = JSON.parse(

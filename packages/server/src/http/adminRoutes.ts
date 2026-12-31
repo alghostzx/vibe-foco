@@ -107,13 +107,20 @@ export function registerAdminRoutes(
   const validSessions = new Map<string, number>();
   const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
+  const sweepExpiredSessions = (now = Date.now()) => {
+    for (const [token, expiresAt] of validSessions.entries()) {
+      if (expiresAt < now) validSessions.delete(token);
+    }
+  };
+
   const isAuthenticated = (req: FastifyRequest): boolean => {
     if (!config.adminPassword) return true;
     const token = req.cookies[ADMIN_COOKIE_NAME];
     if (!token) return false;
+    const now = Date.now();
     const expiresAt = validSessions.get(token);
-    if (!expiresAt || expiresAt < Date.now()) {
-      if (token) validSessions.delete(token);
+    if (!expiresAt || expiresAt < now) {
+      validSessions.delete(token);
       return false;
     }
     return true;
@@ -157,13 +164,14 @@ export function registerAdminRoutes(
       if (!timingSafeEqualStr(parsed.data.password, config.adminPassword)) {
         return reply.code(401).send({ error: 'INVALID_CREDENTIALS', message: 'Senha inválida.' });
       }
+      sweepExpiredSessions();
       const token = generateToken(32);
       validSessions.set(token, Date.now() + SESSION_TTL_MS);
       reply.setCookie(ADMIN_COOKIE_NAME, token, {
         path: '/admin',
         httpOnly: true,
         sameSite: 'strict',
-        secure: config.nodeEnv === 'production',
+        secure: req.protocol === 'https',
         maxAge: Math.floor(SESSION_TTL_MS / 1000),
       });
       return { ok: true };

@@ -267,15 +267,6 @@ input:focus {
   grid-template-rows: 1fr 1fr;
 }
 
-.scoring-grid-3 {
-  grid-template-columns: 1fr 1fr 1fr;
-}
-
-.scoring-grid-4 {
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
-}
-
 .multi-col-grid-3 {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
@@ -859,6 +850,15 @@ input:focus {
   overflow: hidden;
 }
 
+.scoring-grid-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.scoring-grid-4 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
 .scoring-team-box {
   display: flex;
   flex-direction: column;
@@ -949,7 +949,7 @@ input:focus {
 
 .fs-btn {
   position: fixed;
-  top: 0.85rem;
+  bottom: 0.85rem;
   right: 0.85rem;
   z-index: 50;
   cursor: pointer;

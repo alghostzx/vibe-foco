@@ -12,9 +12,10 @@ export function isAncientBrowserUserAgent(
 ): boolean {
   if (!userAgent) return false;
 
-  // Don't hijack older mobile iOS devices visiting `/` just to type a room code and join as a player
+  // Don't hijack older mobile phones (iOS or Android Mobile) visiting `/` just to join as a player
   const isIosMobile = /(?:iPhone|iPad|iPod)/i.test(userAgent);
-  if (isIosMobile && !isExplicitTvRoute) {
+  const isAndroidMobile = /Android/i.test(userAgent) && /Mobile/i.test(userAgent);
+  if ((isIosMobile || isAndroidMobile) && !isExplicitTvRoute) {
     return false;
   }
 

@@ -44,12 +44,22 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
     });
 
     const denseGridClass =
-      playerRows.length >= 13
-        ? 'grid-cols-2 xl:grid-cols-4 gap-1.5'
-        : playerRows.length >= 7 || isMultiTeam
-          ? 'grid-cols-2 gap-1.5'
-          : 'grid-cols-1 xl:grid-cols-2 gap-2';
-    const compactRow = playerRows.length >= 9 || isMultiTeam;
+      activeTeamIds.length === 4
+        ? playerRows.length >= 10
+          ? 'grid-cols-2 xl:grid-cols-4 gap-1'
+          : playerRows.length >= 7
+            ? 'grid-cols-2 xl:grid-cols-3 gap-1.5'
+            : 'grid-cols-2 gap-1.5'
+        : activeTeamIds.length === 3
+          ? playerRows.length >= 10
+            ? 'grid-cols-2 xl:grid-cols-3 gap-1.5'
+            : 'grid-cols-2 gap-1.5'
+          : playerRows.length >= 13
+            ? 'grid-cols-2 xl:grid-cols-4 gap-1.5'
+            : playerRows.length >= 7
+              ? 'grid-cols-2 gap-1.5'
+              : 'grid-cols-1 xl:grid-cols-2 gap-2';
+    const compactRow = playerRows.length >= 7 || isMultiTeam;
 
     return (
       <div
@@ -84,7 +94,7 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
           </span>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-hidden">
+        <div className="flex-1 min-h-0 overflow-y-auto">
           {playerRows.length === 0 ? (
             <div className="h-full flex items-center justify-center text-cream/45 font-semibold text-base py-4">
               Aguardando jogadores entrarem...

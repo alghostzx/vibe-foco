@@ -59,6 +59,8 @@ export const JoinWizard: React.FC<JoinWizardProps> = ({
       setPreview(data);
       if (!data.canJoinNew) {
         setMode('adopt');
+      } else if ((data.devices?.length ?? 0) === 0) {
+        setMode('new');
       }
     } catch {
       setError('Falha ao consultar a sala. Verifique sua conexão.');
@@ -101,7 +103,10 @@ export const JoinWizard: React.FC<JoinWizardProps> = ({
     setError(null);
     const cleanedNames = playerNames.map((n) => n.trim()).filter(Boolean);
     const err = await onJoinNew({ iconId, playerNames: cleanedNames, teamId });
-    if (err) setError(err);
+    if (err) {
+      setError(err);
+      void refreshPreviewQuietly();
+    }
     setSubmitting(false);
   };
 
@@ -109,7 +114,10 @@ export const JoinWizard: React.FC<JoinWizardProps> = ({
     setSubmitting(true);
     setError(null);
     const err = await onAdoptDevice(deviceId, force);
-    if (err) setError(err);
+    if (err) {
+      setError(err);
+      void refreshPreviewQuietly();
+    }
     setSubmitting(false);
   };
 

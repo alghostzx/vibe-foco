@@ -11,6 +11,7 @@ import type {
 } from '@vibe-foco/shared';
 import { buildApp, type AppInstance } from './app.js';
 import { loadConfig } from './config.js';
+import { addRoomTeam, joinNewDevice } from './engine/gameEngine.js';
 
 type ClientSock = Socket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -841,5 +842,65 @@ describe('Integration: Admin API & Optional Password Protection', () => {
     expect((await pB1.emitWithAck('player:leave')).ok).toBe(true);
     expect((await pB2.emitWithAck('player:leave')).ok).toBe(true);
     await locatingPromise;
+  });
+
+  it('survives malformed non-function Socket.IO acks, sums 4-team totalPeople in Admin summaries, and serves RFC 9110 suffix byte ranges', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vibe-foco-audit-'));
+    const audioDir = path.join(tmpDir, 'audio');
+    fs.mkdirSync(path.join(audioDir, 'lobby'), { recursive: true });
+    const fakeMp3 = Buffer.from('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+    fs.writeFileSync(path.join(audioDir, 'lobby', 'track.mp3'), fakeMp3);
+
+    const cfg = loadConfig({
+      NODE_ENV: 'test',
+      PORT: '0',
+      HOST: '127.0.0.1',
+      DATA_DIR: tmpDir,
+      IMAGES_DIR: path.join(tmpDir, 'images'),
+      AUDIO_DIR: audioDir,
+      ENABLE_IMAGE_WARMUP: 'false',
+    });
+    fs.mkdirSync(cfg.imagesDir, { recursive: true });
+    const app = await buildApp(cfg);
+    try {
+      const address = await app.fastify.listen({ port: 0, host: '127.0.0.1' });
+      const client = await connectSocket(address);
+
+      // Malformed non-function ack MUST NOT crash server
+      client.emit('tv:attach', { code: 'INVALID' }, 'not-a-function' as unknown as () => void);
+      await new Promise((r) => setTimeout(r, 60));
+
+      // 4-team totalPeople in listAdminSummaries()
+      const room = app.roomManager.createRoom();
+      const h = joinNewDevice(room, { iconId: 'fox', playerNames: ['A1', 'A2'], teamId: 'A' }, 10).device;
+      joinNewDevice(room, { iconId: 'robot', playerNames: ['B1'], teamId: 'B' }, 10);
+      addRoomTeam(room, h.id);
+      joinNewDevice(room, { iconId: 'cat', playerNames: ['C1'], teamId: 'C' }, 10);
+      addRoomTeam(room, h.id);
+      joinNewDevice(room, { iconId: 'dog', playerNames: ['D1', 'D2'], teamId: 'D' }, 10);
+      const summary = app.roomManager.listAdminSummaries().find((r) => r.code === room.code)!;
+      expect(summary.totalPeople).toBe(6);
+
+      // RFC 9110 suffix range & empty range
+      const suffixRes = await app.fastify.inject({
+        method: 'GET',
+        url: '/api/audio/lobby/track.mp3',
+        headers: { range: 'bytes=-10' },
+      });
+      expect(suffixRes.statusCode).toBe(206);
+      expect(suffixRes.rawPayload.toString('utf8')).toBe('QRSTUVWXYZ');
+
+      const emptyRange = await app.fastify.inject({
+        method: 'GET',
+        url: '/api/audio/lobby/track.mp3',
+        headers: { range: 'bytes=-' },
+      });
+      expect(emptyRange.statusCode).toBe(416);
+
+      client.disconnect();
+    } finally {
+      await app.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

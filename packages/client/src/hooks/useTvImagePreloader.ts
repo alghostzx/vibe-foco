@@ -327,6 +327,7 @@ export function useTvImagePreloader(
     }
     cacheRef.current.clear();
     lastReportedRef.current = '';
+    lastActiveImageIdRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -339,23 +340,33 @@ export function useTvImagePreloader(
   const roomCode = snapshot?.code ?? null;
   const phase = snapshot?.phase ?? null;
   const activeImageId = snapshot?.currentRound?.imageId ?? null;
+  const lastActiveImageIdRef = useRef<string | null>(null);
+  if (activeImageId) {
+    lastActiveImageIdRef.current = activeImageId;
+  }
+  const effectiveActiveImageId =
+    activeImageId ??
+    (phase === 'COUNTDOWN' || phase === 'PAUSED' || phase === 'GRACE_PERIOD'
+      ? lastActiveImageIdRef.current
+      : null);
   const selectedIdsKey = snapshot?.settings.selectedImageIds.join(',') ?? '';
   const usedIdsKey = snapshot?.usedImageIds.join(',') ?? '';
+  const shouldPreload = Boolean(roomCode && phase && phase !== 'LOBBY' && phase !== 'GAME_OVER');
 
   useEffect(() => {
     const snap = snapshotRef.current;
 
-    if (!snap || !roomCode || phase === 'LOBBY' || phase === 'GAME_OVER') {
+    if (!snap || !roomCode || !shouldPreload) {
       abortRef.current?.abort();
       clearCache();
       setStatus({ ...EMPTY_STATUS, resolvedVariant });
       return;
     }
 
-    // Evict played images or entries cached under an outdated quality variant
+    // Evict played images (except the active/paused/grace round image!) or outdated quality variants
     const usedSet = new Set(snap.usedImageIds);
     for (const [id, entry] of cacheRef.current.entries()) {
-      if ((usedSet.has(id) && id !== activeImageId) || entry.variant !== resolvedVariant) {
+      if ((usedSet.has(id) && id !== effectiveActiveImageId) || entry.variant !== resolvedVariant) {
         if (entry.objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
           URL.revokeObjectURL(entry.objectUrl);
         }
@@ -369,8 +380,8 @@ export function useTvImagePreloader(
     const queue: ImageAsset[] = [];
     const seen = new Set<string>();
 
-    if (activeImageId) {
-      const activeAsset = assetMap.get(activeImageId);
+    if (effectiveActiveImageId) {
+      const activeAsset = assetMap.get(effectiveActiveImageId);
       if (activeAsset) {
         queue.push(activeAsset);
         seen.add(activeAsset.id);
@@ -475,8 +486,8 @@ export function useTvImagePreloader(
     };
   }, [
     roomCode,
-    phase,
-    activeImageId,
+    shouldPreload,
+    effectiveActiveImageId,
     selectedIdsKey,
     usedIdsKey,
     resolvedVariant,

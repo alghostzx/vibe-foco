@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   SlidersHorizontal,
   Save,
@@ -45,9 +45,15 @@ export const DefaultRoomSettingsPanel: React.FC<DefaultRoomSettingsPanelProps> =
   const [resetting, setResetting] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
 
+  const serializedDefaults = JSON.stringify(defaults);
+  const lastSyncedDefaultsRef = useRef<string>(serializedDefaults);
+
   useEffect(() => {
-    setDraft(defaults);
-  }, [defaults]);
+    if (serializedDefaults !== lastSyncedDefaultsRef.current) {
+      lastSyncedDefaultsRef.current = serializedDefaults;
+      setDraft(defaults);
+    }
+  }, [serializedDefaults, defaults]);
 
   const sameLetters = (a?: string[], b?: string[]) => {
     const normA = sanitizeAllowedLetters(a);

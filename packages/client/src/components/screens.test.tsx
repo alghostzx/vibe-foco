@@ -1935,4 +1935,72 @@ describe('Mobile Host & Review Controls', () => {
     );
     expect(screen.getByText('Triagem em Andamento')).toBeInTheDocument();
   });
+
+  it('keeps FINAL_TOUCHES inline edit input mounted in MobileReviewHost even when mobile keyboard is open', () => {
+    const origVV = window.visualViewport;
+    const origH = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+    Object.defineProperty(window, 'visualViewport', {
+      configurable: true,
+      value: {
+        width: 390,
+        height: 450,
+        offsetTop: 0,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+    try {
+      const snap = baseSnapshot({
+        phase: 'FINAL_TOUCHES',
+        viewerRole: 'HOST',
+        selfDeviceId: 'dev_1',
+        currentRound: {
+          roundNumber: 1,
+          letter: 'A',
+          imageId: 'img-1',
+          imageUrl: '/api/images/img-1',
+          durationMs: 60_000,
+          remainingMs: 0,
+          phaseEndsAt: null,
+          wordCountA: 1,
+          wordCountB: 0,
+          wordsA: [
+            {
+              id: 'w1',
+              teamId: 'A',
+              deviceId: 'dev_1',
+              originalText: 'abacaxi',
+              displayText: 'abacaxi',
+              normalizedKey: 'abacaxi',
+              status: 'APPROVED',
+              submittedAt: 1,
+              typingDurationMs: 500,
+              charCount: 7,
+            },
+          ],
+          wordsB: [],
+          graceSubmittedDeviceIds: [],
+          triagePair: null,
+          triageRemainingCount: 0,
+          reviewCursor: null,
+          scoring: null,
+          letterRollNonce: 1,
+          imageRollNonce: 1,
+        },
+      });
+      render(
+        <MobileReviewHost
+          snapshot={snap}
+          onReviewDecision={vi.fn(async () => ({ removedAsDuplicate: false }))}
+          onStartScoring={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId('host-full-word-list')).toBeInTheDocument();
+      expect(screen.getByText('abacaxi')).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origH });
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: origVV });
+    }
+  });
 });

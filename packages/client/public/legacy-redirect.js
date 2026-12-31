@@ -11,7 +11,9 @@
     if (!isRoot && !isTv && !tvMatch) return;
 
     var ua = (navigator && navigator.userAgent) || '';
-    if (isRoot && /(?:iPhone|iPad|iPod)/i.test(ua)) return;
+    var isMobilePhone =
+      /(?:iPhone|iPad|iPod)/i.test(ua) || (/Android/i.test(ua) && /Mobile/i.test(ua));
+    if (isRoot && isMobilePhone) return;
 
     var hasModernCss =
       typeof window.CSS !== 'undefined' &&

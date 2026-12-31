@@ -70,17 +70,37 @@ export const TvPage: React.FC = () => {
     socketRef.current?.emit('tv:preloadStatus', preloadStatus);
   });
 
-  // Load dynamic BGM playlists, track autoplay-blocked status, and unlock audio on first click/key
+  // Load dynamic BGM playlists, track autoplay-blocked status, and keep unlock listeners active until unblocked
   useEffect(() => {
     void soundManager.loadPlaylists();
-    const unsubscribe = soundManager.subscribeAutoplayBlocked(setAutoplayBlocked);
-    const unlockOnGesture = () => soundManager.unlock();
-    window.addEventListener('pointerdown', unlockOnGesture, { once: true });
-    window.addEventListener('keydown', unlockOnGesture, { once: true });
-    return () => {
-      unsubscribe();
+    let listenersRemoved = false;
+    const removeUnlockListeners = () => {
+      if (listenersRemoved) return;
+      listenersRemoved = true;
       window.removeEventListener('pointerdown', unlockOnGesture);
       window.removeEventListener('keydown', unlockOnGesture);
+    };
+    const unlockOnGesture = () => {
+      soundManager.unlock();
+      if (!soundManager.isAutoplayBlocked()) {
+        removeUnlockListeners();
+      }
+    };
+    const unsubscribe = soundManager.subscribeAutoplayBlocked((blocked) => {
+      setAutoplayBlocked(blocked);
+      if (blocked && listenersRemoved) {
+        listenersRemoved = false;
+        window.addEventListener('pointerdown', unlockOnGesture);
+        window.addEventListener('keydown', unlockOnGesture);
+      } else if (!blocked) {
+        removeUnlockListeners();
+      }
+    });
+    window.addEventListener('pointerdown', unlockOnGesture);
+    window.addEventListener('keydown', unlockOnGesture);
+    return () => {
+      unsubscribe();
+      removeUnlockListeners();
       soundManager.stopAll();
     };
   }, []);

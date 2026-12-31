@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle2, Dices, FolderOpen, Image as ImageIcon, Loader2, Sparkles } from 'lucide-react';
 import {
@@ -26,6 +26,8 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({
   const round = snapshot.currentRound;
   const [displayLetter, setDisplayLetter] = useState(round?.letter ?? 'A');
   const [spinning, setSpinning] = useState(false);
+  const allowedLettersRef = useRef(snapshot.settings.allowedLetters);
+  allowedLettersRef.current = snapshot.settings.allowedLetters;
 
   useEffect(() => {
     if (!round) return;
@@ -34,8 +36,9 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({
       setSpinning(false);
       return;
     }
-    const spinPool = snapshot.settings.allowedLetters?.length
-      ? sanitizeAllowedLetters(snapshot.settings.allowedLetters)
+    const rawAllowed = allowedLettersRef.current;
+    const spinPool = rawAllowed?.length
+      ? sanitizeAllowedLetters(rawAllowed)
       : DEFAULT_DRAW_ALPHABET;
     setSpinning(true);
     let ticks = 0;
@@ -53,7 +56,7 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({
     }, 65);
 
     return () => window.clearInterval(interval);
-  }, [round?.letter, round?.letterRollNonce, performanceMode, snapshot.settings.allowedLetters]);
+  }, [round?.letter, round?.letterRollNonce, performanceMode]);
 
   if (!round) return null;
 

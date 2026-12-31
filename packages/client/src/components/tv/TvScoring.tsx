@@ -45,23 +45,27 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
   // collisionGroups.length..collisionGroups.length+totalUnique-1 -> animated unique word points
   const totalSteps = collisionGroups.length + totalUnique;
 
-  useEffect(() => {
-    setStepIndex(0);
-  }, [snapshot.currentRound?.roundNumber]);
+  const hasScoring = Boolean(scoring);
+  const roundNumber = snapshot.currentRound?.roundNumber ?? 0;
 
   useEffect(() => {
-    if (!scoring) return;
+    setStepIndex(0);
+  }, [roundNumber, hasScoring]);
+
+  useEffect(() => {
+    if (!hasScoring) return;
     if (stepIndex >= totalSteps) return;
 
     const isClash = stepIndex < collisionGroups.length;
-    soundManager.playSfx(isClash ? 'antimatter-clash' : 'point-pop');
-
     const timer = window.setTimeout(
-      () => setStepIndex((i) => i + 1),
+      () => {
+        soundManager.playSfx(isClash ? 'antimatter-clash' : 'point-pop');
+        setStepIndex((i) => i + 1);
+      },
       isClash ? 950 : 420,
     );
     return () => window.clearTimeout(timer);
-  }, [stepIndex, totalSteps, collisionGroups.length, scoring]);
+  }, [stepIndex, totalSteps, collisionGroups.length, hasScoring]);
 
   const listRefs = useRef<Partial<Record<TeamId, HTMLDivElement | null>>>({});
   const revealedUniqueCount = Math.max(0, stepIndex - collisionGroups.length);

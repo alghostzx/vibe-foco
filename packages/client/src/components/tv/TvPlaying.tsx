@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useState } from 'react';
+import React, { memo } from 'react';
 import { motion } from 'framer-motion';
 import { Loader2, PauseCircle, Timer, MessageSquareText } from 'lucide-react';
 import {
@@ -8,6 +8,7 @@ import {
   type ClientRoomSnapshot,
   type TeamId,
 } from '@vibe-foco/shared';
+import { useServerClock } from '../../hooks/useServerClock.js';
 import { useViewportMetrics } from '../../hooks/useViewport.js';
 import { SheriffBadge } from '../common/BrandLogo.js';
 
@@ -29,33 +30,13 @@ function useRoundSecondsLeft(
   phaseEndsAt: number | null,
   remainingMs: number,
   paused: boolean,
+  serverNow: number | undefined,
 ): number {
-  const compute = () => {
-    if (paused || !phaseEndsAt) {
-      return Math.ceil(remainingMs / 1000);
-    }
-    return Math.ceil(Math.max(0, phaseEndsAt - Date.now()) / 1000);
-  };
-
-  const [secondsLeft, setSecondsLeft] = useState(compute);
-
-  useEffect(() => {
-    if (paused) {
-      setSecondsLeft(Math.ceil(remainingMs / 1000));
-      return;
-    }
-    const tick = () => {
-      const next = phaseEndsAt
-        ? Math.ceil(Math.max(0, phaseEndsAt - Date.now()) / 1000)
-        : Math.ceil(remainingMs / 1000);
-      setSecondsLeft((prev) => (prev === next ? prev : next));
-    };
-    tick();
-    const id = window.setInterval(tick, 150);
-    return () => window.clearInterval(id);
-  }, [phaseEndsAt, remainingMs, paused]);
-
-  return secondsLeft;
+  const estimatedNow = useServerClock(serverNow, 150);
+  if (paused || !phaseEndsAt) {
+    return Math.ceil(remainingMs / 1000);
+  }
+  return Math.ceil(Math.max(0, phaseEndsAt - estimatedNow) / 1000);
 }
 
 /**
@@ -67,8 +48,9 @@ const RoundTimerDisplay = memo<{
   remainingMs: number;
   isGrace: boolean;
   performanceMode: boolean;
-}>(({ phaseEndsAt, remainingMs, isGrace, performanceMode }) => {
-  const secondsLeft = useRoundSecondsLeft(phaseEndsAt, remainingMs, false);
+  serverNow: number | undefined;
+}>(({ phaseEndsAt, remainingMs, isGrace, performanceMode, serverNow }) => {
+  const secondsLeft = useRoundSecondsLeft(phaseEndsAt, remainingMs, false, serverNow);
   const isDanger = !isGrace && secondsLeft <= 10;
   const isWarning = !isGrace && !isDanger && secondsLeft <= 30;
 
@@ -94,8 +76,9 @@ RoundTimerDisplay.displayName = 'RoundTimerDisplay';
 const GraceCountdownBanner = memo<{
   phaseEndsAt: number | null;
   remainingMs: number;
-}>(({ phaseEndsAt, remainingMs }) => {
-  const secondsLeft = useRoundSecondsLeft(phaseEndsAt, remainingMs, false);
+  serverNow: number | undefined;
+}>(({ phaseEndsAt, remainingMs, serverNow }) => {
+  const secondsLeft = useRoundSecondsLeft(phaseEndsAt, remainingMs, false, serverNow);
   return (
     <motion.div
       initial={{ scale: 0.85, opacity: 0 }}
@@ -257,6 +240,7 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
               <GraceCountdownBanner
                 phaseEndsAt={round.phaseEndsAt}
                 remainingMs={round.remainingMs}
+                serverNow={snapshot.serverNow}
               />
             ) : (
               <>
@@ -328,6 +312,7 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
                 remainingMs={round.remainingMs}
                 isGrace={isGrace}
                 performanceMode={performanceMode}
+                serverNow={snapshot.serverNow}
               />
             </div>
           </div>

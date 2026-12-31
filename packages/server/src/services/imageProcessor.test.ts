@@ -232,4 +232,29 @@ describe('ImageProcessor — Thumbnails, Downsample (>4K), Zero-Upscale, Format 
       await app.close();
     }
   });
+
+  it('settles cancelled low-priority warmup tasks cleanly without leaking inFlight or deadlocking high-priority requests', async () => {
+    const tmp = makeTempDir('vibe-foco-proc-cancel-');
+    const imgDir = path.join(tmp, 'images');
+    const cacheDir = path.join(tmp, 'cache');
+    await writeRealPng(path.join(imgDir, 'Demo', '01-a.png'), 1600, 1200);
+    await writeRealPng(path.join(imgDir, 'Demo', '02-b.png'), 1600, 1200);
+    await writeRealPng(path.join(imgDir, 'Demo', '03-c.png'), 1600, 1200);
+
+    const catalog = new ImageCatalog(imgDir);
+    const processor = new ImageProcessor(cacheDir);
+    try {
+      const entries = catalog.listEntries();
+      const run1 = processor.enqueueWarmup(entries);
+      // Immediately supersede run1 while low-priority tasks are queued
+      const run2 = processor.enqueueWarmup(entries);
+      await Promise.all([run1, run2]);
+
+      const served = await processor.resolveVariant(entries[0]!, 'thumb', 'webp', 'high');
+      expect(served.variant).toBe('thumb');
+      expect(fs.existsSync(served.absolutePath)).toBe(true);
+    } finally {
+      processor.shutdown();
+    }
+  });
 });

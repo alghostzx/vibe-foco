@@ -129,6 +129,7 @@ export class CollectionManager {
     filename: string;
     absolutePath: string;
     imageId: string;
+    collectionId: string;
     mutation: CollectionMutationResult;
   } {
     const { folderName: safeFolder, absolutePath: dirPath } = this.createCollection(folderName);
@@ -152,6 +153,7 @@ export class CollectionManager {
       filename,
       absolutePath,
       imageId: entry.asset.id,
+      collectionId: entry.asset.collectionId,
       mutation,
     };
   }
@@ -228,15 +230,35 @@ export class CollectionManager {
       const folderPath = this.assertInsideImagesDir(
         path.join(this.imageCatalog.directory, emptyFolder.folderName),
       );
-      fs.rmSync(folderPath, { recursive: true, force: true });
+      if (fs.existsSync(folderPath) && fs.readdirSync(folderPath).length === 0) {
+        fs.rmdirSync(folderPath);
+      }
       return { deletedFiles: 0, mutation: this.reloadAndWarmup() };
     }
 
-    const firstEntry = entries[0];
-    if (!firstEntry) return null;
-    const folderPath = this.assertInsideImagesDir(path.dirname(firstEntry.absolutePath));
-    const deletedFiles = entries.length;
-    fs.rmSync(folderPath, { recursive: true, force: true });
+    let deletedFiles = 0;
+    const dirsToPrune = new Set<string>();
+    for (const entry of entries) {
+      const filePath = this.assertInsideImagesDir(entry.absolutePath);
+      dirsToPrune.add(path.dirname(filePath));
+      if (fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
+        deletedFiles += 1;
+      }
+    }
+    for (const dir of dirsToPrune) {
+      try {
+        if (
+          dir !== path.resolve(this.imageCatalog.directory) &&
+          fs.existsSync(dir) &&
+          fs.readdirSync(dir).length === 0
+        ) {
+          fs.rmdirSync(dir);
+        }
+      } catch {
+        // Keep folder if non-empty (e.g. contains nested sub-collections)
+      }
+    }
     return { deletedFiles, mutation: this.reloadAndWarmup() };
   }
 }

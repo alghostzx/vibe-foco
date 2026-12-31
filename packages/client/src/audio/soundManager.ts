@@ -224,6 +224,8 @@ class TvSoundManager {
       audio.onplaying = () => {
         this.clearStallTimer();
         if (this.currentTrackUrl) {
+          this.unlocked = true;
+          this.preloadSfxBuffers();
           this.setAutoplayBlocked(false);
         }
       };
@@ -315,6 +317,27 @@ class TvSoundManager {
     void this.loadPlaylists();
 
     const audio = this.ensureBgmElement();
+    // Bless the persistent <audio> element synchronously during the user gesture
+    // when nothing is currently playing so future async scene switches stay authorized.
+    if (audio && !this.currentTrackUrl && !audio.src) {
+      try {
+        audio.src = SILENT_WAV_DATA_URI;
+        audio.volume = 0;
+        const p = audio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            if (this.currentBgmMode === 'none' && !this.currentTrackUrl) {
+              audio.pause();
+            }
+          }).catch(() => {
+            // Ignore silent prime failures
+          });
+        }
+      } catch {
+        // Ignore in headless/jsdom
+      }
+    }
+
     if (this.currentBgmMode !== 'none' && !this.pausedForGamePause) {
       const shouldStartOrResume =
         !this.currentTrackUrl || wasBlocked || Boolean(audio?.paused);
@@ -337,27 +360,6 @@ class TvSoundManager {
         }
       }
       return;
-    }
-
-    // Bless the persistent <audio> element synchronously during the user gesture
-    // (e.g. clicking "Criar Nova Sala na TV" on HomePage) so future scene switches stay authorized.
-    if (audio && !this.currentTrackUrl && !audio.src) {
-      try {
-        audio.src = SILENT_WAV_DATA_URI;
-        audio.volume = 0;
-        const p = audio.play();
-        if (p && typeof p.then === 'function') {
-          p.then(() => {
-            if (this.currentBgmMode === 'none' && !this.currentTrackUrl) {
-              audio.pause();
-            }
-          }).catch(() => {
-            // Ignore silent prime failures
-          });
-        }
-      } catch {
-        // Ignore in headless/jsdom
-      }
     }
   }
 
@@ -480,8 +482,16 @@ class TvSoundManager {
                 this.currentTrackUrl === url &&
                 !this.pausedForGamePause
               ) {
+                this.unlocked = true;
+                this.preloadSfxBuffers();
                 this.setAutoplayBlocked(false);
                 this.fadeVolume(audio, targetVolume, FADE_IN_MS);
+              } else {
+                try {
+                  audio.pause();
+                } catch {
+                  // Ignore
+                }
               }
             })
             .catch((err) => {
@@ -561,8 +571,16 @@ class TvSoundManager {
             this.currentTrackUrl === url &&
             !this.pausedForGamePause
           ) {
+            this.unlocked = true;
+            this.preloadSfxBuffers();
             this.setAutoplayBlocked(false);
             this.fadeVolume(audio, targetVolume, FADE_IN_MS);
+          } else {
+            try {
+              audio.pause();
+            } catch {
+              // Ignore
+            }
           }
         }).catch((err) => {
           if (isAutoplayRejection(err)) {
@@ -588,6 +606,7 @@ class TvSoundManager {
       // If another track is currently audible, fade it out smoothly before swapping src
       if (this.bgmEl && this.currentTrackUrl && !this.bgmEl.paused && this.bgmEl.volume > 0.04) {
         const audio = this.bgmEl;
+        this.currentTrackUrl = null;
         this.fadeVolume(audio, 0, FADE_OUT_MS, () => {
           if (this.bgmTransitionToken === token && this.currentBgmMode === scene) {
             this.playTrackInPersistentElement(scene);

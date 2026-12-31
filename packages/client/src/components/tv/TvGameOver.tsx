@@ -140,7 +140,15 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({
           )}
         </h1>
 
-        <div className="flex flex-wrap items-center justify-center gap-3 xl:gap-5 pt-1">
+        <div
+          className={`grid gap-3 xl:gap-4 pt-1 max-w-5xl mx-auto w-full ${
+            rankedTeams.length >= 4
+              ? 'grid-cols-2 lg:grid-cols-4'
+              : rankedTeams.length === 3
+                ? 'grid-cols-3'
+                : 'grid-cols-2 max-w-xl'
+          }`}
+        >
           {rankedTeams.map((team, idx) => {
             const pal = getTeamColor(team.colorId);
             const rank =
@@ -153,7 +161,7 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({
             return (
               <div
                 key={team.id}
-                className="party-card rounded-2xl px-4 py-2 border-2 min-w-[8.5rem]"
+                className="party-card rounded-2xl px-3.5 py-2 border-2 min-w-0 max-w-full"
                 style={{
                   borderColor: isLeader ? pal.primary : 'rgba(255,255,255,0.14)',
                   backgroundColor: isLeader ? `${pal.primary}22` : undefined,

@@ -290,4 +290,75 @@ describe('gameEngine — Lobby Admin Actions & Final Touch Edge Cases', () => {
     expect(room3.currentRound!.triagePairs).toHaveLength(1);
     expect(room3.currentRound!.triagePairs![0]!.kind).toBe('CROSS_TEAM');
   });
+
+  it('prevents double points on FINAL_TOUCHES re-approve, avoids 3-team transitive same-team duplicates, hides ROUND_PREP image from PLAYER, and defers usedLetters/usedImageIds until PLAYING', () => {
+    const { room, host, p2 } = createActiveRoundWithLetter('C');
+    // startCountdown MUST NOT burn letter/image before beginPlaying
+    const rBurn = createInitialRoomState('BURN01', IMAGES, 1000);
+    const hBurn = joinNewDevice(rBurn, { iconId: 'fox', playerNames: ['A'], teamId: 'A' }, 10, 1000).device;
+    joinNewDevice(rBurn, { iconId: 'cat', playerNames: ['B'], teamId: 'B' }, 10, 1001);
+    startMatch(rBurn, hBurn.id, VALID_IDS, 1010);
+    pickRoundLetter(rBurn, hBurn.id, 'manual', 'M', 1015);
+    startCountdown(rBurn, hBurn.id, 3000, 1020);
+    expect(rBurn.usedLetters).toEqual([]);
+    expect(rBurn.usedImageIds).toEqual([]);
+    beginPlaying(rBurn, 4020);
+    expect(rBurn.usedLetters).toEqual(['M']);
+    expect(rBurn.usedImageIds).toEqual([rBurn.currentRound!.imageId]);
+
+    // ROUND_PREP hides imageId/imageUrl from non-host PLAYER while TV keeps it for preload
+    const rPrep = createInitialRoomState('PREP01', IMAGES, 1000);
+    const hPrep = joinNewDevice(rPrep, { iconId: 'fox', playerNames: ['A'], teamId: 'A' }, 10, 1000).device;
+    const pPrep = joinNewDevice(rPrep, { iconId: 'cat', playerNames: ['B'], teamId: 'B' }, 10, 1001).device;
+    startMatch(rPrep, hPrep.id, VALID_IDS, 1010);
+    const playerSnap = projectRoomSnapshot(rPrep, 'PLAYER', pPrep.id, IMAGES, 1020);
+    const tvSnap = projectRoomSnapshot(rPrep, 'TV', null, IMAGES, 1020);
+    expect(playerSnap.currentRound?.imageUrl).toBeNull();
+    expect(tvSnap.currentRound?.imageUrl).toBe(`/api/images/${rPrep.currentRound!.imageId}`);
+
+    // FINAL_TOUCHES re-approving a BLOCKED word matching a CORRECTED word on same team merges duplicate
+    const wA1 = submitWord(room, host.id, 'casa', 500, 2300);
+    const wA2 = submitWord(room, host.id, 'crrta', 500, 2350);
+    submitWord(room, p2.id, 'copo', 500, 2400);
+    room.phase = 'FINAL_TOUCHES';
+    wA1.status = 'BLOCKED';
+    wA2.displayText = 'casa';
+    wA2.normalizedKey = 'casa';
+    wA2.status = 'CORRECTED';
+    const res = finalTouchWord(room, host.id, { wordId: wA1.id, action: 'approve' }, 3000);
+    expect(res.removedAsDuplicate).toBe(true);
+    expect(room.currentRound!.wordsA.filter((w) => w.normalizedKey === 'casa')).toHaveLength(1);
+    startScoring(room, host.id, 3100);
+    expect(room.currentRound!.scoring!.roundPointsA).toBe(1);
+
+    // 3-team transitive CROSS_TEAM triage skips collapsing two distinct words on the same team
+    const r3 = createInitialRoomState('TR3COL', IMAGES, 1000);
+    const h3 = joinNewDevice(r3, { iconId: 'fox', playerNames: ['A'], teamId: 'A' }, 12, 1000).device;
+    const b3 = joinNewDevice(r3, { iconId: 'robot', playerNames: ['B'], teamId: 'B' }, 12, 1001).device;
+    addRoomTeam(r3, h3.id, 1002);
+    const c3 = joinNewDevice(r3, { iconId: 'cat', playerNames: ['C'], teamId: 'C' }, 12, 1003).device;
+    startMatch(r3, h3.id, VALID_IDS, 2000);
+    pickRoundLetter(r3, h3.id, 'manual', 'C', 2001);
+    startCountdown(r3, h3.id, 3000, 2002);
+    beginPlaying(r3, 5000);
+    submitWord(r3, h3.id, 'carta', 500, 5100);
+    submitWord(r3, h3.id, 'corta', 500, 5150);
+    submitWord(r3, b3.id, 'crrta', 500, 5200);
+    submitWord(r3, c3.id, 'copo', 500, 5250);
+    enterGracePeriod(r3, 5000, 6000);
+    endGracePeriod(r3, 11_000);
+    while (r3.phase === 'TRIAGE' && r3.currentRound?.triagePairs) {
+      const pair = r3.currentRound.triagePairs[r3.currentRound.triageIndex ?? 0]!;
+      resolveTriagePair(
+        r3,
+        h3.id,
+        { pairId: pair.id, action: pair.kind === 'SAME_TEAM' ? 'keep_both' : 'same' },
+        11_500,
+      );
+    }
+    const keysA = r3.currentRound!.wordsByTeam!.A!
+      .filter((w) => w.status !== 'BLOCKED')
+      .map((w) => w.normalizedKey);
+    expect(new Set(keysA).size).toBe(keysA.length);
+  });
 });

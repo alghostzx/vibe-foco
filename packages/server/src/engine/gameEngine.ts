@@ -225,10 +225,12 @@ export function leaveDevice(
   delete room.devices[deviceId];
   delete room.deviceTokens[deviceId];
 
-  // If the host voluntarily leaves, unfreeze live voting edit & hand off to oldest remaining device
+  // If the host voluntarily leaves, unfreeze live voting edit & hand off to oldest remaining connected device
   if (room.hostDeviceId === deviceId) {
     clearVotingHostEditing(room, now);
-    const remaining = Object.values(room.devices).sort((a, b) => a.joinedAt - b.joinedAt);
+    const remaining = Object.values(room.devices).sort(
+      (a, b) => Number(b.connected) - Number(a.connected) || a.joinedAt - b.joinedAt,
+    );
     room.hostDeviceId = remaining[0]?.id ?? null;
   }
   room.updatedAt = now;
@@ -707,12 +709,6 @@ export function startCountdown(
   if (room.phase !== 'ROUND_PREP' || !room.currentRound) {
     throw new EngineError('INVALID_PHASE', 'Não é possível iniciar a contagem nesta fase.');
   }
-  if (!room.usedLetters.includes(room.currentRound.letter)) {
-    room.usedLetters.push(room.currentRound.letter);
-  }
-  if (!room.usedImageIds.includes(room.currentRound.imageId)) {
-    room.usedImageIds.push(room.currentRound.imageId);
-  }
   room.phase = 'COUNTDOWN';
   room.currentRound.phaseEndsAt = now + countdownMs;
   room.updatedAt = now;
@@ -721,6 +717,12 @@ export function startCountdown(
 export function beginPlaying(room: ServerRoomState, now = Date.now()): void {
   if (room.phase !== 'COUNTDOWN' || !room.currentRound) {
     throw new EngineError('INVALID_PHASE', 'Rodada não está em contagem regressiva.');
+  }
+  if (!room.usedLetters.includes(room.currentRound.letter)) {
+    room.usedLetters.push(room.currentRound.letter);
+  }
+  if (!room.usedImageIds.includes(room.currentRound.imageId)) {
+    room.usedImageIds.push(room.currentRound.imageId);
   }
   room.phase = 'PLAYING';
   room.currentRound.remainingMs = room.currentRound.durationMs;
@@ -878,6 +880,26 @@ function findWordById(round: ActiveRoundState, wordId: string): SubmittedWord | 
   return null;
 }
 
+function wouldCollapseSameTeamDuplicate(
+  round: ActiveRoundState,
+  keyA: string,
+  keyB: string,
+): boolean {
+  if (keyA === keyB) return false;
+  for (const tid of ALL_TEAM_IDS) {
+    const list = getTeamWordList(round, tid);
+    let hasA = false;
+    let hasB = false;
+    for (const w of list) {
+      if (w.status === 'BLOCKED') continue;
+      if (w.normalizedKey === keyA) hasA = true;
+      else if (w.normalizedKey === keyB) hasB = true;
+      if (hasA && hasB) return true;
+    }
+  }
+  return false;
+}
+
 function isTriagePairStillValid(round: ActiveRoundState, pair: TriagePair): boolean {
   const wordA = findWordById(round, pair.wordAId);
   const wordB = findWordById(round, pair.wordBId);
@@ -885,12 +907,13 @@ function isTriagePairStillValid(round: ActiveRoundState, pair: TriagePair): bool
   if (wordA.status === 'BLOCKED' || wordB.status === 'BLOCKED') return false;
 
   if (pair.kind === 'SAME_TEAM') {
-    return wordA.status === 'PENDING' || wordB.status === 'PENDING';
+    return wordA.teamId === wordB.teamId;
   }
   return (
     !wordA.autoConfirmedMatch &&
     !wordB.autoConfirmedMatch &&
-    wordA.normalizedKey !== wordB.normalizedKey
+    wordA.normalizedKey !== wordB.normalizedKey &&
+    !wouldCollapseSameTeamDuplicate(round, wordA.normalizedKey, wordB.normalizedKey)
   );
 }
 
@@ -1124,15 +1147,37 @@ export function resolveTriagePair(
       const oldKey = wordB.normalizedKey;
       const targetKey = wordA.normalizedKey;
       const activeTeamIds = getActiveTeamIds(room);
-      // Unify any words already sharing wordB's key across teams (transitive equivalence)
-      for (const tid of activeTeamIds) {
-        for (const w of getTeamWordList(round, tid)) {
-          if (w.status !== 'BLOCKED' && w.normalizedKey === oldKey) {
-            w.normalizedKey = targetKey;
+      if (!wouldCollapseSameTeamDuplicate(round, oldKey, targetKey)) {
+        // Unify any words already sharing wordB's key across teams (transitive equivalence)
+        for (const tid of activeTeamIds) {
+          for (const w of getTeamWordList(round, tid)) {
+            if (w.status !== 'BLOCKED' && w.normalizedKey === oldKey) {
+              w.normalizedKey = targetKey;
+            }
+          }
+        }
+        wordB.normalizedKey = targetKey;
+      } else {
+        // Guard against transitive collision on the same team: keep first word per team and mark duplicate
+        for (const tid of activeTeamIds) {
+          const teamList = getTeamWordList(round, tid);
+          const keeper = teamList.find(
+            (w) => w.status !== 'BLOCKED' && w.normalizedKey === targetKey,
+          );
+          for (const w of teamList) {
+            if (w.status !== 'BLOCKED' && w.normalizedKey === oldKey) {
+              if (keeper && keeper.id !== w.id) {
+                mergeWordAuthors(keeper, w);
+                w.status = 'BLOCKED';
+                w.autoConfirmedMatch = false;
+                w.removedInSameTeamTriage = true;
+              } else {
+                w.normalizedKey = targetKey;
+              }
+            }
           }
         }
       }
-      wordB.normalizedKey = targetKey;
 
       // Auto-confirm ONLY if ALL active teams now hold a non-blocked word with this normalizedKey
       const matchingWords: SubmittedWord[] = [];
@@ -1229,11 +1274,24 @@ function applyWordDecision(
   const word = list[index]!;
 
   if (action === 'approve') {
+    const duplicateInTeam = list.find(
+      (other) =>
+        other.id !== word.id &&
+        other.status !== 'BLOCKED' &&
+        other.normalizedKey === word.normalizedKey,
+    );
+    if (duplicateInTeam) {
+      mergeWordAuthors(duplicateInTeam, word);
+      list.splice(index, 1);
+      return { teamId, index, removedAsDuplicate: true };
+    }
     word.status = 'APPROVED';
+    word.removedInSameTeamTriage = false;
     return { teamId, index, removedAsDuplicate: false };
   }
   if (action === 'block') {
     word.status = 'BLOCKED';
+    word.autoConfirmedMatch = false;
     return { teamId, index, removedAsDuplicate: false };
   }
 
@@ -1256,9 +1314,14 @@ function applyWordDecision(
     return { teamId, index, removedAsDuplicate: true };
   }
 
+  const keyChanged = word.normalizedKey !== validation.normalizedKey;
   word.displayText = validation.displayText;
   word.normalizedKey = validation.normalizedKey;
   word.status = 'CORRECTED';
+  word.removedInSameTeamTriage = false;
+  if (keyChanged) {
+    word.autoConfirmedMatch = false;
+  }
   return { teamId, index, removedAsDuplicate: false };
 }
 
@@ -1367,7 +1430,18 @@ export function computeMultiTeamScoringBreakdown(
   const keyToTeamWord = new Map<string, Map<TeamId, SubmittedWord>>();
 
   for (const tid of activeTeamIds) {
-    const valid = (wordsByTeam[tid] ?? []).filter(isValid);
+    // Defensively deduplicate per (team, normalizedKey) so double points are structurally impossible
+    const seenKeys = new Set<string>();
+    const valid: SubmittedWord[] = [];
+    for (const w of wordsByTeam[tid] ?? []) {
+      if (!isValid(w)) continue;
+      if (seenKeys.has(w.normalizedKey)) {
+        w.annihilated = false;
+        continue;
+      }
+      seenKeys.add(w.normalizedKey);
+      valid.push(w);
+    }
     validByTeam.set(tid, valid);
     for (const w of valid) {
       let teamMap = keyToTeamWord.get(w.normalizedKey);
@@ -1793,7 +1867,8 @@ export function projectRoomSnapshot(
     const hideImage =
       room.phase === 'PAUSED' ||
       room.phase === 'GRACE_PERIOD' ||
-      room.phase === 'COUNTDOWN';
+      room.phase === 'COUNTDOWN' ||
+      (room.phase === 'ROUND_PREP' && viewerRole === 'PLAYER');
     const imageAsset = hideImage ? null : imageMap.get(r.imageId) ?? null;
 
     const wordsByTeam: Partial<Record<TeamId, SubmittedWord[]>> = {};

@@ -210,15 +210,32 @@ export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
 }) => {
   const shouldScroll = awards.length > visibleSlots;
   const totalPages = Math.max(1, Math.ceil(awards.length / visibleSlots));
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+  const usePaginated = performanceMode || prefersReducedMotion;
   const [isScrolling, setIsScrolling] = useState(false);
   const [pageIndex, setPageIndex] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+    setPrefersReducedMotion(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    return undefined;
+  }, []);
 
   useEffect(() => {
     setIsScrolling(false);
     setPageIndex(0);
     if (!shouldScroll) return;
 
-    if (performanceMode) {
+    if (usePaginated) {
       let intervalId: number | null = null;
       const startTimer = window.setTimeout(() => {
         setIsScrolling(true);
@@ -237,17 +254,17 @@ export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
       setIsScrolling(true);
     }, initialPauseMs);
     return () => window.clearTimeout(timer);
-  }, [shouldScroll, initialPauseMs, resetKey, awards.length, performanceMode, totalPages]);
+  }, [shouldScroll, initialPauseMs, resetKey, awards.length, usePaginated, totalPages]);
 
   if (awards.length === 0) return null;
 
   const durationSeconds = Math.max(12, awards.length * secondsPerCard);
   const cardWidthClass =
     visibleSlots === 3
-      ? 'w-[20rem] sm:w-[22rem] xl:w-[24rem]'
+      ? 'w-[20rem] sm:w-[21.5rem] xl:w-[23rem]'
       : 'w-[21rem] sm:w-[24rem] xl:w-[27rem]';
 
-  const visiblePagedAwards = performanceMode && shouldScroll
+  const visiblePagedAwards = usePaginated && shouldScroll
     ? awards.slice(pageIndex * visibleSlots, pageIndex * visibleSlots + visibleSlots)
     : awards;
 
@@ -258,7 +275,7 @@ export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
       transition={{ delay: 0.15 }}
       data-testid={testId}
       data-scrolling={isScrolling ? 'true' : 'false'}
-      data-mode={performanceMode && shouldScroll ? 'paginated' : 'marquee'}
+      data-mode={usePaginated && shouldScroll ? 'paginated' : 'marquee'}
       className="w-full max-w-6xl mx-auto space-y-2 shrink-0"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
@@ -273,7 +290,7 @@ export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
         {shouldScroll && (
           <div className="inline-flex items-center gap-1.5 rounded-full bg-plum-950/70 border border-white/10 px-3 py-1 text-xs font-bold text-cream/75">
             <Sparkles className="w-3.5 h-3.5 text-brand-gold" />
-            {performanceMode
+            {usePaginated
               ? `Página ${pageIndex + 1}/${totalPages}`
               : isScrolling
                 ? 'Deslizando todos os prêmios'
@@ -282,7 +299,7 @@ export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
         )}
       </div>
 
-      {!shouldScroll || performanceMode ? (
+      {!shouldScroll || usePaginated ? (
         <div
           className={`grid grid-cols-1 ${
             visiblePagedAwards.length === 1

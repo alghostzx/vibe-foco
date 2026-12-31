@@ -69,18 +69,39 @@ export function useViewportMetrics(): ViewportMetrics {
   const [metrics, setMetrics] = useState<ViewportMetrics>(() => readViewportMetrics());
 
   useEffect(() => {
-    const timeouts: number[] = [];
+    let timeouts: number[] = [];
+
+    const clearPending = () => {
+      for (const id of timeouts) window.clearTimeout(id);
+      timeouts = [];
+    };
 
     const sync = () => {
-      setMetrics(syncViewportCssVars());
+      const next = syncViewportCssVars();
+      setMetrics((prev) =>
+        prev.width === next.width &&
+        prev.height === next.height &&
+        prev.offsetTop === next.offsetTop &&
+        prev.keyboardOpen === next.keyboardOpen &&
+        prev.isShortViewport === next.isShortViewport
+          ? prev
+          : next,
+      );
     };
 
     const syncDelayed = () => {
+      clearPending();
       sync();
       for (const delay of [120, 320, 550]) {
         const id = window.setTimeout(sync, delay);
         timeouts.push(id);
       }
+    };
+
+    const onFullscreenChange = () => {
+      maxHeightForOrientation = 0;
+      lastMeasuredWidth = 0;
+      syncDelayed();
     };
 
     sync();
@@ -90,13 +111,13 @@ export function useViewportMetrics(): ViewportMetrics {
     window.addEventListener('orientationchange', syncDelayed);
     window.addEventListener('focusin', syncDelayed);
     window.addEventListener('focusout', syncDelayed);
-    document.addEventListener('fullscreenchange', syncDelayed);
-    document.addEventListener('webkitfullscreenchange', syncDelayed);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
     vv?.addEventListener('resize', sync);
     vv?.addEventListener('scroll', sync);
 
     return () => {
-      for (const id of timeouts) window.clearTimeout(id);
+      clearPending();
       window.removeEventListener('resize', sync);
       window.removeEventListener('orientationchange', syncDelayed);
       window.removeEventListener('focusin', syncDelayed);

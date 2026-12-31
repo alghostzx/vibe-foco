@@ -6,7 +6,6 @@ import {
   endGracePeriod,
   EngineError,
   enterGracePeriod,
-  getTeamPeopleCount,
   pauseRound,
   resumeRound,
   startCountdown,
@@ -310,10 +309,11 @@ export class RoomManager {
 
     const elapsed = getEffectiveVotingElapsedMs(voting, now);
     const tally = tallyVotes(room, voting);
-    const nextDelay =
+    const nextTarget =
       elapsed < timing.earlyMajorityDelayMs
-        ? Math.max(20, timing.earlyMajorityDelayMs - elapsed)
-        : Math.max(20, timing.hardTimeoutMs - elapsed);
+        ? Math.min(timing.earlyMajorityDelayMs, timing.hardTimeoutMs)
+        : timing.hardTimeoutMs;
+    const nextDelay = Math.max(20, nextTarget - elapsed);
 
     // Avoid unused variable warning while documenting why we check early majority mark
     void tally;
@@ -374,7 +374,7 @@ export class RoomManager {
           tvConnected: room.tvConnected,
           connectedDevices: devs.filter((d) => d.connected).length,
           totalDevices: devs.length,
-          totalPeople: getTeamPeopleCount(room, 'A') + getTeamPeopleCount(room, 'B'),
+          totalPeople: devs.reduce((sum, d) => sum + d.playerNames.length, 0),
           roundNumber: room.currentRound?.roundNumber ?? room.history.length,
           createdAt: room.createdAt,
           updatedAt: room.updatedAt,

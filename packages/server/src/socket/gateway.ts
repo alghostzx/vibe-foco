@@ -84,19 +84,35 @@ function getClientIp(socket: TypedSocket, trustProxy: number): string {
   if (trustProxy > 0) {
     const xff = socket.handshake.headers['x-forwarded-for'];
     if (typeof xff === 'string' && xff.trim()) {
-      return xff.split(',')[0]!.trim();
+      const parts = xff
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (parts.length > 0) {
+        return parts[Math.max(0, parts.length - trustProxy)]!;
+      }
     }
   }
   return socket.handshake.address || 'unknown';
 }
 
-function handleError<T>(err: unknown, ack?: (res: AckResult<T>) => void): void {
-  if (!ack) return;
+function safeAck<T>(ack: unknown, payload: T): void {
+  if (typeof ack === 'function') {
+    (ack as (res: T) => void)(payload);
+  }
+}
+
+function handleError<T>(err: unknown, ack?: unknown): void {
+  if (typeof ack !== 'function') return;
   if (err instanceof EngineError) {
-    ack({ ok: false, code: err.code, message: err.message });
+    safeAck<AckResult<T>>(ack, { ok: false, code: err.code, message: err.message });
     return;
   }
-  ack({ ok: false, code: 'INTERNAL_ERROR', message: 'Erro inesperado no servidor.' });
+  safeAck<AckResult<T>>(ack, {
+    ok: false,
+    code: 'INTERNAL_ERROR',
+    message: 'Erro inesperado no servidor.',
+  });
 }
 
 export function attachSocketGateway(
@@ -123,6 +139,14 @@ export function attachSocketGateway(
   const joinLimiter = new SlidingWindowRateLimiter(12, 60_000);
   const wordLimiter = new SlidingWindowRateLimiter(6, 1_500);
   const emoteLimiter = new SlidingWindowRateLimiter(1, EMOTE_COOLDOWN_MS);
+  const limiterPruneTimer = setInterval(() => {
+    const now = Date.now();
+    joinLimiter.prune(now);
+    wordLimiter.prune(now);
+    emoteLimiter.prune(now);
+  }, 5 * 60_000);
+  limiterPruneTimer.unref();
+  httpServer.once('close', () => clearInterval(limiterPruneTimer));
 
   // Track active socket per (roomCode:deviceId) to disconnect replaced sessions on force takeover
   const deviceSockets = new Map<string, TypedSocket>();
@@ -195,21 +219,63 @@ export function attachSocketGateway(
     socket.data = { roomCode: null, role: null, deviceId: null };
     const clientIp = getClientIp(socket, config.trustProxy);
 
+    const detachSocketFromCurrentRoom = () => {
+      const { roomCode: prevCode, role: prevRole, deviceId: prevDeviceId } = socket.data;
+      if (!prevCode) return;
+      const prevRoom = roomManager.getRoom(prevCode);
+      socket.leave(prevCode);
+      if (prevRole === 'TV') {
+        if (tvSockets.get(prevCode)?.id === socket.id) {
+          tvSockets.delete(prevCode);
+          if (prevRoom) {
+            prevRoom.tvConnected = false;
+            roomManager.notifyUpdate(prevCode);
+          }
+        }
+      } else if (prevDeviceId) {
+        const prevKey = deviceKey(prevCode, prevDeviceId);
+        if (deviceSockets.get(prevKey)?.id === socket.id) {
+          deviceSockets.delete(prevKey);
+          const prevDev = prevRoom?.devices[prevDeviceId];
+          if (prevRoom && prevDev) {
+            prevDev.connected = false;
+            prevDev.lastSeenAt = Date.now();
+            const unfrozeVoting =
+              prevRoom.hostDeviceId === prevDeviceId &&
+              clearVotingHostEditing(prevRoom, Date.now());
+            roomManager.notifyUpdate(prevCode);
+            if (unfrozeVoting) {
+              roomManager.scheduleVotingTick(prevRoom);
+            }
+          }
+        }
+      }
+      socket.data = { roomCode: null, role: null, deviceId: null };
+    };
+
     const bindDeviceSocket = (code: string, deviceId: string) => {
+      if (socket.data.roomCode !== code || socket.data.deviceId !== deviceId || socket.data.role === 'TV') {
+        detachSocketFromCurrentRoom();
+      }
       const key = deviceKey(code, deviceId);
       const prev = deviceSockets.get(key);
+      const room = roomManager.getRoom(code);
       if (prev && prev.id !== socket.id) {
         prev.emit('session:replaced', {
           reason: 'Este aparelho foi assumido em outra janela ou celular.',
         });
         prev.leave(code);
         prev.data = { roomCode: null, role: null, deviceId: null };
+        if (room && room.hostDeviceId === deviceId && room.currentRound?.voting?.hostEditing) {
+          if (clearVotingHostEditing(room, Date.now())) {
+            roomManager.scheduleVotingTick(room);
+          }
+        }
       }
       deviceSockets.set(key, socket);
       socket.join(code);
       socket.data.roomCode = code;
       socket.data.deviceId = deviceId;
-      const room = roomManager.getRoom(code);
       socket.data.role = room?.hostDeviceId === deviceId ? 'HOST' : 'PLAYER';
       const lastPreload = tvPreloadStatuses.get(code);
       if (lastPreload) {
@@ -237,6 +303,9 @@ export function attachSocketGateway(
         }
 
         // If tvToken was provided and matches, reconnect smoothly; otherwise allow recovery by 6-char code
+        if (socket.data.roomCode !== code || socket.data.role !== 'TV') {
+          detachSocketFromCurrentRoom();
+        }
         const prevTv = tvSockets.get(code);
         if (prevTv && prevTv.id !== socket.id) {
           prevTv.emit('session:replaced', {
@@ -252,7 +321,7 @@ export function attachSocketGateway(
         socket.join(code);
         socket.data = { roomCode: code, role: 'TV', deviceId: null };
         roomManager.notifyUpdate(code);
-        ack?.({ ok: true, code: room.code, tvToken: room.tvToken });
+        safeAck(ack, { ok: true, code: room.code, tvToken: room.tvToken });
       } catch (err) {
         handleError(err, ack);
       }
@@ -294,7 +363,7 @@ export function attachSocketGateway(
         );
         bindDeviceSocket(code, device.id);
         roomManager.notifyUpdate(code);
-        ack?.({ ok: true, deviceId: device.id, deviceToken, teamId: device.teamId });
+        safeAck(ack, { ok: true, deviceId: device.id, deviceToken, teamId: device.teamId });
       } catch (err) {
         handleError(err, ack);
       }
@@ -333,7 +402,7 @@ export function attachSocketGateway(
         room.updatedAt = Date.now();
         bindDeviceSocket(code, matchedDeviceId);
         roomManager.notifyUpdate(code);
-        ack?.({ ok: true, deviceId: dev.id, teamId: dev.teamId });
+        safeAck(ack, { ok: true, deviceId: dev.id, teamId: dev.teamId });
       } catch (err) {
         handleError(err, ack);
       }
@@ -362,7 +431,7 @@ export function attachSocketGateway(
         );
         bindDeviceSocket(code, device.id);
         roomManager.notifyUpdate(code);
-        ack?.({
+        safeAck(ack, {
           ok: true,
           deviceId: device.id,
           deviceToken: newDeviceToken,
@@ -391,7 +460,7 @@ export function attachSocketGateway(
         if (room.phase === 'REVIEW' && room.currentRound?.voting) {
           roomManager.scheduleVotingTick(room);
         }
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -416,7 +485,7 @@ export function attachSocketGateway(
         if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Configuração de equipe inválida.');
         updateTeamConfig(room, deviceId, parsed.data);
         roomManager.notifyUpdate(room.code);
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -427,7 +496,7 @@ export function attachSocketGateway(
         const { room, deviceId } = requireBoundRoom();
         const teamId = addRoomTeam(room, deviceId);
         roomManager.notifyUpdate(room.code);
-        ack?.({ ok: true, teamId });
+        safeAck(ack, { ok: true, teamId });
       } catch (err) {
         handleError(err, ack);
       }
@@ -438,7 +507,7 @@ export function attachSocketGateway(
         const { room, deviceId } = requireBoundRoom();
         const removedTeamId = removeRoomTeam(room, deviceId);
         roomManager.notifyUpdate(room.code);
-        ack?.({ ok: true, removedTeamId });
+        safeAck(ack, { ok: true, removedTeamId });
       } catch (err) {
         handleError(err, ack);
       }
@@ -451,7 +520,7 @@ export function attachSocketGateway(
         if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Configuração inválida.');
         updateRoomSettings(room, deviceId, parsed.data, roomManager.getValidImageIdSet());
         roomManager.notifyUpdate(room.code);
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -464,7 +533,7 @@ export function attachSocketGateway(
         if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Dados inválidos.');
         moveDeviceTeam(room, deviceId, parsed.data.deviceId, parsed.data.targetTeamId);
         roomManager.notifyUpdate(room.code);
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -480,7 +549,7 @@ export function attachSocketGateway(
         if (room.phase === 'REVIEW' && room.currentRound?.voting) {
           roomManager.scheduleVotingTick(room);
         }
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -492,7 +561,7 @@ export function attachSocketGateway(
         startMatch(room, deviceId, roomManager.getValidImageIdSet());
         roomManager.notifyUpdate(room.code);
         roomManager.emitSfx(room.code, 'roulette_spin');
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -506,7 +575,7 @@ export function attachSocketGateway(
         const letter = pickRoundLetter(room, deviceId, parsed.data.mode, parsed.data.letter);
         roomManager.notifyUpdate(room.code);
         roomManager.emitSfx(room.code, 'roulette_spin');
-        ack?.({ ok: true, letter });
+        safeAck(ack, { ok: true, letter });
       } catch (err) {
         handleError(err, ack);
       }
@@ -526,7 +595,7 @@ export function attachSocketGateway(
         );
         roomManager.notifyUpdate(room.code);
         roomManager.emitSfx(room.code, 'roulette_spin');
-        ack?.({ ok: true, imageId });
+        safeAck(ack, { ok: true, imageId });
       } catch (err) {
         handleError(err, ack);
       }
@@ -536,7 +605,7 @@ export function attachSocketGateway(
       try {
         const { room, deviceId } = requireBoundRoom();
         roomManager.triggerCountdown(room, deviceId);
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -546,7 +615,7 @@ export function attachSocketGateway(
       try {
         const { room, deviceId } = requireBoundRoom();
         roomManager.triggerPause(room, deviceId);
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -556,7 +625,7 @@ export function attachSocketGateway(
       try {
         const { room, deviceId } = requireBoundRoom();
         roomManager.triggerResume(room, deviceId);
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -575,7 +644,7 @@ export function attachSocketGateway(
         }
         const word = submitWord(room, deviceId, parsed.data.text, parsed.data.typingDurationMs);
         roomManager.notifyUpdate(room.code);
-        ack?.({ ok: true, wordId: word.id, displayText: word.displayText });
+        safeAck(ack, { ok: true, wordId: word.id, displayText: word.displayText });
       } catch (err) {
         if (err instanceof EngineError && err.code === 'DUPLICATE_WORD') {
           const roomCode = socket.data.roomCode;
@@ -603,7 +672,7 @@ export function attachSocketGateway(
         } else {
           roomManager.emitSfx(room.code, 'word_corrected');
         }
-        ack?.({
+        safeAck(ack, {
           ok: true,
           movedToReview: res.movedToReview,
           movedToFinalTouches: res.movedToFinalTouches,
@@ -629,7 +698,7 @@ export function attachSocketGateway(
         } else {
           roomManager.emitSfx(room.code, 'word_corrected');
         }
-        ack?.({ ok: true, removedAsDuplicate: res.removedAsDuplicate });
+        safeAck(ack, { ok: true, removedAsDuplicate: res.removedAsDuplicate });
       } catch (err) {
         handleError(err, ack);
       }
@@ -655,7 +724,7 @@ export function attachSocketGateway(
           );
         }
         roomManager.scheduleVotingTick(room);
-        ack?.({
+        safeAck(ack, {
           ok: true,
           triggeredLocating: res.triggeredLocating,
           closedWord: res.closedWord,
@@ -675,7 +744,7 @@ export function attachSocketGateway(
         if (res.shouldScheduleAntiSyncReveal) {
           roomManager.scheduleVotingAntiSyncReveal(room);
         }
-        ack?.({ ok: true, isAuthor: res.isAuthor });
+        safeAck(ack, { ok: true, isAuthor: res.isAuthor });
       } catch (err) {
         handleError(err, ack);
       }
@@ -689,7 +758,7 @@ export function attachSocketGateway(
         setVotingHostEditing(room, deviceId, parsed.data.editing);
         roomManager.notifyUpdate(room.code);
         roomManager.scheduleVotingTick(room);
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -707,7 +776,7 @@ export function attachSocketGateway(
           res.removedAsDuplicate ? 'word_duplicate_removed' : 'word_corrected',
         );
         roomManager.scheduleVotingTick(room);
-        ack?.({ ok: true, removedAsDuplicate: res.removedAsDuplicate });
+        safeAck(ack, { ok: true, removedAsDuplicate: res.removedAsDuplicate });
       } catch (err) {
         handleError(err, ack);
       }
@@ -733,7 +802,7 @@ export function attachSocketGateway(
           );
         }
         roomManager.scheduleVotingTick(room);
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -755,7 +824,7 @@ export function attachSocketGateway(
         } else {
           roomManager.emitSfx(room.code, 'word_corrected');
         }
-        ack?.({ ok: true, removedAsDuplicate: res.removedAsDuplicate });
+        safeAck(ack, { ok: true, removedAsDuplicate: res.removedAsDuplicate });
       } catch (err) {
         handleError(err, ack);
       }
@@ -766,7 +835,7 @@ export function attachSocketGateway(
         const { room, deviceId } = requireBoundRoom();
         startScoring(room, deviceId);
         roomManager.notifyUpdate(room.code);
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -780,7 +849,7 @@ export function attachSocketGateway(
         }
         finishScoring(room);
         roomManager.notifyUpdate(room.code);
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -792,7 +861,7 @@ export function attachSocketGateway(
         prepareNextRound(room, deviceId, roomManager.getValidImageIdSet());
         roomManager.notifyUpdate(room.code);
         roomManager.emitSfx(room.code, 'roulette_spin');
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -803,7 +872,7 @@ export function attachSocketGateway(
         const { room, deviceId } = requireBoundRoom();
         endMatch(room, deviceId);
         roomManager.notifyUpdate(room.code);
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -814,7 +883,7 @@ export function attachSocketGateway(
         const { room, deviceId } = requireBoundRoom();
         restartRoomToLobby(room, deviceId);
         roomManager.notifyUpdate(room.code);
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -836,7 +905,7 @@ export function attachSocketGateway(
           room.code,
           'A sala foi desmantelada pelo anfitrião. Obrigado por jogar!',
         );
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -881,7 +950,7 @@ export function attachSocketGateway(
           teamId: device.teamId,
           timestamp: Date.now(),
         });
-        ack?.({ ok: true });
+        safeAck(ack, { ok: true });
       } catch (err) {
         handleError(err, ack);
       }

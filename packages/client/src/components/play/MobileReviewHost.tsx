@@ -370,7 +370,13 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
           </div>
 
           {editingWord?.id === currentWord.id ? (
-            <div className="party-card rounded-2xl p-3 space-y-2.5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runDecision('review', currentWord.id, 'correct', correctionInput);
+              }}
+              className="party-card rounded-2xl p-3 space-y-2.5"
+            >
               <label className="text-xs font-bold text-cream/80 block">
                 Corrigir palavra (deve começar com "{round.letter}"):
               </label>
@@ -392,18 +398,15 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
                   Cancelar
                 </button>
                 <button
-                  type="button"
+                  type="submit"
                   disabled={busy}
                   data-testid="btn-confirm-correction"
-                  onClick={() =>
-                    void runDecision('review', currentWord.id, 'correct', correctionInput)
-                  }
                   className="cursor-pointer rounded-xl bg-brand-teal py-2.5 font-display font-bold text-white"
                 >
                   Salvar e Aprovar
                 </button>
               </div>
-            </div>
+            </form>
           ) : (
             <div className="grid grid-cols-3 gap-2">
               <button
@@ -446,8 +449,8 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
         </section>
       )}
 
-      {/* COMPLETE WORD LIST REFERENCE (hidden during TRIAGE in Voting Mode to protect anonymity) */}
-      {!viewport.keyboardOpen && !(isTriage && isVotingMode) && (
+      {/* COMPLETE WORD LIST REFERENCE (keep mounted in FINAL_TOUCHES even when mobile keyboard is open!) */}
+      {(!viewport.keyboardOpen || isFinalTouches) && !(isTriage && isVotingMode) && (
         <section
           data-testid="host-full-word-list"
           className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden"
@@ -537,6 +540,7 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
                               <div className="flex items-center gap-1 shrink-0">
                                 <button
                                   type="button"
+                                  disabled={busy}
                                   onClick={() => void runDecision('finalTouch', w.id, 'approve')}
                                   className={`cursor-pointer rounded-lg px-2 py-1 text-xs font-bold ${
                                     w.status === 'APPROVED'
@@ -548,6 +552,7 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={busy}
                                   onClick={() => void runDecision('finalTouch', w.id, 'block')}
                                   className={`cursor-pointer rounded-lg px-2 py-1 text-xs font-bold ${
                                     w.status === 'BLOCKED'
@@ -559,6 +564,7 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={busy}
                                   onClick={() => {
                                     setEditingWord(w);
                                     setCorrectionInput(w.displayText);
@@ -578,24 +584,36 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
                           </div>
 
                           {isFinalTouches && editingWord?.id === w.id && (
-                            <div className="flex gap-2 pt-1">
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void runDecision('finalTouch', w.id, 'correct', correctionInput);
+                              }}
+                              className="flex gap-1.5 pt-1"
+                            >
                               <input
                                 type="text"
+                                data-testid={`input-final-touch-${w.id}`}
                                 value={correctionInput}
                                 maxLength={MAX_WORD_LENGTH}
                                 onChange={(e) => setCorrectionInput(e.target.value)}
-                                className="flex-1 rounded-lg bg-plum-900 border border-brand-teal px-2.5 py-1.5 text-xs font-bold text-cream"
+                                className="flex-1 min-w-0 rounded-lg bg-plum-900 border border-brand-teal px-2.5 py-1.5 text-xs font-bold text-cream"
                               />
                               <button
                                 type="button"
-                                onClick={() =>
-                                  void runDecision('finalTouch', w.id, 'correct', correctionInput)
-                                }
+                                onClick={() => setEditingWord(null)}
+                                className="cursor-pointer rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-bold text-cream"
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={busy}
                                 className="cursor-pointer rounded-lg bg-brand-teal px-3 py-1.5 text-xs font-bold text-white"
                               >
                                 OK
                               </button>
-                            </div>
+                            </form>
                           )}
                         </div>
                       );

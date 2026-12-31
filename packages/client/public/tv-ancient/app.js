@@ -5,7 +5,7 @@
   'use strict';
 
   var TV_SESSION_KEY = 'vibe_foco_tv_session_v1';
-  var CLIENT_VERSION = '3.0.1';
+  var CLIENT_VERSION = '3.0.2';
 
   function getActiveTeams(snap) {
     if (snap && snap.activeTeamIds && snap.activeTeamIds.length >= 2) {
@@ -110,6 +110,9 @@
     preloadCache: {},
     preloadStatus: null,
     preloadRunId: 0,
+    lastPreloadKey: '',
+    lastPreloadEmittedKey: '',
+    lastFanfareKey: '',
     renderedPlayingKey: '',
     clockOffsetMs: 0,
     dismissedVersion: null
@@ -475,11 +478,19 @@
       };
       xhr.onerror = function () {
         playlistsReady = true;
+        if (currentMode !== 'none' && !currentUrl && !pausedForGame) {
+          retries = 0;
+          playNext(currentMode);
+        }
       };
       try {
         xhr.send();
       } catch (_e) {
         playlistsReady = true;
+        if (currentMode !== 'none' && !currentUrl && !pausedForGame) {
+          retries = 0;
+          playNext(currentMode);
+        }
       }
     }
 
@@ -682,8 +693,23 @@
       resolvedVariant: variant
     };
     state.preloadStatus = status;
-    if (state.socket && state.socket.connected) {
-      state.socket.emit('tv:preloadStatus', status);
+    var emittedKey =
+      String(status.activeImageId) +
+      ':' +
+      status.activePercent +
+      ':' +
+      status.activeReady +
+      ':' +
+      status.preloadedCount +
+      ':' +
+      status.totalSelectedCount +
+      ':' +
+      status.resolvedVariant;
+    if (emittedKey !== state.lastPreloadEmittedKey) {
+      state.lastPreloadEmittedKey = emittedKey;
+      if (state.socket && state.socket.connected) {
+        state.socket.emit('tv:preloadStatus', status);
+      }
     }
     var barText = document.getElementById('ancient-preload-text');
     var barFill = document.getElementById('ancient-preload-fill');
@@ -699,9 +725,27 @@
     if (!snap || snap.phase === 'LOBBY' || snap.phase === 'GAME_OVER') {
       state.preloadCache = {};
       state.preloadStatus = null;
+      state.lastPreloadKey = '';
+      state.lastPreloadEmittedKey = '';
       return;
     }
     var variant = resolveVariant(snap.settings.tvImageQuality);
+    var activeId = snap.currentRound ? snap.currentRound.imageId : null;
+    var preloadKey =
+      snap.code +
+      '|' +
+      variant +
+      '|' +
+      (activeId || '') +
+      '|' +
+      (snap.settings.selectedImageIds || []).join(',') +
+      '|' +
+      (snap.usedImageIds || []).join(',');
+    if (preloadKey === state.lastPreloadKey) {
+      return;
+    }
+    state.lastPreloadKey = preloadKey;
+
     var assetMap = {};
     for (var i = 0; i < snap.availableImages.length; i++) {
       assetMap[snap.availableImages[i].id] = snap.availableImages[i];
@@ -713,7 +757,6 @@
 
     var queue = [];
     var seen = {};
-    var activeId = snap.currentRound ? snap.currentRound.imageId : null;
     if (activeId && assetMap[activeId]) {
       queue.push(assetMap[activeId]);
       seen[activeId] = true;
@@ -1070,7 +1113,7 @@
       if (!tObj) continue;
       var tCol = getColor(tObj.colorId);
       scoreTilesHtml +=
-        '<div class="score-tile" style="border-color:' + tCol.primary + ';padding:0.55rem 0.85rem;min-width:0;">' +
+        '<div class="score-tile" style="border-color:' + tCol.primary + ';padding:0.55rem 0.85rem;min-width:0;margin:0 0.375rem;">' +
         '<div class="title-md" style="font-size:' + (activeTeams.length >= 3 ? '0.95rem' : '1.15rem') + ';">' + escapeHtml(tObj.name) + '</div>' +
         '<div class="score-big" style="font-size:' + (activeTeams.length >= 3 ? '2rem' : '2.6rem') + ';">' + tObj.score + '</div>' +
         (isRoundWins ? '<div class="muted-text" style="margin:0;font-size:0.72rem;">' + (tObj.score === 1 ? 'vitória' : 'vitórias') + '</div>' : '') +
@@ -1079,7 +1122,7 @@
 
     rootEl.innerHTML =
       '<div class="viewport-screen">' +
-      '<div style="display:flex;align-items:center;justify-content:center;gap:0.75rem;flex-shrink:0;margin-bottom:0.5rem;">' +
+      '<div style="display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-bottom:0.5rem;">' +
       scoreTilesHtml +
       '</div>' +
       '<div style="text-align:center;flex-shrink:0;margin-bottom:0.35rem;">' +
@@ -1312,7 +1355,7 @@
         var pct = Math.min(100, Math.max(0, Math.round((elapsed / Math.max(1, v.hardTimeoutMs)) * 100)));
         var earlyPct = Math.min(
           95,
-          Math.max(5, Math.round((v.earlyMajorityDelayMs / Math.max(1, v.hardTimeoutMs)) * 100)),
+          Math.max(5, Math.round((v.earlyMajorityDelayMs / Math.max(1, v.hardTimeoutMs)) * 100))
         );
         statusBody =
           '<div style="margin-top:0.5rem;">' +
@@ -1368,8 +1411,8 @@
         '</header>' +
         '<div class="voting-layout">' +
         '<div class="voting-image-col">' +
-        '<div class="voting-image-wrap">' +
-        (imgUrl ? '<img class="voting-img" src="' + escapeHtml(imgUrl) + '" alt="Prova" />' : '') +
+        '<div id="ancient-voting-image-wrap" class="voting-image-wrap">' +
+        (imgUrl ? '<img id="ancient-voting-img" class="voting-img" src="' + escapeHtml(imgUrl) + '" alt="Prova" />' : '') +
         overlayBanner +
         pinsHtml +
         '</div>' +
@@ -1393,6 +1436,31 @@
         '</div>' +
         '</div>' +
         '</div>';
+
+      var vImg = document.getElementById('ancient-voting-img');
+      var vWrap = document.getElementById('ancient-voting-image-wrap');
+      if (vImg && vWrap) {
+        var fitVotingWrap = function () {
+          var col = vWrap.parentNode;
+          if (!col || !vImg.naturalWidth || !vImg.naturalHeight) return;
+          var cw = col.clientWidth || 1;
+          var ch = col.clientHeight || 1;
+          var ratio = vImg.naturalWidth / vImg.naturalHeight;
+          var w = cw;
+          var h = w / ratio;
+          if (h > ch) {
+            h = ch;
+            w = h * ratio;
+          }
+          vWrap.style.width = Math.floor(w) + 'px';
+          vWrap.style.height = Math.floor(h) + 'px';
+        };
+        if (vImg.complete && vImg.naturalWidth) {
+          fitVotingWrap();
+        } else {
+          vImg.onload = fitVotingWrap;
+        }
+      }
 
       if (v.subPhase === 'VOTING' && !v.hostEditing && v.votingResumedAt) {
         state.timerInterval = window.setInterval(function () {
@@ -1853,7 +1921,11 @@
 
   function renderGameOver(snap) {
     clearTimers();
-    audio.playSfx('victory-fanfare');
+    var fanfareKey = snap.code + ':' + (snap.history ? snap.history.length : 0);
+    if (state.lastFanfareKey !== fanfareKey) {
+      state.lastFanfareKey = fanfareKey;
+      audio.playSfx('victory-fanfare');
+    }
     var activeTeams = getActiveTeams(snap);
     var ranked = [];
     for (var ri = 0; ri < activeTeams.length; ri++) {
@@ -1958,6 +2030,9 @@
     if (snap.phase !== 'PLAYING' && snap.phase !== 'GRACE_PERIOD') {
       state.renderedPlayingKey = '';
     }
+    if (snap.phase !== 'GAME_OVER') {
+      state.lastFanfareKey = '';
+    }
     switch (snap.phase) {
       case 'LOBBY':
         renderLobby(snap);
@@ -2037,6 +2112,7 @@
       }
       socket.emit('tv:attach', payload, function (res) {
         if (!res || !res.ok) {
+          disconnectSocket();
           renderError((res && res.message) || 'Sala não encontrada.');
           return;
         }
@@ -2057,9 +2133,11 @@
     });
     socket.on('room:closed', function (data) {
       clearTvSession();
+      disconnectSocket();
       renderError((data && data.reason) || 'Sala encerrada.');
     });
     socket.on('session:replaced', function (data) {
+      disconnectSocket();
       renderError((data && data.reason) || 'A tela da TV foi assumida em outro navegador.');
     });
     socket.on('review:emoteBurst', function (em) {

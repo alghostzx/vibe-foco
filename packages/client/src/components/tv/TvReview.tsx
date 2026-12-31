@@ -75,19 +75,24 @@ export const TvReview: React.FC<TvReviewProps> = ({
   const displayTriageSecond = swapCrossTeamOrder ? triageWordA : triageWordB;
 
   const scrollTargetId = triageWordA?.id ?? activeWord?.id ?? null;
+  const scrollTargetBId = triageWordB?.id ?? null;
 
-  // Automatically scroll the word list on TV to keep the active review/triage word centered
+  // Automatically scroll the word list(s) on TV to keep the active review/triage word(s) visible
   useEffect(() => {
-    if (!scrollTargetId) return;
-    const el = wordRefs.current.get(scrollTargetId);
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({
-        behavior: performanceMode ? 'auto' : 'smooth',
-        block: 'center',
-        inline: 'nearest',
-      });
+    const behavior: ScrollBehavior = performanceMode ? 'auto' : 'smooth';
+    if (scrollTargetId) {
+      const elA = wordRefs.current.get(scrollTargetId);
+      if (elA && typeof elA.scrollIntoView === 'function') {
+        elA.scrollIntoView({ behavior, block: 'center', inline: 'nearest' });
+      }
     }
-  }, [scrollTargetId, performanceMode]);
+    if (scrollTargetBId && scrollTargetBId !== scrollTargetId) {
+      const elB = wordRefs.current.get(scrollTargetBId);
+      if (elB && typeof elB.scrollIntoView === 'function') {
+        elB.scrollIntoView({ behavior, block: 'center', inline: 'nearest' });
+      }
+    }
+  }, [scrollTargetId, scrollTargetBId, performanceMode]);
 
   // In FINAL_TOUCHES, lists split equally vertically -> gently auto-scroll any overflowing list
   useEffect(() => {
@@ -247,7 +252,7 @@ export const TvReview: React.FC<TvReviewProps> = ({
           }}
           className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden ${
             isDenseStack ? 'space-y-0.5' : 'space-y-1'
-          } px-0.5 py-0.5 ${performanceMode ? '' : 'scroll-smooth'}`}
+          } px-0.5 py-0.5 ${performanceMode || isFinalTouches ? '' : 'scroll-smooth'}`}
         >
           {words.length === 0 ? (
             <div className="text-center text-cream/50 text-xs py-2 font-semibold">
@@ -344,13 +349,13 @@ export const TvReview: React.FC<TvReviewProps> = ({
       ) : (
       <>
       {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <div className="w-11 h-11 rounded-2xl bg-brand-tangerine font-display text-2xl font-bold flex items-center justify-center text-white shrink-0">
             {round.letter}
           </div>
           <div className="min-w-0">
-            <h1 className="font-display text-xl xl:text-3xl font-bold text-cream flex items-center gap-2">
+            <h1 className="font-display text-xl xl:text-3xl font-bold text-cream flex items-center gap-2 truncate">
               {isTriage ? (
                 <>
                   <Scale className="w-5 h-5 xl:w-6 xl:h-6 text-brand-gold shrink-0" />

@@ -124,6 +124,14 @@ export class SqliteRoomStore {
             room.currentRound.phaseEndsAt = null;
             room.phase = 'PAUSED';
           } else if (room.phase === 'COUNTDOWN') {
+            const playedLetters = new Set(room.history.map((h) => h.letter));
+            const playedImageIds = new Set(room.history.map((h) => h.imageId));
+            if (!playedLetters.has(room.currentRound.letter)) {
+              room.usedLetters = room.usedLetters.filter((l) => l !== room.currentRound!.letter);
+            }
+            if (!playedImageIds.has(room.currentRound.imageId)) {
+              room.usedImageIds = room.usedImageIds.filter((id) => id !== room.currentRound!.imageId);
+            }
             room.currentRound.phaseEndsAt = null;
             room.phase = 'ROUND_PREP';
           } else if (room.phase === 'GRACE_PERIOD') {

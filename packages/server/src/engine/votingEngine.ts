@@ -650,27 +650,46 @@ export function correctCurrentVotingWord(
   }
 
   if (survivingIds.length === 0) {
-    const { movedToFinalTouches } = advanceVotingWord(room, now);
-    return { removedAsDuplicate: true, movedToFinalTouches };
+    if (voting.linkedWordIdsByPrimary) {
+      delete voting.linkedWordIdsByPrimary[currentWordId];
+    }
+    voting.queueWordIds.splice(voting.currentIndex, 1);
+    const hasNext = prepareVotingSlot(room, round, voting, voting.currentIndex, now);
+    if (!hasNext) {
+      round.voting = null;
+      room.phase = 'FINAL_TOUCHES';
+      room.updatedAt = now;
+      return { removedAsDuplicate: true, movedToFinalTouches: true };
+    }
+    voting.hostEditing = false;
+    room.updatedAt = now;
+    return { removedAsDuplicate: true, movedToFinalTouches: false };
   }
 
-  // Check if any OTHER active team already has a PENDING word with this newly corrected normalizedKey:
-  // merge it into this single voting slot, drop its duplicate future queue entry, and exclude its authors!
+  // Check if any OTHER active team already has a PENDING or already-decided non-blocked word
+  // with this newly corrected normalizedKey:
+  // - PENDING words are absorbed into this single voting slot, dropping future duplicate entries
+  // - Already APPROVED/CORRECTED words keep cross-team verdicts consistent (auto-correct & advance)
   const survivingSet = new Set(survivingIds);
   const absorbedOtherIds = new Set<string>();
+  const alreadyDecidedValidMatches: SubmittedWord[] = [];
   for (const tid of getActiveTeamIds(room)) {
     for (const other of getRoundTeamList(round, tid)) {
-      if (
-        !survivingSet.has(other.id) &&
-        other.status === 'PENDING' &&
-        other.normalizedKey === validation.normalizedKey
-      ) {
+      if (survivingSet.has(other.id) || other.normalizedKey !== validation.normalizedKey) continue;
+      if (other.status === 'PENDING') {
         survivingSet.add(other.id);
         survivingIds.push(other.id);
         absorbedOtherIds.add(other.id);
+      } else if (other.status === 'APPROVED' || other.status === 'CORRECTED') {
+        alreadyDecidedValidMatches.push(other);
       }
     }
   }
+
+  const prevLinkedIds = voting.linkedWordIdsByPrimary?.[currentWordId] ?? [currentWordId];
+  const linkedChanged =
+    prevLinkedIds.length !== survivingIds.length ||
+    prevLinkedIds.some((id, i) => id !== survivingIds[i]);
 
   // Keep primary queue slot pointing to a surviving linked word
   const nextPrimaryId = survivingIds[0]!;
@@ -707,10 +726,21 @@ export function correctCurrentVotingWord(
     voting.linkedWordIdsByPrimary[nextPrimaryId] = survivingIds;
   }
 
-  // If new cross-team authors were absorbed, exclude them from eligibleVoterIds and scrub any prior vote
-  if (absorbedOtherIds.size > 0) {
+  // If another team ALREADY approved/corrected this exact normalizedKey, apply consistent verdict immediately
+  if (alreadyDecidedValidMatches.length > 0) {
+    for (const entry of getLinkedWordsForSlot(round, voting, nextPrimaryId)) {
+      entry.word.status = entry.word.wasCorrectedText ? 'CORRECTED' : 'APPROVED';
+    }
+    const { movedToFinalTouches } = advanceVotingWord(room, now);
+    return { removedAsDuplicate: false, movedToFinalTouches };
+  }
+
+  // Always reconcile eligibleVoterIds and scrub prior votes whenever linked words changed
+  if (absorbedOtherIds.size > 0 || linkedChanged) {
     const updatedAuthors = new Set(getVotingSlotAuthorDeviceIds(round, voting, nextPrimaryId));
-    voting.eligibleVoterIds = voting.eligibleVoterIds.filter((devId) => !updatedAuthors.has(devId));
+    voting.eligibleVoterIds = Object.keys(room.devices).filter(
+      (devId) => !updatedAuthors.has(devId),
+    );
     for (const authorId of updatedAuthors) {
       delete voting.votes[authorId];
     }

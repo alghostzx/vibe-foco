@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { ClientRoomSnapshot } from '@vibe-foco/shared';
 import { soundManager } from '../../audio/soundManager.js';
+import { useServerClock } from '../../hooks/useServerClock.js';
 
 interface TvCountdownProps {
   snapshot: ClientRoomSnapshot;
@@ -9,24 +10,19 @@ interface TvCountdownProps {
 
 export const TvCountdown: React.FC<TvCountdownProps> = ({ snapshot }) => {
   const round = snapshot.currentRound;
-  const [step, setStep] = useState(3);
+  const serverNow = useServerClock(snapshot.serverNow, 150);
+  const step = round?.phaseEndsAt
+    ? Math.max(1, Math.min(3, Math.ceil(Math.max(0, round.phaseEndsAt - serverNow) / 1000)))
+    : 3;
+  const lastPlayedStepRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!round?.phaseEndsAt) return;
-    const update = () => {
-      const msLeft = Math.max(0, round.phaseEndsAt! - Date.now());
-      const nextStep = Math.max(1, Math.min(3, Math.ceil(msLeft / 1000)));
-      setStep((prev) => {
-        if (nextStep !== prev) {
-          soundManager.playSfx('countdown-tick');
-        }
-        return nextStep;
-      });
-    };
-    update();
-    const id = window.setInterval(update, 100);
-    return () => window.clearInterval(id);
-  }, [round?.phaseEndsAt]);
+    if (lastPlayedStepRef.current !== step) {
+      lastPlayedStepRef.current = step;
+      soundManager.playSfx('countdown-tick');
+    }
+  }, [step, round?.phaseEndsAt]);
 
   if (!round) return null;
 

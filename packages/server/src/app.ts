@@ -150,8 +150,12 @@ export async function buildApp(config: ServerConfig): Promise<AppInstance> {
     });
 
     fastify.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/api/') || req.url.startsWith('/admin/api/') || req.url.startsWith('/socket.io')) {
+      const pathname = (req.url.split('?')[0] || '/');
+      if (pathname.startsWith('/api/') || pathname.startsWith('/admin/api/') || pathname.startsWith('/socket.io')) {
         return reply.code(404).send({ error: 'NOT_FOUND', message: 'Endpoint não encontrado.' });
+      }
+      if (/^\/tv-ancient(?:\/|$)/.test(pathname)) {
+        return serveAncient(req, reply);
       }
       return serveModernOrRedirect(req, reply);
     });
