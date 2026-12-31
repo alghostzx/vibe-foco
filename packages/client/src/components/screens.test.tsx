@@ -10,6 +10,7 @@ import { FullscreenButton } from './common/FullscreenButton.js';
 import { HostLobbyControls } from './play/HostLobbyControls.js';
 import { MobileReviewHost } from './play/MobileReviewHost.js';
 import { MobileReviewPlayer } from './play/MobileReviewPlayer.js';
+import { MobileVotingScreen } from './play/MobileVotingScreen.js';
 import { AwardsAutoScroller } from './tv/AwardsAutoScroller.js';
 import { TvGameOver } from './tv/TvGameOver.js';
 import { TvInterRound } from './tv/TvInterRound.js';
@@ -1042,6 +1043,9 @@ describe('Mobile Host & Review Controls', () => {
               showRulesReminder: true,
               roundDurationSeconds: 120,
               scoringMode: 'total_points',
+              votingModeEnabled: false,
+              whereIsThreshold: 2,
+              showTeamWordsInVotingMode: false,
             },
           }),
         } as Response;
@@ -1060,12 +1064,18 @@ describe('Mobile Host & Review Controls', () => {
             showRulesReminder: true,
             roundDurationSeconds: 120,
             scoringMode: 'total_points',
+            votingModeEnabled: false,
+            whereIsThreshold: 2,
+            showTeamWordsInVotingMode: false,
           }}
           factoryDefaults={{
             houseRulesText: 'Linha fábrica',
             showRulesReminder: true,
             roundDurationSeconds: 120,
             scoringMode: 'total_points',
+            votingModeEnabled: false,
+            whereIsThreshold: 2,
+            showTeamWordsInVotingMode: false,
           }}
           onSaved={onSaved}
           onFeedback={onFeedback}
@@ -1080,6 +1090,8 @@ describe('Mobile Host & Review Controls', () => {
 
       fireEvent.click(screen.getByTestId('admin-default-duration-90'));
       fireEvent.click(screen.getByTestId('admin-default-scoring-round_wins'));
+      fireEvent.click(screen.getByTestId('admin-default-voting-mode'));
+      fireEvent.click(screen.getByTestId('admin-default-where-is-3'));
       fireEvent.click(screen.getByTestId('btn-admin-save-defaults'));
 
       await waitFor(() => {
@@ -1088,6 +1100,9 @@ describe('Mobile Host & Review Controls', () => {
           showRulesReminder: true,
           roundDurationSeconds: 90,
           scoringMode: 'round_wins',
+          votingModeEnabled: true,
+          whereIsThreshold: 3,
+          showTeamWordsInVotingMode: false,
         });
       });
 
@@ -1098,10 +1113,165 @@ describe('Mobile Host & Review Controls', () => {
           showRulesReminder: true,
           roundDurationSeconds: 120,
           scoringMode: 'total_points',
+          votingModeEnabled: false,
+          whereIsThreshold: 2,
+          showTeamWordsInVotingMode: false,
         });
       });
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('renders Collective Voting Mode UI on TV (anonymous + pins), MobileVotingScreen (voter/author/locating/host edit), and enforces 3-device/2:1 eligibility in HostLobbyControls', async () => {
+    window.localStorage.setItem('vibe_foco_host_lobby_tour_seen_v1', '1');
+
+    // 1. HostLobbyControls blocks Start when votingModeEnabled with only 2 devices
+    const lobby = render(
+      <HostLobbyControls
+        snapshot={baseSnapshot({
+          viewerRole: 'HOST',
+          selfDeviceId: 'dev_1',
+          settings: {
+            roundDurationSeconds: 120,
+            selectedImageIds: ['img-1'],
+            showRulesReminder: true,
+            votingModeEnabled: true,
+            whereIsThreshold: 2,
+            showTeamWordsInVotingMode: false,
+          },
+        })}
+        onUpdateTeam={vi.fn()}
+        onUpdateSettings={vi.fn()}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('btn-host-start-match')).toBeDisabled();
+    expect(screen.getByTestId('host-start-blocked-reason')).toHaveTextContent(/3 aparelhos/);
+    lobby.unmount();
+
+    // 2. TvReview renders TvVotingView with anonymous pins (guess + author) and zero team names
+    const votingSnap = baseSnapshot({
+      phase: 'REVIEW',
+      settings: {
+        roundDurationSeconds: 120,
+        selectedImageIds: ['img-1'],
+        showRulesReminder: true,
+        votingModeEnabled: true,
+        whereIsThreshold: 2,
+      },
+      currentRound: {
+        roundNumber: 1,
+        letter: 'A',
+        imageId: 'img-1',
+        imageUrl: '/api/images/img-1',
+        durationMs: 120_000,
+        remainingMs: 0,
+        phaseEndsAt: null,
+        wordCountA: 1,
+        wordCountB: 1,
+        wordsA: [],
+        wordsB: [],
+        graceSubmittedDeviceIds: [],
+        triagePair: null,
+        triageRemainingCount: 0,
+        reviewCursor: null,
+        scoring: null,
+        letterRollNonce: 1,
+        imageRollNonce: 1,
+        voting: {
+          currentIndex: 0,
+          totalWords: 2,
+          currentWordId: 'w1',
+          currentWordText: 'abacaxi',
+          wasCorrected: false,
+          subPhase: 'VOTING',
+          isAuthor: false,
+          canVote: true,
+          myVote: null,
+          hasPlacedPin: false,
+          eligibleCount: 3,
+          votedCount: 1,
+          approveCount: 1,
+          rejectCount: 0,
+          whereIsCount: 1,
+          whereIsThreshold: 2,
+          whereIsUsed: false,
+          hostEditing: false,
+          elapsedVotingMs: 2000,
+          votingResumedAt: Date.now(),
+          earlyMajorityDelayMs: 10_000,
+          hardTimeoutMs: 30_000,
+          subPhaseEndsAt: null,
+          revealedPins: [
+            { x: 0.25, y: 0.35, kind: 'guess' },
+            { x: 0.7, y: 0.6, kind: 'author' },
+          ],
+          authorTimedOut: false,
+          lastVerdict: null,
+          decidedWords: [],
+        },
+      },
+    });
+
+    const tv = render(<TvReview snapshot={votingSnap} emotes={[]} />);
+    expect(screen.getByTestId('tv-voting-view')).toBeInTheDocument();
+    expect(screen.getByTestId('tv-voting-current-word')).toHaveTextContent('abacaxi');
+    expect(screen.getByTestId('tv-pin-guess')).toBeInTheDocument();
+    expect(screen.getByTestId('tv-pin-author')).toBeInTheDocument();
+    expect(screen.queryByText('Equipe Turquesa')).not.toBeInTheDocument();
+    tv.unmount();
+
+    // 3. MobileVotingScreen for eligible voter -> 3 big buttons + emotes
+    const onCastVote = vi.fn(async () => null);
+    const onSendEmote = vi.fn(async () => null);
+    const voterView = render(
+      <MobileVotingScreen
+        snapshot={votingSnap}
+        isHost={false}
+        onCastVote={onCastVote}
+        onPlacePin={vi.fn(async () => null)}
+        onSetEditing={vi.fn(async () => null)}
+        onCorrectWord={vi.fn(async () => ({}))}
+        onForceClose={vi.fn(async () => null)}
+        onSendEmote={onSendEmote}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('btn-vote-approve'));
+    await waitFor(() => expect(onCastVote).toHaveBeenCalledWith('w1', 'approve'));
+    fireEvent.click(screen.getByTestId('btn-vote-where-is'));
+    await waitFor(() => expect(onCastVote).toHaveBeenCalledWith('w1', 'where_is'));
+    voterView.unmount();
+
+    // 4. MobileVotingScreen for author -> vote buttons locked with disguise prompt
+    const authorSnap = {
+      ...votingSnap,
+      currentRound: {
+        ...votingSnap.currentRound!,
+        voting: {
+          ...votingSnap.currentRound!.voting!,
+          isAuthor: true,
+          canVote: false,
+        },
+      },
+    };
+    const authorView = render(
+      <MobileVotingScreen
+        snapshot={authorSnap}
+        isHost={true}
+        onCastVote={vi.fn(async () => null)}
+        onPlacePin={vi.fn(async () => null)}
+        onSetEditing={vi.fn(async () => null)}
+        onCorrectWord={vi.fn(async () => ({}))}
+        onForceClose={vi.fn(async () => null)}
+        onSendEmote={vi.fn(async () => null)}
+      />,
+    );
+    expect(screen.getByTestId('mobile-voting-author-locked')).toHaveTextContent(/disfarce/i);
+    expect(screen.queryByTestId('btn-vote-approve')).not.toBeInTheDocument();
+    expect(screen.getByTestId('btn-voting-host-edit')).toBeInTheDocument();
+    authorView.unmount();
   });
 });

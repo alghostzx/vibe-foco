@@ -7,8 +7,10 @@ import {
   MAX_PLAYERS_PER_DEVICE,
   MAX_ROUND_SECONDS,
   MAX_TEAM_NAME_LENGTH,
+  MAX_WHERE_IS_THRESHOLD,
   MAX_WORD_LENGTH,
   MIN_ROUND_SECONDS,
+  MIN_WHERE_IS_THRESHOLD,
   REVIEW_EMOTES,
   TEAM_COLORS,
 } from './constants.js';
@@ -72,6 +74,14 @@ export const UpdateSettingsPayloadSchema = z.object({
   tvImageQuality: z.enum(['auto', 'eco', 'hd', 'uhd', 'original']).optional(),
   scoringMode: z.enum(['total_points', 'round_wins']).optional(),
   tvPerformanceMode: z.boolean().optional(),
+  votingModeEnabled: z.boolean().optional(),
+  whereIsThreshold: z
+    .number()
+    .int()
+    .min(MIN_WHERE_IS_THRESHOLD)
+    .max(MAX_WHERE_IS_THRESHOLD)
+    .optional(),
+  showTeamWordsInVotingMode: z.boolean().optional(),
 });
 
 export const MoveDevicePayloadSchema = z.object({
@@ -113,6 +123,30 @@ export const SendEmotePayloadSchema = z.object({
   emoteId: emoteIdSchema,
 });
 
+export const CastVotePayloadSchema = z.object({
+  wordId: z.string().min(1).max(64),
+  choice: z.enum(['approve', 'reject', 'where_is']),
+});
+
+export const PlaceVotePinPayloadSchema = z.object({
+  wordId: z.string().min(1).max(64),
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+});
+
+export const VotingSetEditingPayloadSchema = z.object({
+  editing: z.boolean(),
+});
+
+export const VotingCorrectWordPayloadSchema = z.object({
+  wordId: z.string().min(1).max(64),
+  correctedText: z.string().min(1).max(MAX_WORD_LENGTH + 10),
+});
+
+export const VotingForceClosePayloadSchema = z.object({
+  wordId: z.string().min(1).max(64),
+});
+
 export const TvPreloadStatusPayloadSchema = z.object({
   activeImageId: z.string().min(1).max(128).nullable(),
   activePercent: z.number().min(0).max(100),
@@ -136,6 +170,11 @@ export type SubmitWordPayload = z.infer<typeof SubmitWordPayloadSchema>;
 export type ReviewDecisionPayload = z.infer<typeof ReviewDecisionPayloadSchema>;
 export type TriageDecisionPayload = z.infer<typeof TriageDecisionPayloadSchema>;
 export type SendEmotePayload = z.infer<typeof SendEmotePayloadSchema>;
+export type CastVotePayload = z.infer<typeof CastVotePayloadSchema>;
+export type PlaceVotePinPayload = z.infer<typeof PlaceVotePinPayloadSchema>;
+export type VotingSetEditingPayload = z.infer<typeof VotingSetEditingPayloadSchema>;
+export type VotingCorrectWordPayload = z.infer<typeof VotingCorrectWordPayloadSchema>;
+export type VotingForceClosePayload = z.infer<typeof VotingForceClosePayloadSchema>;
 
 export type AckResult<T = undefined> =
   | (T extends undefined ? { ok: true } : { ok: true } & T)
@@ -203,6 +242,26 @@ export interface ClientToServerEvents {
   'host:finalTouchWord': (
     payload: ReviewDecisionPayload,
     ack: (res: AckResult<{ removedAsDuplicate?: boolean }>) => void,
+  ) => void;
+  'vote:cast': (
+    payload: CastVotePayload,
+    ack: (res: AckResult<{ triggeredLocating?: boolean; closedWord?: boolean }>) => void,
+  ) => void;
+  'vote:placePin': (
+    payload: PlaceVotePinPayload,
+    ack: (res: AckResult<{ isAuthor?: boolean }>) => void,
+  ) => void;
+  'host:votingSetEditing': (
+    payload: VotingSetEditingPayload,
+    ack: (res: AckResult) => void,
+  ) => void;
+  'host:votingCorrectWord': (
+    payload: VotingCorrectWordPayload,
+    ack: (res: AckResult<{ removedAsDuplicate?: boolean }>) => void,
+  ) => void;
+  'host:votingForceClose': (
+    payload: VotingForceClosePayload,
+    ack: (res: AckResult) => void,
   ) => void;
   'host:startScoring': (ack: (res: AckResult) => void) => void;
   'host:finishScoring': (ack: (res: AckResult) => void) => void;

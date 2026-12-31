@@ -27,6 +27,12 @@ const EnvSchema = z.object({
   /** Optional override for automated tests (shorter countdown/grace/scoring timers) */
   COUNTDOWN_MS: z.coerce.number().int().min(50).max(10000).default(3000),
   GRACE_TIME_MS: z.coerce.number().int().min(50).max(30000).default(5000),
+  VOTING_EARLY_MAJORITY_DELAY_MS: z.coerce.number().int().min(50).max(60000).default(10000),
+  VOTING_HARD_TIMEOUT_MS: z.coerce.number().int().min(100).max(120000).default(30000),
+  VOTING_LOCATE_TIMEOUT_MS: z.coerce.number().int().min(100).max(60000).default(15000),
+  VOTING_LOCATE_REVEAL_MIN_MS: z.coerce.number().int().min(20).max(10000).default(900),
+  VOTING_LOCATE_REVEAL_MAX_MS: z.coerce.number().int().min(20).max(10000).default(1500),
+  VOTING_VERDICT_HOLD_MS: z.coerce.number().int().min(50).max(10000).default(1600),
 });
 
 export interface ServerConfig {
@@ -53,6 +59,12 @@ export interface ServerConfig {
   clientDistDir: string;
   countdownMs: number;
   graceTimeMs: number;
+  votingEarlyMajorityDelayMs: number;
+  votingHardTimeoutMs: number;
+  votingLocateTimeoutMs: number;
+  votingLocateRevealMinMs: number;
+  votingLocateRevealMaxMs: number;
+  votingVerdictHoldMs: number;
 }
 
 function resolveGeminiApiKey(
@@ -145,5 +157,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     clientDistDir,
     countdownMs: parsed.COUNTDOWN_MS,
     graceTimeMs: parsed.GRACE_TIME_MS,
+    votingEarlyMajorityDelayMs: parsed.VOTING_EARLY_MAJORITY_DELAY_MS,
+    votingHardTimeoutMs: parsed.VOTING_HARD_TIMEOUT_MS,
+    votingLocateTimeoutMs: parsed.VOTING_LOCATE_TIMEOUT_MS,
+    votingLocateRevealMinMs: parsed.VOTING_LOCATE_REVEAL_MIN_MS,
+    votingLocateRevealMaxMs: Math.max(
+      parsed.VOTING_LOCATE_REVEAL_MIN_MS,
+      parsed.VOTING_LOCATE_REVEAL_MAX_MS,
+    ),
+    votingVerdictHoldMs: parsed.VOTING_VERDICT_HOLD_MS,
   };
 }

@@ -138,6 +138,101 @@ export interface SubmittedWord {
   submittedInLastSeconds?: boolean;
   /** True when discarded as a near-duplicate of a teammate's word in SAME_TEAM triage */
   removedInSameTeamTriage?: boolean;
+  /**
+   * All deviceIds on the same team that submitted this word (original + rejected same-team
+   * duplicates + merged SAME_TEAM triage variants). Used in Voting Mode so none of them can vote
+   * on their own team's known word, and any of them can place the author pin in "Onde está?".
+   */
+  authorDeviceIds?: string[];
+  /** True if the word's text was corrected live during Voting Mode before final approval */
+  wasCorrectedText?: boolean;
+}
+
+export type VoteChoice = 'approve' | 'reject' | 'where_is';
+export type VotingSubPhase = 'VOTING' | 'LOCATING' | 'VERDICT';
+
+export interface ImagePin {
+  /** Normalized 0..1 coordinates relative to image dimensions */
+  x: number;
+  y: number;
+  kind: 'author' | 'guess';
+}
+
+export interface VotingVerdictSummary {
+  status: 'APPROVED' | 'BLOCKED';
+  approveCount: number;
+  rejectCount: number;
+}
+
+export interface ServerVotingState {
+  /** Shuffled queue of word IDs to vote on (excludes autoConfirmedMatch & removedInSameTeamTriage) */
+  queueWordIds: string[];
+  currentIndex: number;
+  subPhase: VotingSubPhase;
+  /** Device IDs allowed to vote on the current word (all devices except authorDeviceIds) */
+  eligibleVoterIds: string[];
+  /** Active votes per deviceId */
+  votes: Record<string, VoteChoice>;
+  /** True once "Onde está?" has already been triggered for this word (max 1x per word) */
+  whereIsUsed: boolean;
+  /** True while Host is live-editing the current word text (pauses voting countdown) */
+  hostEditing: boolean;
+  /** Accumulated active VOTING duration in ms (excludes LOCATING & hostEditing pauses) */
+  elapsedVotingMs: number;
+  /** Timestamp when active VOTING timer last resumed (null while paused/LOCATING/hostEditing/VERDICT) */
+  votingResumedAt: number | null;
+  /** Absolute deadline for LOCATING or VERDICT subPhases */
+  subPhaseEndsAt: number | null;
+  /** Pins placed during LOCATING keyed by deviceId (stripped before broadcasting!) */
+  pinsByDevice: Record<string, ImagePin>;
+  /** True once at least one author placed a pin and anti-sync reveal delay was scheduled */
+  authorPinScheduled: boolean;
+  /** Anonymized pins shown on TV once LOCATING concludes */
+  revealedPins: ImagePin[];
+  /** True when LOCATING timed out with zero author pins */
+  authorTimedOut: boolean;
+  /** Final verdict for the current word during VERDICT subPhase */
+  lastVerdict: VotingVerdictSummary | null;
+}
+
+export interface ClientVotingView {
+  currentIndex: number;
+  totalWords: number;
+  currentWordId: string;
+  currentWordText: string;
+  wasCorrected: boolean;
+  subPhase: VotingSubPhase;
+  /** True for devices that authored/duplicated this word (cannot vote; marks author pin) */
+  isAuthor: boolean;
+  /** True if viewing device is allowed to vote on this word */
+  canVote: boolean;
+  /** Current viewer's own vote, if any */
+  myVote: VoteChoice | null;
+  /** True if viewing device already submitted a pin in LOCATING */
+  hasPlacedPin: boolean;
+  eligibleCount: number;
+  votedCount: number;
+  approveCount: number;
+  rejectCount: number;
+  whereIsCount: number;
+  whereIsThreshold: number;
+  whereIsUsed: boolean;
+  hostEditing: boolean;
+  elapsedVotingMs: number;
+  votingResumedAt: number | null;
+  earlyMajorityDelayMs: number;
+  hardTimeoutMs: number;
+  subPhaseEndsAt: number | null;
+  /** Anonymized pins rendered on TV after LOCATING (no deviceId/teamId) */
+  revealedPins: ImagePin[];
+  authorTimedOut: boolean;
+  lastVerdict: VotingVerdictSummary | null;
+  /** Anonymous list of already-decided words in this queue (no teamId/deviceId) */
+  decidedWords: Array<{
+    id: string;
+    text: string;
+    status: 'APPROVED' | 'BLOCKED' | 'CORRECTED';
+  }>;
 }
 
 export interface RoundEmoteRecord {
@@ -228,6 +323,7 @@ export interface ActiveRoundState {
   triagePairs?: TriagePair[];
   triageIndex?: number;
   reviewCursor: ReviewCursor | null;
+  voting?: ServerVotingState | null;
   scoring: ScoringBreakdown | null;
   /** Roulettes animation trigger token so TV replays spin on reroll */
   letterRollNonce: number;
@@ -244,6 +340,12 @@ export interface RoomSettings {
   scoringMode?: MatchScoringMode;
   /** Explicit host override for TV Performance Mode (undefined = auto-detect Smart TV) */
   tvPerformanceMode?: boolean;
+  /** Opt-in collective voting mode replacing single-host REVIEW approval */
+  votingModeEnabled?: boolean;
+  /** Number of "Onde está?" votes required to trigger image pin locator (1-5, default 2) */
+  whereIsThreshold?: number;
+  /** Whether players see teammates' submitted words during PLAYING in Voting Mode (default false) */
+  showTeamWordsInVotingMode?: boolean;
 }
 
 /** Global server-wide defaults applied when creating new rooms (configured in /admin) */
@@ -252,6 +354,9 @@ export interface DefaultRoomSettings {
   showRulesReminder: boolean;
   roundDurationSeconds: number;
   scoringMode: MatchScoringMode;
+  votingModeEnabled: boolean;
+  whereIsThreshold: number;
+  showTeamWordsInVotingMode: boolean;
 }
 
 export interface DeviceStatSummary {
@@ -324,6 +429,7 @@ export interface ClientRoundView {
   triagePair: TriagePair | null;
   triageRemainingCount: number;
   reviewCursor: ReviewCursor | null;
+  voting?: ClientVotingView | null;
   scoring: ScoringBreakdown | null;
   letterRollNonce: number;
   imageRollNonce: number;

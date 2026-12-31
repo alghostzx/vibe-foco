@@ -122,6 +122,16 @@ export class SqliteRoomStore {
               room.currentRound.wordsA.length + room.currentRound.wordsB.length > 0
                 ? 'REVIEW'
                 : 'INTER_ROUND';
+          } else if (room.phase === 'REVIEW' && room.currentRound.voting) {
+            const v = room.currentRound.voting;
+            if (v.subPhase === 'VOTING' && !v.hostEditing) {
+              v.votingResumedAt = now;
+            } else if (v.subPhase === 'LOCATING') {
+              v.subPhaseEndsAt = now + 15_000;
+              v.authorPinScheduled = false;
+            } else if (v.subPhase === 'VERDICT') {
+              v.subPhaseEndsAt = now + 1_600;
+            }
           }
         }
         rooms.push(room);

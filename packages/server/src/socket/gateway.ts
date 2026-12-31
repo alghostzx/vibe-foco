@@ -2,6 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import {
   AdoptDevicePayloadSchema,
+  CastVotePayloadSchema,
   EMOTE_COOLDOWN_MS,
   getReviewEmote,
   isValidRoomCode,
@@ -10,6 +11,7 @@ import {
   normalizeRoomCode,
   PickImagePayloadSchema,
   PickLetterPayloadSchema,
+  PlaceVotePinPayloadSchema,
   ReconnectDevicePayloadSchema,
   ReviewDecisionPayloadSchema,
   SendEmotePayloadSchema,
@@ -20,6 +22,9 @@ import {
   TvPreloadStatusPayloadSchema,
   UpdateSettingsPayloadSchema,
   UpdateTeamConfigPayloadSchema,
+  VotingCorrectWordPayloadSchema,
+  VotingForceClosePayloadSchema,
+  VotingSetEditingPayloadSchema,
   type AckResult,
   type ClientToServerEvents,
   type ServerToClientEvents,
@@ -51,6 +56,13 @@ import {
   updateRoomSettings,
   updateTeamConfig,
 } from '../engine/gameEngine.js';
+import {
+  castWordVote,
+  correctCurrentVotingWord,
+  forceCloseCurrentVotingWord,
+  placeVotingPin,
+  setVotingHostEditing,
+} from '../engine/votingEngine.js';
 import type { ImageCatalog } from '../services/imageCatalog.js';
 import type { RoomManager } from '../services/roomManager.js';
 import { generateId, timingSafeEqualStr } from '../utils/crypto.js';
@@ -129,6 +141,8 @@ export function attachSocketGateway(
       effectiveRole,
       deviceId,
       imageCatalog.list(),
+      Date.now(),
+      roomManager.getVotingTiming(),
     );
     snapshot.tvAutoPerformanceMode = tvAutoPerfModes.get(roomCode) ?? false;
     socket.emit('room:state', snapshot);
@@ -369,6 +383,9 @@ export function attachSocketGateway(
         socket.leave(roomCode);
         socket.data = { roomCode: null, role: null, deviceId: null };
         roomManager.notifyUpdate(roomCode);
+        if (room.phase === 'REVIEW' && room.currentRound?.voting) {
+          roomManager.scheduleVotingTick(room);
+        }
         ack?.({ ok: true });
       } catch (err) {
         handleError(err, ack);
@@ -541,6 +558,9 @@ export function attachSocketGateway(
         if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Decisão de triagem inválida.');
         const res = resolveTriagePair(room, deviceId, parsed.data);
         roomManager.notifyUpdate(room.code);
+        if (res.movedToReview && room.currentRound?.voting) {
+          roomManager.scheduleVotingTick(room);
+        }
         if (parsed.data.action === 'keep_first' || parsed.data.action === 'keep_second') {
           roomManager.emitSfx(room.code, 'word_blocked');
         } else if (parsed.data.action === 'same') {
@@ -580,6 +600,110 @@ export function attachSocketGateway(
       }
     });
 
+    socket.on('vote:cast', (raw, ack) => {
+      try {
+        const { room, deviceId } = requireBoundRoom();
+        const parsed = CastVotePayloadSchema.safeParse(raw);
+        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Voto inválido.');
+        const res = castWordVote(
+          room,
+          deviceId,
+          parsed.data,
+          Date.now(),
+          roomManager.getVotingTiming(),
+        );
+        roomManager.notifyUpdate(room.code);
+        if (res.closedWord && res.verdict) {
+          roomManager.emitSfx(
+            room.code,
+            res.verdict.status === 'APPROVED' ? 'word_approved' : 'word_blocked',
+          );
+        }
+        roomManager.scheduleVotingTick(room);
+        ack?.({
+          ok: true,
+          triggeredLocating: res.triggeredLocating,
+          closedWord: res.closedWord,
+        });
+      } catch (err) {
+        handleError(err, ack);
+      }
+    });
+
+    socket.on('vote:placePin', (raw, ack) => {
+      try {
+        const { room, deviceId } = requireBoundRoom();
+        const parsed = PlaceVotePinPayloadSchema.safeParse(raw);
+        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Coordenadas inválidas.');
+        const res = placeVotingPin(room, deviceId, parsed.data);
+        roomManager.notifyUpdate(room.code);
+        if (res.shouldScheduleAntiSyncReveal) {
+          roomManager.scheduleVotingAntiSyncReveal(room);
+        }
+        ack?.({ ok: true, isAuthor: res.isAuthor });
+      } catch (err) {
+        handleError(err, ack);
+      }
+    });
+
+    socket.on('host:votingSetEditing', (raw, ack) => {
+      try {
+        const { room, deviceId } = requireBoundRoom();
+        const parsed = VotingSetEditingPayloadSchema.safeParse(raw);
+        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Dados inválidos.');
+        setVotingHostEditing(room, deviceId, parsed.data.editing);
+        roomManager.notifyUpdate(room.code);
+        roomManager.scheduleVotingTick(room);
+        ack?.({ ok: true });
+      } catch (err) {
+        handleError(err, ack);
+      }
+    });
+
+    socket.on('host:votingCorrectWord', (raw, ack) => {
+      try {
+        const { room, deviceId } = requireBoundRoom();
+        const parsed = VotingCorrectWordPayloadSchema.safeParse(raw);
+        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Texto corrigido inválido.');
+        const res = correctCurrentVotingWord(room, deviceId, parsed.data);
+        roomManager.notifyUpdate(room.code);
+        roomManager.emitSfx(
+          room.code,
+          res.removedAsDuplicate ? 'word_duplicate_removed' : 'word_corrected',
+        );
+        roomManager.scheduleVotingTick(room);
+        ack?.({ ok: true, removedAsDuplicate: res.removedAsDuplicate });
+      } catch (err) {
+        handleError(err, ack);
+      }
+    });
+
+    socket.on('host:votingForceClose', (raw, ack) => {
+      try {
+        const { room, deviceId } = requireBoundRoom();
+        const parsed = VotingForceClosePayloadSchema.safeParse(raw);
+        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Dados inválidos.');
+        const verdict = forceCloseCurrentVotingWord(
+          room,
+          deviceId,
+          parsed.data.wordId,
+          Date.now(),
+          roomManager.getVotingTiming(),
+        );
+        roomManager.notifyUpdate(room.code);
+        if (verdict) {
+          roomManager.emitSfx(
+            room.code,
+            verdict.status === 'APPROVED' ? 'word_approved' : 'word_blocked',
+          );
+        }
+        roomManager.scheduleVotingTick(room);
+        ack?.({ ok: true });
+      } catch (err) {
+        handleError(err, ack);
+      }
+    });
+
     socket.on('host:finalTouchWord', (raw, ack) => {
       try {
         const { room, deviceId } = requireBoundRoom();
@@ -597,6 +721,110 @@ export function attachSocketGateway(
           roomManager.emitSfx(room.code, 'word_corrected');
         }
         ack?.({ ok: true, removedAsDuplicate: res.removedAsDuplicate });
+      } catch (err) {
+        handleError(err, ack);
+      }
+    });
+
+    socket.on('vote:cast', (raw, ack) => {
+      try {
+        const { room, deviceId } = requireBoundRoom();
+        const parsed = CastVotePayloadSchema.safeParse(raw);
+        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Voto inválido.');
+        const res = castWordVote(
+          room,
+          deviceId,
+          parsed.data,
+          Date.now(),
+          roomManager.getVotingTiming(),
+        );
+        roomManager.notifyUpdate(room.code);
+        if (res.closedWord && res.verdict) {
+          roomManager.emitSfx(
+            room.code,
+            res.verdict.status === 'APPROVED' ? 'word_approved' : 'word_blocked',
+          );
+        }
+        roomManager.scheduleVotingTick(room);
+        ack?.({
+          ok: true,
+          triggeredLocating: res.triggeredLocating,
+          closedWord: res.closedWord,
+        });
+      } catch (err) {
+        handleError(err, ack);
+      }
+    });
+
+    socket.on('vote:placePin', (raw, ack) => {
+      try {
+        const { room, deviceId } = requireBoundRoom();
+        const parsed = PlaceVotePinPayloadSchema.safeParse(raw);
+        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Coordenadas inválidas.');
+        const res = placeVotingPin(room, deviceId, parsed.data);
+        roomManager.notifyUpdate(room.code);
+        if (res.shouldScheduleAntiSyncReveal) {
+          roomManager.scheduleVotingAntiSyncReveal(room);
+        }
+        ack?.({ ok: true, isAuthor: res.isAuthor });
+      } catch (err) {
+        handleError(err, ack);
+      }
+    });
+
+    socket.on('host:votingSetEditing', (raw, ack) => {
+      try {
+        const { room, deviceId } = requireBoundRoom();
+        const parsed = VotingSetEditingPayloadSchema.safeParse(raw);
+        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Dados inválidos.');
+        setVotingHostEditing(room, deviceId, parsed.data.editing);
+        roomManager.notifyUpdate(room.code);
+        roomManager.scheduleVotingTick(room);
+        ack?.({ ok: true });
+      } catch (err) {
+        handleError(err, ack);
+      }
+    });
+
+    socket.on('host:votingCorrectWord', (raw, ack) => {
+      try {
+        const { room, deviceId } = requireBoundRoom();
+        const parsed = VotingCorrectWordPayloadSchema.safeParse(raw);
+        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Texto corrigido inválido.');
+        const res = correctCurrentVotingWord(room, deviceId, parsed.data);
+        roomManager.notifyUpdate(room.code);
+        roomManager.emitSfx(
+          room.code,
+          res.removedAsDuplicate ? 'word_duplicate_removed' : 'word_corrected',
+        );
+        roomManager.scheduleVotingTick(room);
+        ack?.({ ok: true, removedAsDuplicate: res.removedAsDuplicate });
+      } catch (err) {
+        handleError(err, ack);
+      }
+    });
+
+    socket.on('host:votingForceClose', (raw, ack) => {
+      try {
+        const { room, deviceId } = requireBoundRoom();
+        const parsed = VotingForceClosePayloadSchema.safeParse(raw);
+        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Dados inválidos.');
+        const verdict = forceCloseCurrentVotingWord(
+          room,
+          deviceId,
+          parsed.data.wordId,
+          Date.now(),
+          roomManager.getVotingTiming(),
+        );
+        roomManager.notifyUpdate(room.code);
+        if (verdict) {
+          roomManager.emitSfx(
+            room.code,
+            verdict.status === 'APPROVED' ? 'word_approved' : 'word_blocked',
+          );
+        }
+        roomManager.scheduleVotingTick(room);
+        ack?.({ ok: true });
       } catch (err) {
         handleError(err, ack);
       }
@@ -693,7 +921,8 @@ export function attachSocketGateway(
         ) {
           throw new EngineError('INVALID_PHASE', 'Emotes só podem ser enviados durante a apuração.');
         }
-        if (room.hostDeviceId === deviceId) {
+        const isVotingReview = room.phase === 'REVIEW' && Boolean(room.currentRound?.voting);
+        if (room.hostDeviceId === deviceId && !isVotingReview) {
           throw new EngineError(
             'HOST_NO_EMOTE',
             'O anfitrião conduz a apuração enquanto os outros jogadores mandam emotes!',

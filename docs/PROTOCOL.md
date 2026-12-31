@@ -80,7 +80,7 @@ Todos os payloads são validados no servidor via schemas `Zod` definidos em `pac
 | `player:adopt` | Jogador | Assume aparelho desconectado (`force: false`) ou força retomada (`force: true`) |
 | `player:leave` | Jogador | Sai da sala voluntariamente (equipe fica desfalcada) |
 | `host:updateTeam` | Anfitrião | Altera nome e cor de uma equipe (somente `LOBBY`, cores únicas) |
-| `host:updateSettings` | Anfitrião | Atualiza `roundDurationSeconds` (`30–300`), `selectedImageIds`, `showRulesReminder`, `houseRulesText` (até 400 chars, 1 regra por linha), `tvImageQuality` (`auto`/`eco`/`hd`/`uhd`/`original`), `scoringMode` (`total_points`/`round_wins`) e `tvPerformanceMode` (`boolean`) no `LOBBY` |
+| `host:updateSettings` | Anfitrião | Atualiza `roundDurationSeconds` (`30–300`), `selectedImageIds`, `showRulesReminder`, `houseRulesText` (até 400 chars, 1 regra por linha), `tvImageQuality` (`auto`/`eco`/`hd`/`uhd`/`original`), `scoringMode` (`total_points`/`round_wins`), `tvPerformanceMode` (`boolean`), `votingModeEnabled` (`boolean`), `whereIsThreshold` (`1–5`) e `showTeamWordsInVotingMode` (`boolean`) no `LOBBY` |
 | `host:moveDevice` | Anfitrião | Move um aparelho entre equipes (`LOBBY`) |
 | `host:transferHost` | Anfitrião | Transfere o papel de anfitrião para outro aparelho conectado |
 | `host:startMatch` | Anfitrião | Inicia a partida (`LOBBY` → `ROUND_PREP`, exige ≥1 pessoa/equipe e ≥1 imagem) |
@@ -92,6 +92,11 @@ Todos os payloads são validados no servidor via schemas `Zod` definidos em `pac
 | `host:resolveTriage` | Anfitrião | Resolve par da Triagem PT-BR (`pairId`, `action`: `keep_first`, `keep_second`, `keep_both`, `same`, `different`) |
 | `host:reviewWord` | Anfitrião | Aprova, bloqueia ou corrige a palavra em destaque na apuração |
 | `host:finalTouchWord` | Anfitrião | Re-edita qualquer palavra na etapa `FINAL_TOUCHES` |
+| `vote:cast` | Eleitor | Registra ou altera voto (`approve`, `reject`, `where_is`) na palavra atual do Modo Votação (bloqueado para autores originais ou duplicados da mesma equipe) |
+| `vote:placePin` | Jogador/Autor | Envia coordenada normalizada `(x, y)` em `[0, 1]` na sub-fase `LOCATING` ("Onde você acha que está?"); servidor separa pins de `author` vs `guess` |
+| `host:votingSetEditing` | Anfitrião | Pausa/retoma o relógio de votação enquanto o Anfitrião edita o texto da palavra atual ao vivo |
+| `host:votingCorrectWord` | Anfitrião | Corrige o texto da palavra atual ao vivo no Modo Votação mantendo os votos já registrados |
+| `host:votingForceClose` | Anfitrião | Encerra antecipadamente a votação da palavra atual com os votos recebidos |
 | `host:startScoring` | Anfitrião | Calcula aniquilação de antimatéria + pontos/vitória e inicia tela `SCORING` |
 | `host:finishScoring` | Anfitrião | Avança `SCORING` → `INTER_ROUND` |
 | `host:nextRound` | Anfitrião | Prepara próxima rodada (`INTER_ROUND` → `ROUND_PREP`) |

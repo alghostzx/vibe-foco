@@ -11,6 +11,15 @@ import {
   resumeRound,
   startCountdown,
 } from '../engine/gameEngine.js';
+import {
+  advanceVotingWord,
+  finishVotingLocating,
+  getEffectiveVotingElapsedMs,
+  resolveCurrentVotingWord,
+  shouldAutoCloseVoting,
+  tallyVotes,
+  type VotingTimingConfig,
+} from '../engine/votingEngine.js';
 import type { SqliteRoomStore } from '../storage/sqliteStore.js';
 import { generateRoomCode } from '../utils/crypto.js';
 import type { ImageCatalog } from './imageCatalog.js';
@@ -94,7 +103,19 @@ export class RoomManager {
       }
       this.rooms.set(room.code, room);
       this.store.saveRoom(room);
+      if (room.phase === 'REVIEW' && room.currentRound?.voting) {
+        this.scheduleVotingTick(room);
+      }
     }
+  }
+
+  getVotingTiming(): VotingTimingConfig {
+    return {
+      earlyMajorityDelayMs: this.config.votingEarlyMajorityDelayMs,
+      hardTimeoutMs: this.config.votingHardTimeoutMs,
+      locateTimeoutMs: this.config.votingLocateTimeoutMs,
+      verdictHoldMs: this.config.votingVerdictHoldMs,
+    };
   }
 
   createRoom(now = Date.now()): ServerRoomState {
@@ -195,7 +216,105 @@ export class RoomManager {
       if (!current || current.phase !== 'GRACE_PERIOD') return;
       endGracePeriod(current);
       this.notifyUpdate(current.code);
+      this.scheduleVotingTick(current);
     }, this.config.graceTimeMs);
+    timer.unref();
+    this.timers.set(room.code, timer);
+  }
+
+  scheduleVotingAntiSyncReveal(room: ServerRoomState): void {
+    this.clearTimer(room.code);
+    const minMs = this.config.votingLocateRevealMinMs;
+    const maxMs = this.config.votingLocateRevealMaxMs;
+    const delay =
+      maxMs > minMs ? minMs + Math.floor(Math.random() * (maxMs - minMs + 1)) : minMs;
+    const timer = setTimeout(() => {
+      const current = this.rooms.get(room.code);
+      if (!current || current.phase !== 'REVIEW' || !current.currentRound?.voting) return;
+      if (current.currentRound.voting.subPhase !== 'LOCATING') return;
+      finishVotingLocating(current);
+      this.notifyUpdate(current.code);
+      this.scheduleVotingTick(current);
+    }, delay);
+    timer.unref();
+    this.timers.set(room.code, timer);
+  }
+
+  scheduleVotingTick(room: ServerRoomState): void {
+    this.clearTimer(room.code);
+    if (room.phase !== 'REVIEW' || !room.currentRound?.voting) return;
+    const voting = room.currentRound.voting;
+    const timing = this.getVotingTiming();
+    const now = Date.now();
+
+    if (voting.subPhase === 'VERDICT') {
+      const delay = voting.subPhaseEndsAt
+        ? Math.max(20, voting.subPhaseEndsAt - now)
+        : timing.verdictHoldMs;
+      const timer = setTimeout(() => {
+        const current = this.rooms.get(room.code);
+        if (!current || current.phase !== 'REVIEW' || !current.currentRound?.voting) return;
+        if (current.currentRound.voting.subPhase !== 'VERDICT') return;
+        advanceVotingWord(current);
+        this.notifyUpdate(current.code);
+        this.scheduleVotingTick(current);
+      }, delay);
+      timer.unref();
+      this.timers.set(room.code, timer);
+      return;
+    }
+
+    if (voting.subPhase === 'LOCATING') {
+      if (voting.authorPinScheduled) {
+        this.scheduleVotingAntiSyncReveal(room);
+        return;
+      }
+      const delay = voting.subPhaseEndsAt
+        ? Math.max(20, voting.subPhaseEndsAt - now)
+        : timing.locateTimeoutMs;
+      const timer = setTimeout(() => {
+        const current = this.rooms.get(room.code);
+        if (!current || current.phase !== 'REVIEW' || !current.currentRound?.voting) return;
+        if (current.currentRound.voting.subPhase !== 'LOCATING') return;
+        finishVotingLocating(current);
+        this.notifyUpdate(current.code);
+        this.scheduleVotingTick(current);
+      }, delay);
+      timer.unref();
+      this.timers.set(room.code, timer);
+      return;
+    }
+
+    // subPhase === 'VOTING'
+    if (voting.hostEditing) {
+      return;
+    }
+
+    if (shouldAutoCloseVoting(room, voting, now, timing)) {
+      const verdict = resolveCurrentVotingWord(room, now, timing);
+      this.notifyUpdate(room.code);
+      if (verdict) {
+        this.emitSfx(room.code, verdict.status === 'APPROVED' ? 'word_approved' : 'word_blocked');
+      }
+      this.scheduleVotingTick(room);
+      return;
+    }
+
+    const elapsed = getEffectiveVotingElapsedMs(voting, now);
+    const tally = tallyVotes(room, voting);
+    const nextDelay =
+      elapsed < timing.earlyMajorityDelayMs
+        ? Math.max(20, timing.earlyMajorityDelayMs - elapsed)
+        : Math.max(20, timing.hardTimeoutMs - elapsed);
+
+    // Avoid unused variable warning while documenting why we check early majority mark
+    void tally;
+
+    const timer = setTimeout(() => {
+      const current = this.rooms.get(room.code);
+      if (!current || current.phase !== 'REVIEW' || !current.currentRound?.voting) return;
+      this.scheduleVotingTick(current);
+    }, nextDelay);
     timer.unref();
     this.timers.set(room.code, timer);
   }

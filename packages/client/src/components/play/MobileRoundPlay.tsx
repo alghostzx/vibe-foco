@@ -122,6 +122,10 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
     }
   };
 
+  const hideTeammateWords =
+    Boolean(snapshot.settings.votingModeEnabled) && !snapshot.settings.showTeamWordsInVotingMode;
+  const totalTeamWordsCount = teamId === 'A' ? round.wordCountA : round.wordCountB;
+
   return (
     <div
       data-testid="mobile-round-play"
@@ -149,8 +153,10 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
               {isHost && <SheriffBadge className="w-4 h-4 shrink-0" />}
             </div>
             <div className="text-[11px] opacity-90 font-bold">
-              Rodada {round.roundNumber} • {myWords.length}{' '}
-              {myWords.length === 1 ? 'palavra' : 'palavras'}
+              Rodada {round.roundNumber} •{' '}
+              {hideTeammateWords
+                ? `${myWords.length} sua(s) • ${totalTeamWordsCount} da equipe`
+                : `${myWords.length} ${myWords.length === 1 ? 'palavra' : 'palavras'}`}
             </div>
           </div>
         </div>
@@ -191,6 +197,19 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
 
       {/* Team Submitted Words List */}
       <main className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2">
+        {hideTeammateWords && (
+          <div
+            data-testid="voting-hidden-teammates-banner"
+            style={{
+              backgroundColor: palette.lightSurface,
+              borderColor: palette.lightBorder,
+              color: palette.textOnLight,
+            }}
+            className="rounded-xl border px-3 py-1.5 text-[11px] font-bold text-center"
+          >
+            🤫 Modo Votação: exibindo apenas suas próprias palavras para manter o anonimato.
+          </div>
+        )}
         {myWords.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center opacity-60 py-6">
             <p className="font-display text-lg font-bold">

@@ -1,0 +1,362 @@
+import { describe, expect, it } from 'vitest';
+import {
+  validateVotingModeEligibility,
+  type ImageAsset,
+  type ServerRoomState,
+} from '@vibe-foco/shared';
+import {
+  beginPlaying,
+  createInitialRoomState,
+  endGracePeriod,
+  enterGracePeriod,
+  joinNewDevice,
+  pickRoundLetter,
+  projectRoomSnapshot,
+  resolveTriagePair,
+  startCountdown,
+  startMatch,
+  submitWord,
+  updateRoomSettings,
+} from './gameEngine.js';
+import {
+  advanceVotingWord,
+  castWordVote,
+  correctCurrentVotingWord,
+  finishVotingLocating,
+  forceCloseCurrentVotingWord,
+  placeVotingPin,
+  resolveCurrentVotingWord,
+  setVotingHostEditing,
+  shouldAutoCloseVoting,
+  type VotingTimingConfig,
+} from './votingEngine.js';
+
+const IMAGES: ImageAsset[] = [
+  {
+    id: 'img-1',
+    filename: '01-cozinha.png',
+    label: 'Cozinha',
+    url: '/api/images/img-1',
+    collectionId: 'col-demo',
+    collectionName: 'Demo',
+  },
+];
+const VALID_IMG_IDS = new Set(IMAGES.map((i) => i.id));
+
+const TIMING: VotingTimingConfig = {
+  earlyMajorityDelayMs: 10_000,
+  hardTimeoutMs: 30_000,
+  locateTimeoutMs: 15_000,
+  verdictHoldMs: 1_600,
+};
+
+function setupVotingRoom(opts?: {
+  devices?: Array<{ teamId: 'A' | 'B'; playerNames: string[]; iconId: string }>;
+  whereIsThreshold?: number;
+  showTeamWordsInVotingMode?: boolean;
+}) {
+  const room = createInitialRoomState('VOT123', IMAGES, 1000, () => 0.1);
+  const specs = opts?.devices ?? [
+    { teamId: 'A', playerNames: ['Alice'], iconId: 'fox' },
+    { teamId: 'A', playerNames: ['Bruno'], iconId: 'cat' },
+    { teamId: 'B', playerNames: ['Carla'], iconId: 'dog' },
+    { teamId: 'B', playerNames: ['Diego'], iconId: 'owl' },
+    { teamId: 'B', playerNames: ['Eva'], iconId: 'frog' },
+  ];
+  const deviceIds = specs.map(
+    (s) => joinNewDevice(room, s, 20, 1000).device.id,
+  );
+  const hostId = deviceIds[0]!;
+  updateRoomSettings(
+    room,
+    hostId,
+    {
+      votingModeEnabled: true,
+      whereIsThreshold: opts?.whereIsThreshold ?? 2,
+      showTeamWordsInVotingMode: opts?.showTeamWordsInVotingMode ?? false,
+    },
+    VALID_IMG_IDS,
+    1000,
+  );
+  return { room, hostId, deviceIds };
+}
+
+function advanceToPlaying(room: ServerRoomState, hostId: string, letter = 'A') {
+  startMatch(room, hostId, VALID_IMG_IDS, 2000, () => 0.1);
+  pickRoundLetter(room, hostId, 'manual', letter, 2000);
+  startCountdown(room, hostId, 3000, 2000);
+  beginPlaying(room, 5000);
+}
+
+describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
+  it('enforces minimum 3 devices and max 2:1 people-per-device ratio', () => {
+    expect(
+      validateVotingModeEligibility([
+        { playerNames: ['A'] },
+        { playerNames: ['B'] },
+      ]).eligible,
+    ).toBe(false);
+
+    expect(
+      validateVotingModeEligibility([
+        { playerNames: ['A'] },
+        { playerNames: ['B', 'C'] },
+        { playerNames: ['D'] },
+      ]).eligible,
+    ).toBe(true);
+
+    expect(
+      validateVotingModeEligibility([
+        { playerNames: ['A', 'B'] },
+        { playerNames: ['C', 'D', 'E', 'F'] },
+        { playerNames: ['G', 'H'] },
+      ]).eligible,
+    ).toBe(true);
+
+    const ratio3to1 = validateVotingModeEligibility([
+      { playerNames: ['A'] },
+      { playerNames: ['B', 'C', 'D'] },
+      { playerNames: ['E'] },
+    ]);
+    expect(ratio3to1.eligible).toBe(false);
+    expect(ratio3to1.reason).toContain('2:1');
+
+    // startMatch rejects ineligible rooms when votingModeEnabled is true
+    const { room, hostId } = setupVotingRoom({
+      devices: [
+        { teamId: 'A', playerNames: ['Alice'], iconId: 'fox' },
+        { teamId: 'B', playerNames: ['Bruno', 'Carla', 'Diego'], iconId: 'cat' },
+        { teamId: 'B', playerNames: ['Eva'], iconId: 'dog' },
+      ],
+    });
+    expect(() => startMatch(room, hostId, VALID_IMG_IDS)).toThrow(/2:1/);
+  });
+
+  it('hides teammates words during PLAYING by default and exposes them only when switch is enabled', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom({ showTeamWordsInVotingMode: false });
+    const [devA1, devA2] = deviceIds as [string, string];
+    advanceToPlaying(room, hostId, 'A');
+
+    submitWord(room, devA1, 'abacaxi', 800, 6000);
+    submitWord(room, devA2, 'anel', 800, 7000);
+
+    const snapA1 = projectRoomSnapshot(room, 'HOST', devA1, IMAGES, 8000);
+    expect(snapA1.currentRound?.wordsA.map((w) => w.displayText)).toEqual(['abacaxi']);
+    expect(snapA1.currentRound?.wordCountA).toBe(2);
+
+    const snapA2 = projectRoomSnapshot(room, 'PLAYER', devA2, IMAGES, 8000);
+    expect(snapA2.currentRound?.wordsA.map((w) => w.displayText)).toEqual(['anel']);
+
+    // When opt-in switch is turned on, teammates see full team list
+    room.settings.showTeamWordsInVotingMode = true;
+    const snapA2Visible = projectRoomSnapshot(room, 'PLAYER', devA2, IMAGES, 8000);
+    expect(snapA2Visible.currentRound?.wordsA.map((w) => w.displayText)).toEqual([
+      'abacaxi',
+      'anel',
+    ]);
+  });
+
+  it('blocks voting for original author AND teammates who submitted exact duplicates or merged SAME_TEAM variants', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom();
+    const [devA1, devA2, devB1, devB2, devB3] = deviceIds as [
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    advanceToPlaying(room, hostId, 'A');
+
+    // A1 submits "abacaxi", A2 tries exact duplicate "abacaxi" -> throws but records A2 as co-author
+    submitWord(room, devA1, 'abacaxi', 800, 6000);
+    expect(() => submitWord(room, devA2, 'abacaxi', 700, 6500)).toThrow(/já foi enviada/);
+
+    // A1 submits "anel", A2 submits "aneis" -> SAME_TEAM triage merges authors when keeping "anel"
+    submitWord(room, devA1, 'anel', 800, 7000);
+    submitWord(room, devA2, 'aneis', 800, 7500);
+
+    // Identical word on both teams -> auto-confirmed and skipped from voting queue
+    submitWord(room, devA1, 'agua', 800, 8000);
+    submitWord(room, devB1, 'água', 800, 8200);
+
+    enterGracePeriod(room, 5000, 10000);
+    endGracePeriod(room, 15000);
+
+    expect(room.phase).toBe('TRIAGE');
+    // During TRIAGE in voting mode, snapshot hides non-pair words
+    const tvTriageSnap = projectRoomSnapshot(room, 'TV', null, IMAGES, 15000);
+    expect(tvTriageSnap.currentRound!.wordsA.length + tvTriageSnap.currentRound!.wordsB.length).toBe(2);
+
+    const pairId = room.currentRound!.triagePairs![0]!.id;
+    const res = resolveTriagePair(room, hostId, { pairId, action: 'keep_first' }, 16000);
+    expect(res.movedToReview).toBe(true);
+    expect(room.phase).toBe('REVIEW');
+    expect(room.currentRound?.voting).toBeTruthy();
+
+    // Queue has 2 pending words (abacaxi & anel); auto-confirmed "agua" is skipped
+    expect(room.currentRound!.voting!.queueWordIds).toHaveLength(2);
+
+    // Project snapshot during voting: wordsA & wordsB MUST be strictly empty for ALL viewers
+    const tvVoteSnap = projectRoomSnapshot(room, 'TV', null, IMAGES, 16000);
+    const hostVoteSnap = projectRoomSnapshot(room, 'HOST', devA1, IMAGES, 16000);
+    expect(tvVoteSnap.currentRound?.wordsA).toEqual([]);
+    expect(tvVoteSnap.currentRound?.wordsB).toEqual([]);
+    expect(hostVoteSnap.currentRound?.wordsA).toEqual([]);
+    expect(hostVoteSnap.currentRound?.wordsB).toEqual([]);
+
+    // Neither A1 nor A2 can vote on either of the 2 team-A words (both are authors!)
+    const currentId = room.currentRound!.voting!.queueWordIds[0]!;
+    expect(() => castWordVote(room, devA1, { wordId: currentId, choice: 'approve' }, 17000, TIMING)).toThrow(
+      /não pode votar/,
+    );
+    expect(() => castWordVote(room, devA2, { wordId: currentId, choice: 'approve' }, 17000, TIMING)).toThrow(
+      /não pode votar/,
+    );
+
+    // Only B1, B2, B3 are eligible voters (3 voters)
+    expect(room.currentRound!.voting!.eligibleVoterIds.sort()).toEqual([devB1, devB2, devB3].sort());
+  });
+
+  it('implements 10s irrefutable majority auto-close, tie=approve, vote-change, and 30s hard timeout', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom();
+    const [devA1, devA2, devB1, devB2, devB3] = deviceIds as [
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    advanceToPlaying(room, hostId, 'A');
+    submitWord(room, devA1, 'abacaxi', 800, 6000);
+    submitWord(room, devA1, 'aviao', 800, 6500);
+
+    enterGracePeriod(room, 5000, 10000);
+    endGracePeriod(room, 15000);
+
+    const voting = room.currentRound!.voting!;
+    expect(voting.eligibleVoterIds).toHaveLength(4); // A2, B1, B2, B3
+
+    const w1 = voting.queueWordIds[0]!;
+
+    // 2 approves out of 4 voters: before 10s -> does NOT close yet
+    const v1 = castWordVote(room, devA2, { wordId: w1, choice: 'approve' }, 16000, TIMING);
+    expect(v1.closedWord).toBe(false);
+    const v2 = castWordVote(room, devB1, { wordId: w1, choice: 'approve' }, 17000, TIMING);
+    expect(v2.closedWord).toBe(false);
+    expect(shouldAutoCloseVoting(room, voting, 20000, TIMING)).toBe(false); // elapsed = 5s < 10s
+
+    // Voter can freely switch vote before close!
+    castWordVote(room, devB1, { wordId: w1, choice: 'reject' }, 18000, TIMING);
+    castWordVote(room, devB2, { wordId: w1, choice: 'reject' }, 19000, TIMING);
+    // Now 1 approve, 2 reject, 1 undecided (total 4).
+    // Even after 10s, 2 rejects out of 4 is NOT irrefutable (if last voter approves -> 2x2 tie = APPROVED!)
+    expect(shouldAutoCloseVoting(room, voting, 26000, TIMING)).toBe(false);
+
+    // Switch devA2 back to approve -> 2 approve, 2 reject -> ALL 4 voted -> closes immediately as APPROVED (tie = approve)!
+    const vTie = castWordVote(room, devB3, { wordId: w1, choice: 'approve' }, 20000, TIMING);
+    expect(vTie.closedWord).toBe(true);
+    expect(vTie.verdict).toEqual({ status: 'APPROVED', approveCount: 2, rejectCount: 2 });
+
+    // Advance to word 2
+    const adv = advanceVotingWord(room, 22000);
+    expect(adv.movedToFinalTouches).toBe(false);
+    const w2 = voting.queueWordIds[1]!;
+
+    // 2 approves out of 4 -> after 10s (elapsed >= 10s), 2 approves IS irrefutable because worst case is 2x2 tie (approved)!
+    castWordVote(room, devA2, { wordId: w2, choice: 'approve' }, 23000, TIMING);
+    castWordVote(room, devB1, { wordId: w2, choice: 'approve' }, 24000, TIMING);
+    expect(shouldAutoCloseVoting(room, voting, 31999, TIMING)).toBe(false);
+    expect(shouldAutoCloseVoting(room, voting, 32000, TIMING)).toBe(true);
+
+    // If instead 3 rejects out of 4 -> irrefutable reject after 10s
+    castWordVote(room, devA2, { wordId: w2, choice: 'reject' }, 25000, TIMING);
+    castWordVote(room, devB1, { wordId: w2, choice: 'reject' }, 26000, TIMING);
+    castWordVote(room, devB2, { wordId: w2, choice: 'reject' }, 27000, TIMING);
+    expect(shouldAutoCloseVoting(room, voting, 32000, TIMING)).toBe(true);
+    const verdict2 = resolveCurrentVotingWord(room, 32000, TIMING);
+    expect(verdict2).toEqual({ status: 'BLOCKED', approveCount: 0, rejectCount: 3 });
+
+    // Advance past last word -> transitions to FINAL_TOUCHES
+    const advEnd = advanceVotingWord(room, 34000);
+    expect(advEnd.movedToFinalTouches).toBe(true);
+    expect(room.phase).toBe('FINAL_TOUCHES');
+    expect(room.currentRound?.voting).toBeNull();
+  });
+
+  it('triggers "Onde você acha que está?" on threshold votes, separates author vs guess pins, and allows live Host correction preserving votes', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom({ whereIsThreshold: 2 });
+    const [devA1, devA2, devB1, devB2, devB3] = deviceIds as [
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    advanceToPlaying(room, hostId, 'A');
+    submitWord(room, devA1, 'abacaxi', 800, 6000);
+
+    enterGracePeriod(room, 5000, 10000);
+    endGracePeriod(room, 15000);
+
+    const voting = room.currentRound!.voting!;
+    const w1 = voting.queueWordIds[0]!;
+
+    // B3 votes approve; B1 votes where_is (1/2 -> not triggered yet); B2 votes where_is (2/2 -> LOCATING!)
+    castWordVote(room, devB3, { wordId: w1, choice: 'approve' }, 16000, TIMING);
+    const firstWhere = castWordVote(room, devB1, { wordId: w1, choice: 'where_is' }, 17000, TIMING);
+    expect(firstWhere.triggeredLocating).toBe(false);
+
+    const secondWhere = castWordVote(room, devB2, { wordId: w1, choice: 'where_is' }, 18000, TIMING);
+    expect(secondWhere.triggeredLocating).toBe(true);
+    expect(voting.subPhase).toBe('LOCATING');
+    expect(voting.whereIsUsed).toBe(true);
+    // B3's approve vote is preserved; B1 & B2's where_is votes are cleared so they can vote approve/reject after
+    expect(voting.votes[devB3]).toBe('approve');
+    expect(voting.votes[devB1]).toBeUndefined();
+    expect(voting.votes[devB2]).toBeUndefined();
+
+    // Non-author places guess pin -> does NOT schedule reveal
+    const guessRes = placeVotingPin(room, devB1, { wordId: w1, x: 0.25, y: 0.35 }, 19000);
+    expect(guessRes).toEqual({ isAuthor: false, shouldScheduleAntiSyncReveal: false });
+
+    // Author places real pin -> schedules anti-sync reveal
+    const authorRes = placeVotingPin(room, devA1, { wordId: w1, x: 0.72, y: 0.64 }, 20000);
+    expect(authorRes).toEqual({ isAuthor: true, shouldScheduleAntiSyncReveal: true });
+
+    // Finish LOCATING -> revealedPins anonymized (1 guess + 1 author), returns to VOTING
+    const fin = finishVotingLocating(room, 21200, () => 0.5);
+    expect(fin.hasAuthorPin).toBe(true);
+    expect(voting.subPhase).toBe('VOTING');
+    expect(voting.authorTimedOut).toBe(false);
+    expect(voting.revealedPins).toEqual([
+      { x: 0.25, y: 0.35, kind: 'guess' },
+      { x: 0.72, y: 0.64, kind: 'author' },
+    ]);
+
+    // Cannot trigger where_is a second time on the same word
+    expect(() =>
+      castWordVote(room, devA2, { wordId: w1, choice: 'where_is' }, 22000, TIMING),
+    ).toThrow(/já foi usado/);
+
+    // Host edits word live -> pauses clock, updates text, PRESERVES B3's vote!
+    setVotingHostEditing(room, hostId, true, 23000);
+    expect(voting.hostEditing).toBe(true);
+    expect(voting.votingResumedAt).toBeNull();
+
+    const corr = correctCurrentVotingWord(
+      room,
+      hostId,
+      { wordId: w1, correctedText: 'abacate' },
+      24000,
+    );
+    expect(corr).toEqual({ removedAsDuplicate: false, movedToFinalTouches: false });
+    expect(voting.hostEditing).toBe(false);
+    expect(voting.votes[devB3]).toBe('approve'); // Preserved!
+    expect(room.currentRound!.wordsA[0]!.displayText).toBe('abacate');
+
+    // Host force-closes -> approves with status CORRECTED because text was corrected!
+    const fc = forceCloseCurrentVotingWord(room, hostId, w1, 25000, TIMING);
+    expect(fc).toEqual({ status: 'APPROVED', approveCount: 1, rejectCount: 0 });
+    expect(room.currentRound!.wordsA[0]!.status).toBe('CORRECTED');
+  });
+});

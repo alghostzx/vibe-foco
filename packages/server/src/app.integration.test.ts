@@ -484,4 +484,108 @@ describe('Integration: Admin API & Optional Password Protection', () => {
     expect(reset.json().defaults.roundDurationSeconds).toBe(120);
     expect(reset.json().defaults.scoringMode).toBe('total_points');
   });
+
+  it('runs a full Collective Voting Mode round over Socket.IO with Where Is pins, anti-sync reveal, live Host correction, and FINAL_TOUCHES transition', async () => {
+    const { app, url } = await startTestServer({
+      COUNTDOWN_MS: '80',
+      GRACE_TIME_MS: '120',
+      VOTING_EARLY_MAJORITY_DELAY_MS: '250',
+      VOTING_HARD_TIMEOUT_MS: '5000',
+      VOTING_LOCATE_TIMEOUT_MS: '2000',
+      VOTING_LOCATE_REVEAL_MIN_MS: '80',
+      VOTING_LOCATE_REVEAL_MAX_MS: '100',
+      VOTING_VERDICT_HOLD_MS: '120',
+    });
+
+    const createRes = await app.fastify.inject({ method: 'POST', url: '/api/rooms' });
+    const { code, tvToken } = createRes.json() as { code: string; tvToken: string };
+
+    const tv = await connectSocket(url);
+    await tv.emitWithAck('tv:attach', { code, tvToken });
+
+    // Join 3 devices (2 on A, 1 on B)
+    const host = await connectSocket(url);
+    const pA2 = await connectSocket(url);
+    const pB1 = await connectSocket(url);
+
+    await host.emitWithAck('player:join', { code, iconId: 'fox', playerNames: ['Alice'], teamId: 'A' });
+    await pA2.emitWithAck('player:join', { code, iconId: 'cat', playerNames: ['Bruno'], teamId: 'A' });
+    await pB1.emitWithAck('player:join', { code, iconId: 'dog', playerNames: ['Carla'], teamId: 'B' });
+
+    // Enable Voting Mode with whereIsThreshold = 2
+    const cfgRes = await host.emitWithAck('host:updateSettings', {
+      votingModeEnabled: true,
+      whereIsThreshold: 2,
+      showTeamWordsInVotingMode: false,
+      roundDurationSeconds: 30,
+    });
+    expect(cfgRes.ok).toBe(true);
+
+    // Start match -> pick A -> countdown -> PLAYING
+    expect((await host.emitWithAck('host:startMatch')).ok).toBe(true);
+    expect((await host.emitWithAck('host:pickLetter', { mode: 'manual', letter: 'A' })).ok).toBe(true);
+
+    const playingPromise = waitForSnapshot(pA2, (s) => s.phase === 'PLAYING');
+    expect((await host.emitWithAck('host:startCountdown')).ok).toBe(true);
+    await playingPromise;
+
+    // Host (A1) submits "abacaxi"; pA2 should NOT see Host's word while PLAYING
+    const pA2AfterWord = waitForSnapshot(pA2, (s) => s.currentRound?.wordCountA === 1);
+    expect((await host.emitWithAck('word:submit', { text: 'abacaxi', typingDurationMs: 600 })).ok).toBe(true);
+    const snapA2 = await pA2AfterWord;
+    expect(snapA2.currentRound?.wordsA).toEqual([]);
+
+    // Force round end -> enters REVIEW with voting active
+    const reviewTvPromise = waitForSnapshot(
+      tv,
+      (s) => s.phase === 'REVIEW' && Boolean(s.currentRound?.voting),
+    );
+    const internalRoom = app.roomManager.getRoom(code)!;
+    internalRoom.currentRound!.phaseEndsAt = Date.now() + 20;
+    app.roomManager.scheduleRoundEnd(internalRoom);
+    const tvReview = await reviewTvPromise;
+    const wordId = tvReview.currentRound!.voting!.currentWordId;
+    expect(tvReview.currentRound!.wordsA).toEqual([]);
+    expect(tvReview.currentRound!.wordsB).toEqual([]);
+
+    // Author (host) cannot vote on own word
+    const authorVote = await host.emitWithAck('vote:cast', { wordId, choice: 'approve' });
+    expect(authorVote.ok).toBe(false);
+
+    // Both eligible voters (pA2 & pB1) request "where_is" -> triggers LOCATING
+    const locatingPromise = waitForSnapshot(
+      tv,
+      (s) => s.currentRound?.voting?.subPhase === 'LOCATING',
+    );
+    expect((await pA2.emitWithAck('vote:cast', { wordId, choice: 'where_is' })).ok).toBe(true);
+    expect((await pB1.emitWithAck('vote:cast', { wordId, choice: 'where_is' })).ok).toBe(true);
+    await locatingPromise;
+
+    // Non-author places guess pin, then author places real pin -> anti-sync reveal returns to VOTING with pins
+    const revealedPromise = waitForSnapshot(
+      tv,
+      (s) =>
+        s.currentRound?.voting?.subPhase === 'VOTING' &&
+        (s.currentRound?.voting?.revealedPins.length ?? 0) === 2,
+    );
+    expect((await pB1.emitWithAck('vote:placePin', { wordId, x: 0.2, y: 0.3 })).ok).toBe(true);
+    expect((await host.emitWithAck('vote:placePin', { wordId, x: 0.7, y: 0.6 })).ok).toBe(true);
+    const tvRevealed = await revealedPromise;
+    expect(tvRevealed.currentRound!.voting!.revealedPins.some((p) => p.kind === 'author')).toBe(true);
+    expect(tvRevealed.currentRound!.voting!.revealedPins.some((p) => p.kind === 'guess')).toBe(true);
+
+    // Host corrects word text live -> preserves voting & updates word
+    expect((await host.emitWithAck('host:votingSetEditing', { editing: true })).ok).toBe(true);
+    expect(
+      (await host.emitWithAck('host:votingCorrectWord', { wordId, correctedText: 'abacate' })).ok,
+    ).toBe(true);
+
+    // Both voters approve -> closes to VERDICT then advances automatically to FINAL_TOUCHES
+    const finalTouchesPromise = waitForSnapshot(tv, (s) => s.phase === 'FINAL_TOUCHES');
+    expect((await pA2.emitWithAck('vote:cast', { wordId, choice: 'approve' })).ok).toBe(true);
+    expect((await pB1.emitWithAck('vote:cast', { wordId, choice: 'approve' })).ok).toBe(true);
+    const ftSnap = await finalTouchesPromise;
+    expect(ftSnap.currentRound!.wordsA[0]!.displayText).toBe('abacate');
+    expect(ftSnap.currentRound!.wordsA[0]!.status).toBe('CORRECTED');
+  });
 });

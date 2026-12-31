@@ -5,10 +5,13 @@ import {
   groupImagesByCollection,
   MAX_HOUSE_RULES_LENGTH,
   MAX_ROUND_SECONDS,
+  MAX_WHERE_IS_THRESHOLD,
   MIN_ROUND_SECONDS,
+  MIN_WHERE_IS_THRESHOLD,
   MIN_WORDS_FOR_SPEED_MVP,
   pickInitialTeamsConfig,
   sanitizeDefaultRoomSettings,
+  validateVotingModeEligibility,
   validateWordSubmission,
   type ActiveRoundState,
   type AnnihilationPair,
@@ -37,6 +40,14 @@ import {
 } from '../services/wordSimilarity.js';
 import { generateId, generateToken } from '../utils/crypto.js';
 import { computeMatchAwards, computeRoundAwards } from './awards.js';
+import {
+  addWordAuthorDeviceId,
+  createInitialVotingState,
+  DEFAULT_VOTING_TIMING,
+  mergeWordAuthors,
+  projectClientVotingView,
+  type VotingTimingConfig,
+} from './votingEngine.js';
 
 export class EngineError extends Error {
   constructor(
@@ -93,6 +104,9 @@ export function createInitialRoomState(
       houseRulesText: resolvedDefaults.houseRulesText,
       tvImageQuality: 'auto',
       scoringMode: resolvedDefaults.scoringMode,
+      votingModeEnabled: resolvedDefaults.votingModeEnabled,
+      whereIsThreshold: resolvedDefaults.whereIsThreshold,
+      showTeamWordsInVotingMode: resolvedDefaults.showTeamWordsInVotingMode,
     },
     defaultHouseRulesText: resolvedDefaults.houseRulesText,
     usedLetters: [],
@@ -236,6 +250,9 @@ export function updateRoomSettings(
     tvImageQuality?: TvImageQuality;
     scoringMode?: MatchScoringMode;
     tvPerformanceMode?: boolean;
+    votingModeEnabled?: boolean;
+    whereIsThreshold?: number;
+    showTeamWordsInVotingMode?: boolean;
   },
   validImageIds: ReadonlySet<string>,
   now = Date.now(),
@@ -278,6 +295,24 @@ export function updateRoomSettings(
   }
   if (patch.tvPerformanceMode !== undefined) {
     room.settings.tvPerformanceMode = patch.tvPerformanceMode;
+  }
+  if (patch.votingModeEnabled !== undefined) {
+    room.settings.votingModeEnabled = patch.votingModeEnabled;
+  }
+  if (patch.whereIsThreshold !== undefined) {
+    if (
+      patch.whereIsThreshold < MIN_WHERE_IS_THRESHOLD ||
+      patch.whereIsThreshold > MAX_WHERE_IS_THRESHOLD
+    ) {
+      throw new EngineError(
+        'INVALID_WHERE_IS_THRESHOLD',
+        `O mínimo de votos para "Onde está?" deve ficar entre ${MIN_WHERE_IS_THRESHOLD} e ${MAX_WHERE_IS_THRESHOLD}.`,
+      );
+    }
+    room.settings.whereIsThreshold = patch.whereIsThreshold;
+  }
+  if (patch.showTeamWordsInVotingMode !== undefined) {
+    room.settings.showTeamWordsInVotingMode = patch.showTeamWordsInVotingMode;
   }
   room.updatedAt = now;
 }
@@ -412,6 +447,15 @@ export function startMatch(
       'TEAMS_INCOMPLETE',
       'É necessário pelo menos 1 jogador em cada equipe para iniciar a partida.',
     );
+  }
+  if (room.settings.votingModeEnabled) {
+    const eligibility = validateVotingModeEligibility(Object.values(room.devices));
+    if (!eligibility.eligible) {
+      throw new EngineError(
+        'VOTING_INELIGIBLE',
+        eligibility.reason ?? 'A sala não atende aos requisitos do Modo Votação.',
+      );
+    }
   }
   const validSelected = room.settings.selectedImageIds.filter((id) => validImageIds.has(id));
   if (validSelected.length < 1) {
@@ -610,8 +654,10 @@ export function submitWord(
   }
 
   const teamWords = device.teamId === 'A' ? room.currentRound.wordsA : room.currentRound.wordsB;
-  const duplicate = teamWords.some((w) => w.normalizedKey === validation.normalizedKey);
-  if (duplicate) {
+  const duplicateWord = teamWords.find((w) => w.normalizedKey === validation.normalizedKey);
+  if (duplicateWord) {
+    // Track teammate who also attempted this exact word so they cannot vote on it in Voting Mode
+    addWordAuthorDeviceId(duplicateWord, deviceId);
     throw new EngineError(
       'DUPLICATE_WORD',
       `A palavra "${validation.displayText}" já foi enviada pela sua equipe!`,
@@ -631,6 +677,7 @@ export function submitWord(
     id: generateId('w'),
     teamId: device.teamId,
     deviceId,
+    authorDeviceIds: [deviceId],
     originalText: validation.displayText,
     displayText: validation.displayText,
     normalizedKey: validation.normalizedKey,
@@ -693,11 +740,31 @@ function isTriagePairStillValid(round: ActiveRoundState, pair: TriagePair): bool
   );
 }
 
-function enterPostTriageReview(room: ServerRoomState, now: number): 'REVIEW' | 'FINAL_TOUCHES' {
+function enterPostTriageReview(
+  room: ServerRoomState,
+  now: number,
+  rng: () => number = Math.random,
+): 'REVIEW' | 'FINAL_TOUCHES' {
   const round = room.currentRound!;
   round.triagePairs = [];
   round.triageIndex = 0;
 
+  if (room.settings.votingModeEnabled) {
+    const voting = createInitialVotingState(room, round, now, rng);
+    round.reviewCursor = null;
+    if (!voting) {
+      round.voting = null;
+      room.phase = 'FINAL_TOUCHES';
+      room.updatedAt = now;
+      return 'FINAL_TOUCHES';
+    }
+    round.voting = voting;
+    room.phase = 'REVIEW';
+    room.updatedAt = now;
+    return 'REVIEW';
+  }
+
+  round.voting = null;
   const teamOrder: [TeamId, TeamId] =
     round.roundNumber % 2 === 1 ? ['A', 'B'] : ['B', 'A'];
   const firstPending = findNextPendingCursor(round, teamOrder, 0, 0);
@@ -826,10 +893,12 @@ export function resolveTriagePair(
       throw new EngineError('INVALID_ACTION', 'Ação inválida para triagem da mesma equipe.');
     }
     if (params.action === 'keep_first') {
+      mergeWordAuthors(wordA, wordB);
       wordB.status = 'BLOCKED';
       wordB.autoConfirmedMatch = false;
       wordB.removedInSameTeamTriage = true;
     } else if (params.action === 'keep_second') {
+      mergeWordAuthors(wordB, wordA);
       wordA.status = 'BLOCKED';
       wordA.autoConfirmedMatch = false;
       wordA.removedInSameTeamTriage = true;
@@ -1130,7 +1199,14 @@ export function recordReviewEmote(
   let targetDeviceId: string | null = null;
   let targetWordId: string | null = null;
 
-  if (room.phase === 'REVIEW' && round.reviewCursor) {
+  if (room.phase === 'REVIEW' && round.voting) {
+    const activeWordId = round.voting.queueWordIds[round.voting.currentIndex];
+    const activeWord = activeWordId ? findWordById(round, activeWordId) : null;
+    if (activeWord) {
+      targetDeviceId = activeWord.deviceId;
+      targetWordId = activeWord.id;
+    }
+  } else if (room.phase === 'REVIEW' && round.reviewCursor) {
     const teamId = round.reviewCursor.teamOrder[round.reviewCursor.teamIndex];
     const list = getTeamWordList(round, teamId);
     const activeWord = list[round.reviewCursor.wordIndex];
@@ -1357,6 +1433,7 @@ export function projectRoomSnapshot(
   selfDeviceId: string | null,
   availableImages: ImageAsset[],
   now = Date.now(),
+  votingTiming: VotingTimingConfig = DEFAULT_VOTING_TIMING,
 ): ClientRoomSnapshot {
   const imageMap = new Map(availableImages.map((img) => [img.id, img]));
   const selfDevice = selfDeviceId ? room.devices[selfDeviceId] ?? null : null;
@@ -1379,9 +1456,28 @@ export function projectRoomSnapshot(
       wordsB = [];
     } else if (room.phase === 'PLAYING' || room.phase === 'GRACE_PERIOD') {
       if (viewerRole !== 'TV' && selfDevice) {
-        if (selfDevice.teamId === 'A') wordsA = r.wordsA;
-        else wordsB = r.wordsB;
+        const hideTeammateWords =
+          Boolean(room.settings.votingModeEnabled) && !room.settings.showTeamWordsInVotingMode;
+        const filterOwn = (list: SubmittedWord[]) =>
+          hideTeammateWords
+            ? list.filter(
+                (w) =>
+                  w.deviceId === selfDevice.id || Boolean(w.authorDeviceIds?.includes(selfDevice.id)),
+              )
+            : list;
+        if (selfDevice.teamId === 'A') wordsA = filterOwn(r.wordsA);
+        else wordsB = filterOwn(r.wordsB);
       }
+    } else if (room.phase === 'TRIAGE' && room.settings.votingModeEnabled) {
+      // In Voting Mode TRIAGE, expose ONLY the two words of the active triage pair so full lists stay hidden
+      const pair = (r.triagePairs ?? [])[r.triageIndex ?? 0] ?? null;
+      const pairIds = pair ? new Set([pair.wordAId, pair.wordBId]) : new Set<string>();
+      wordsA = r.wordsA.filter((w) => pairIds.has(w.id));
+      wordsB = r.wordsB.filter((w) => pairIds.has(w.id));
+    } else if (room.phase === 'REVIEW' && r.voting) {
+      // Strictly anonymous in Voting Mode: hide both team lists until FINAL_TOUCHES / SCORING
+      wordsA = [];
+      wordsB = [];
     } else if (
       room.phase === 'TRIAGE' ||
       room.phase === 'REVIEW' ||
@@ -1417,6 +1513,10 @@ export function projectRoomSnapshot(
       triagePair: activeTriagePair,
       triageRemainingCount,
       reviewCursor: r.reviewCursor,
+      voting:
+        room.phase === 'REVIEW' && r.voting
+          ? projectClientVotingView(room, r, selfDeviceId, votingTiming)
+          : null,
       scoring: r.scoring,
       letterRollNonce: r.letterRollNonce,
       imageRollNonce: r.imageRollNonce,

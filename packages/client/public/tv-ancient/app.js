@@ -1115,8 +1115,183 @@
     var r = snap.currentRound;
     if (!r) return;
 
+    var variant = resolveVariant(snap.settings.tvImageQuality);
+
+    if (snap.phase === 'REVIEW' && r.voting) {
+      var v = r.voting;
+      var imgUrl = r.imageUrl ? buildVariantUrl(r.imageUrl, variant) : '';
+      var pinsHtml = '';
+      if (v.subPhase !== 'LOCATING' && v.revealedPins && v.revealedPins.length > 0) {
+        var hasAuth = false;
+        var hasGuess = false;
+        for (var pi = 0; pi < v.revealedPins.length; pi++) {
+          var pin = v.revealedPins[pi];
+          var leftStr = (pin.x * 100).toFixed(2) + '%';
+          var topStr = (pin.y * 100).toFixed(2) + '%';
+          if (pin.kind === 'author') {
+            hasAuth = true;
+            pinsHtml +=
+              '<div class="pin-author" style="left:' + leftStr + ';top:' + topStr + ';">★</div>';
+          } else {
+            hasGuess = true;
+            pinsHtml +=
+              '<div class="pin-guess" style="left:' + leftStr + ';top:' + topStr + ';"></div>';
+          }
+        }
+        var legend = '';
+        if (hasAuth) legend += '<span style="color:#facc15;margin-right:0.8rem;">★ Autor (anônimo)</span>';
+        if (hasGuess) legend += '<span style="color:#fff7e6;">⚪ Chutes da sala</span>';
+        pinsHtml += '<div class="pin-legend">' + legend + '</div>';
+      }
+
+      var overlayBanner = '';
+      if (v.subPhase === 'LOCATING') {
+        var locSec = v.subPhaseEndsAt
+          ? Math.max(0, Math.ceil((v.subPhaseEndsAt - Date.now()) / 1000))
+          : 15;
+        overlayBanner =
+          '<div class="voting-locate-banner">📍 Onde você acha que está? Marquem no celular! (<span id="ancient-voting-loc-sec">' +
+          locSec +
+          's</span>)</div>';
+      } else if (v.authorTimedOut) {
+        overlayBanner =
+          '<div class="voting-timeout-banner">⏰ O autor não apontou a tempo!</div>';
+      }
+
+      var statusBody = '';
+      if (v.subPhase === 'VERDICT' && v.lastVerdict) {
+        var ok = v.lastVerdict.status === 'APPROVED';
+        statusBody =
+          '<div class="' + (ok ? 'voting-verdict-ok' : 'voting-verdict-no') + '">' +
+          '<div style="font-size:1.85rem;font-weight:900;">' +
+          (ok ? '✓ APROVADA!' : '✕ REPROVADA!') +
+          '</div>' +
+          '<div style="font-size:1.05rem;font-weight:800;margin-top:0.2rem;">✔️ ' +
+          v.lastVerdict.approveCount +
+          ' × ' +
+          v.lastVerdict.rejectCount +
+          ' ❌</div>' +
+          '</div>';
+      } else if (v.subPhase === 'LOCATING') {
+        statusBody =
+          '<div class="voting-locate-card">' +
+          '<div class="gold-text" style="font-size:1.15rem;font-weight:900;">📍 Onde você acha que está?</div>' +
+          '<div class="muted-text" style="margin:0.25rem 0 0 0;font-size:0.9rem;">Votação pausada — apontem na imagem pelo celular!</div>' +
+          '</div>';
+      } else {
+        var elapsed =
+          !v.hostEditing && v.votingResumedAt
+            ? v.elapsedVotingMs + Math.max(0, Date.now() - v.votingResumedAt)
+            : v.elapsedVotingMs;
+        var remSec = Math.max(0, Math.ceil((v.hardTimeoutMs - elapsed) / 1000));
+        var pct = Math.min(100, Math.max(0, Math.round((elapsed / Math.max(1, v.hardTimeoutMs)) * 100)));
+        var earlyPct = Math.min(
+          95,
+          Math.max(5, Math.round((v.earlyMajorityDelayMs / Math.max(1, v.hardTimeoutMs)) * 100)),
+        );
+        statusBody =
+          '<div style="margin-top:0.5rem;">' +
+          '<span class="voting-stat-pill">🗳 ' + v.votedCount + ' / ' + v.eligibleCount + ' votaram</span>' +
+          (!v.whereIsUsed
+            ? '<span class="voting-stat-pill">❔ ' + v.whereIsCount + '/' + v.whereIsThreshold + '</span>'
+            : '') +
+          '<span id="ancient-voting-sec" class="voting-stat-pill" style="color:#facc15;">⏱ ' +
+          (v.hostEditing ? 'Pausado' : remSec + 's') +
+          '</span>' +
+          '</div>' +
+          '<div class="voting-progress-track">' +
+          '<div id="ancient-voting-bar" class="voting-progress-fill" style="width:' + pct + '%;"></div>' +
+          '<div class="voting-early-mark" style="left:' + earlyPct + '%;"></div>' +
+          '</div>';
+      }
+
+      var decidedHtml = '';
+      if (!v.decidedWords || v.decidedWords.length === 0) {
+        decidedHtml =
+          '<p class="muted-text" style="text-align:center;margin-top:1.2rem;font-size:0.88rem;">Equipes reveladas somente na contagem de pontos!</p>';
+      } else {
+        for (var di = v.decidedWords.length - 1; di >= 0; di--) {
+          var item = v.decidedWords[di];
+          var cls = item.status === 'BLOCKED' ? 'word-row word-row-blocked' : 'word-row';
+          var stIcon =
+            item.status === 'BLOCKED'
+              ? '<span class="status-dot st-blocked">✕</span>'
+              : item.status === 'CORRECTED'
+                ? '<span class="status-dot st-corrected">✨</span>'
+                : '<span class="status-dot st-approved">✓</span>';
+          decidedHtml +=
+            '<div class="' + cls + '">' +
+            '<span class="word-text' + (item.status === 'BLOCKED' ? ' word-blocked-text' : '') + '">' +
+            escapeHtml(item.text) +
+            '</span>' +
+            stIcon +
+            '</div>';
+        }
+      }
+
+      rootEl.innerHTML =
+        '<div class="viewport-screen" data-testid="ancient-voting-view">' +
+        '<header class="review-header">' +
+        '<div class="review-title-wrap">' +
+        '<div class="letter-small">' + escapeHtml(r.letter) + '</div>' +
+        '<div>' +
+        '<h1 class="title-lg">🗳 Votação Coletiva — Rodada ' + r.roundNumber + '</h1>' +
+        '<div class="muted-text" style="margin:0;font-size:0.85rem;">Palavras embaralhadas e anônimas • Palavra ' +
+        (v.currentIndex + 1) + ' de ' + v.totalWords + '</div>' +
+        '</div>' +
+        '</div>' +
+        '</header>' +
+        '<div class="voting-layout">' +
+        '<div class="voting-image-col">' +
+        '<div class="voting-image-wrap">' +
+        (imgUrl ? '<img class="voting-img" src="' + escapeHtml(imgUrl) + '" alt="Prova" />' : '') +
+        overlayBanner +
+        pinsHtml +
+        '</div>' +
+        '</div>' +
+        '<div class="voting-right-col">' +
+        '<div class="card" style="text-align:center;border-color:#facc15;margin-bottom:0.85rem;">' +
+        '<div class="gold-text" style="font-size:0.78rem;font-weight:800;text-transform:uppercase;">' +
+        (v.hostEditing ? '✏ Anfitrião corrigindo texto...' : 'Em Votação Anônima') +
+        (v.wasCorrected ? ' • ✨ Corrigida' : '') +
+        '</div>' +
+        '<div class="active-word-text" style="font-size:2.4rem;margin:0.35rem 0;">' +
+        escapeHtml(v.currentWordText) +
+        '</div>' +
+        statusBody +
+        '</div>' +
+        '<div class="card" style="flex:1;min-height:0;display:flex;flex-direction:column;">' +
+        '<div class="muted-text" style="margin:0 0 0.5rem 0;font-size:0.78rem;text-transform:uppercase;">Já julgadas (' +
+        (v.decidedWords ? v.decidedWords.length : 0) + ')</div>' +
+        '<div class="word-list-scroll">' + decidedHtml + '</div>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        '</div>';
+
+      if (v.subPhase === 'VOTING' && !v.hostEditing && v.votingResumedAt) {
+        state.timerHandle = setInterval(function () {
+          var elNow = v.elapsedVotingMs + Math.max(0, Date.now() - v.votingResumedAt);
+          var s = Math.max(0, Math.ceil((v.hardTimeoutMs - elNow) / 1000));
+          var p = Math.min(100, Math.max(0, Math.round((elNow / Math.max(1, v.hardTimeoutMs)) * 100)));
+          var secEl = document.getElementById('ancient-voting-sec');
+          var barEl = document.getElementById('ancient-voting-bar');
+          if (secEl) secEl.textContent = '⏱ ' + s + 's';
+          if (barEl) barEl.style.width = p + '%';
+        }, 250);
+      } else if (v.subPhase === 'LOCATING' && v.subPhaseEndsAt) {
+        state.timerHandle = setInterval(function () {
+          var s = Math.max(0, Math.ceil((v.subPhaseEndsAt - Date.now()) / 1000));
+          var locEl = document.getElementById('ancient-voting-loc-sec');
+          if (locEl) locEl.textContent = s + 's';
+        }, 250);
+      }
+      return;
+    }
+
     var isTriage = snap.phase === 'TRIAGE';
     var isFinal = snap.phase === 'FINAL_TOUCHES';
+    var isVotingMode = Boolean(snap.settings && snap.settings.votingModeEnabled);
     var triagePair = isTriage ? r.triagePair : null;
     var cursor = r.reviewCursor;
     var activeTeam = cursor ? cursor.teamOrder[cursor.teamIndex] : null;
@@ -1198,8 +1373,8 @@
 
     var highlightBox = '';
     if (isTriage && triagePair && triageWordA && triageWordB) {
-      var colTA = getColor(snap.teams[triagePair.teamA].colorId).primary;
-      var colTB = getColor(snap.teams[triagePair.teamB].colorId).primary;
+      var colTA = isVotingMode ? '#4c1d95' : getColor(snap.teams[triagePair.teamA].colorId).primary;
+      var colTB = isVotingMode ? '#4c1d95' : getColor(snap.teams[triagePair.teamB].colorId).primary;
       highlightBox =
         '<div class="active-word-box">' +
         '<div class="gold-text" style="font-size:0.75rem;font-weight:800;text-transform:uppercase;">' +
@@ -1218,7 +1393,6 @@
         '</div>';
     }
 
-    var variant = resolveVariant(snap.settings.tvImageQuality);
     var proofImg = r.imageUrl
       ? '<img class="round-img" src="' + escapeHtml(buildVariantUrl(r.imageUrl, variant)) + '" alt="Prova" />'
       : '';
@@ -1228,6 +1402,15 @@
       : isFinal
         ? '🎛 Ajustes Finais do Anfitrião'
         : 'Apuração — Rodada ' + r.roundNumber;
+
+    var rightPane =
+      isTriage && isVotingMode
+        ? '<div class="card" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">' +
+          '<div style="font-size:3rem;">🗳</div>' +
+          '<h2 class="title-lg gold-text" style="margin-top:0.5rem;">Triagem antes da Votação Anônima</h2>' +
+          '<p class="muted-text" style="max-width:28rem;">O Anfitrião está removendo duplicatas sem revelar as equipes. Em seguida começa a votação coletiva!</p>' +
+          '</div>'
+        : '<div class="review-lists-grid">' + listHtml('A') + listHtml('B') + '</div>';
 
     rootEl.innerHTML =
       '<div class="viewport-screen">' +
@@ -1243,7 +1426,7 @@
       '</header>' +
       '<div class="review-body">' +
       '<div class="review-image-col">' + proofImg + '</div>' +
-      '<div class="review-lists-grid">' + listHtml('A') + listHtml('B') + '</div>' +
+      rightPane +
       '</div>' +
       '</div>';
 

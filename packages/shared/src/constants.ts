@@ -41,11 +41,26 @@ export const MAX_ROUND_SECONDS = 300;
 export const DEFAULT_ROUND_SECONDS = 120;
 export const ROUND_DURATION_PRESETS = [60, 90, 120, 180] as const;
 
+export const MIN_VOTING_DEVICES = 3;
+export const MAX_VOTING_PEOPLE_RATIO = 2;
+export const MIN_WHERE_IS_THRESHOLD = 1;
+export const MAX_WHERE_IS_THRESHOLD = 5;
+export const DEFAULT_WHERE_IS_THRESHOLD = 2;
+export const VOTING_EARLY_MAJORITY_DELAY_MS = 10_000;
+export const VOTING_HARD_TIMEOUT_MS = 30_000;
+export const VOTING_LOCATE_TIMEOUT_MS = 15_000;
+export const VOTING_LOCATE_REVEAL_MIN_DELAY_MS = 900;
+export const VOTING_LOCATE_REVEAL_MAX_DELAY_MS = 1_500;
+export const VOTING_VERDICT_HOLD_MS = 1_600;
+
 export const FACTORY_DEFAULT_ROOM_SETTINGS = {
   houseRulesText: DEFAULT_HOUSE_RULES_TEXT,
   showRulesReminder: true,
   roundDurationSeconds: DEFAULT_ROUND_SECONDS,
   scoringMode: 'total_points' as const,
+  votingModeEnabled: false,
+  whereIsThreshold: DEFAULT_WHERE_IS_THRESHOLD,
+  showTeamWordsInVotingMode: false,
 };
 
 export function sanitizeDefaultRoomSettings(
@@ -54,12 +69,18 @@ export function sanitizeDefaultRoomSettings(
     showRulesReminder?: unknown;
     roundDurationSeconds?: unknown;
     scoringMode?: unknown;
+    votingModeEnabled?: unknown;
+    whereIsThreshold?: unknown;
+    showTeamWordsInVotingMode?: unknown;
   } | null,
 ): {
   houseRulesText: string;
   showRulesReminder: boolean;
   roundDurationSeconds: number;
   scoringMode: 'total_points' | 'round_wins';
+  votingModeEnabled: boolean;
+  whereIsThreshold: number;
+  showTeamWordsInVotingMode: boolean;
 } {
   const rawRules =
     typeof input?.houseRulesText === 'string'
@@ -83,11 +104,92 @@ export function sanitizeDefaultRoomSettings(
   const scoringMode: 'total_points' | 'round_wins' =
     input?.scoringMode === 'round_wins' ? 'round_wins' : 'total_points';
 
+  const votingModeEnabled =
+    typeof input?.votingModeEnabled === 'boolean'
+      ? input.votingModeEnabled
+      : FACTORY_DEFAULT_ROOM_SETTINGS.votingModeEnabled;
+
+  const parsedWhereIs =
+    typeof input?.whereIsThreshold === 'number' && Number.isFinite(input.whereIsThreshold)
+      ? Math.round(input.whereIsThreshold)
+      : FACTORY_DEFAULT_ROOM_SETTINGS.whereIsThreshold;
+  const whereIsThreshold = Math.min(
+    MAX_WHERE_IS_THRESHOLD,
+    Math.max(MIN_WHERE_IS_THRESHOLD, parsedWhereIs),
+  );
+
+  const showTeamWordsInVotingMode =
+    typeof input?.showTeamWordsInVotingMode === 'boolean'
+      ? input.showTeamWordsInVotingMode
+      : FACTORY_DEFAULT_ROOM_SETTINGS.showTeamWordsInVotingMode;
+
   return {
     houseRulesText: rawRules,
     showRulesReminder,
     roundDurationSeconds,
     scoringMode,
+    votingModeEnabled,
+    whereIsThreshold,
+    showTeamWordsInVotingMode,
+  };
+}
+
+export interface VotingEligibilityResult {
+  eligible: boolean;
+  reason: string | null;
+  deviceCount: number;
+  minPeoplePerDevice: number;
+  maxPeoplePerDevice: number;
+}
+
+/**
+ * Validates whether a room's connected devices satisfy Collective Voting Mode requirements:
+ * - At least 3 devices in the room
+ * - Ratio between fullest device and smallest device <= 2:1 (maxPeople <= minPeople * 2)
+ */
+export function validateVotingModeEligibility(
+  devices: ReadonlyArray<{ playerNames: readonly string[] }>,
+): VotingEligibilityResult {
+  const deviceCount = devices.length;
+  if (deviceCount === 0) {
+    return {
+      eligible: false,
+      reason: `O Modo Votação exige pelo menos ${MIN_VOTING_DEVICES} aparelhos na sala.`,
+      deviceCount: 0,
+      minPeoplePerDevice: 0,
+      maxPeoplePerDevice: 0,
+    };
+  }
+  const counts = devices.map((d) => Math.max(1, d.playerNames.length));
+  const minPeoplePerDevice = Math.min(...counts);
+  const maxPeoplePerDevice = Math.max(...counts);
+
+  if (deviceCount < MIN_VOTING_DEVICES) {
+    return {
+      eligible: false,
+      reason: `O Modo Votação exige pelo menos ${MIN_VOTING_DEVICES} aparelhos na sala (atual: ${deviceCount}).`,
+      deviceCount,
+      minPeoplePerDevice,
+      maxPeoplePerDevice,
+    };
+  }
+
+  if (maxPeoplePerDevice > minPeoplePerDevice * MAX_VOTING_PEOPLE_RATIO) {
+    return {
+      eligible: false,
+      reason: `O Modo Votação exige proporção máxima de 2:1 pessoas por aparelho (atual: ${maxPeoplePerDevice}:${minPeoplePerDevice}).`,
+      deviceCount,
+      minPeoplePerDevice,
+      maxPeoplePerDevice,
+    };
+  }
+
+  return {
+    eligible: true,
+    reason: null,
+    deviceCount,
+    minPeoplePerDevice,
+    maxPeoplePerDevice,
   };
 }
 

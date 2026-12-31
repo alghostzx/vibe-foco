@@ -47,6 +47,7 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
 
   const isTriage = snapshot.phase === 'TRIAGE';
   const isFinalTouches = snapshot.phase === 'FINAL_TOUCHES';
+  const isVotingMode = Boolean(snapshot.settings.votingModeEnabled);
   const triagePair = isTriage ? round?.triagePair ?? null : null;
   const cursor = round?.reviewCursor ?? null;
   const activeTeamId = cursor ? cursor.teamOrder[cursor.teamIndex] : null;
@@ -224,7 +225,9 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
               <span className="inline-flex items-center gap-1 text-brand-gold uppercase tracking-wider">
                 <Scale className="w-3.5 h-3.5" />
                 {triagePair.kind === 'SAME_TEAM'
-                  ? `Mesma equipe • ${snapshot.teams[triagePair.teamA].name}`
+                  ? isVotingMode
+                    ? 'Mesma equipe (Anônimo)'
+                    : `Mesma equipe • ${snapshot.teams[triagePair.teamA].name}`
                   : 'Equipes opostas'}
               </span>
               <span className="rounded-full bg-white/10 px-2 py-0.5 text-cyan-200">
@@ -239,12 +242,16 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
               <div
                 className="rounded-xl p-2.5 border-2 min-w-0"
                 style={{
-                  backgroundColor: `${getTeamColor(snapshot.teams[triagePair.teamA].colorId).primary}24`,
-                  borderColor: getTeamColor(snapshot.teams[triagePair.teamA].colorId).primary,
+                  backgroundColor: isVotingMode
+                    ? 'rgba(76, 29, 149, 0.45)'
+                    : `${getTeamColor(snapshot.teams[triagePair.teamA].colorId).primary}24`,
+                  borderColor: isVotingMode
+                    ? 'rgba(250, 204, 21, 0.45)'
+                    : getTeamColor(snapshot.teams[triagePair.teamA].colorId).primary,
                 }}
               >
                 <div className="text-[10px] font-bold text-cream/70 truncate">
-                  {snapshot.teams[triagePair.teamA].name}
+                  {isVotingMode ? 'Palavra 1' : snapshot.teams[triagePair.teamA].name}
                 </div>
                 <AutoFitWord
                   text={triageWordA.displayText}
@@ -254,12 +261,16 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
               <div
                 className="rounded-xl p-2.5 border-2 min-w-0"
                 style={{
-                  backgroundColor: `${getTeamColor(snapshot.teams[triagePair.teamB].colorId).primary}24`,
-                  borderColor: getTeamColor(snapshot.teams[triagePair.teamB].colorId).primary,
+                  backgroundColor: isVotingMode
+                    ? 'rgba(76, 29, 149, 0.45)'
+                    : `${getTeamColor(snapshot.teams[triagePair.teamB].colorId).primary}24`,
+                  borderColor: isVotingMode
+                    ? 'rgba(250, 204, 21, 0.45)'
+                    : getTeamColor(snapshot.teams[triagePair.teamB].colorId).primary,
                 }}
               >
                 <div className="text-[10px] font-bold text-cream/70 truncate">
-                  {snapshot.teams[triagePair.teamB].name}
+                  {isVotingMode ? 'Palavra 2' : snapshot.teams[triagePair.teamB].name}
                 </div>
                 <AutoFitWord
                   text={triageWordB.displayText}
@@ -427,8 +438,8 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
         </section>
       )}
 
-      {/* COMPLETE WORD LIST REFERENCE (always visible during REVIEW and FINAL_TOUCHES!) */}
-      {!viewport.keyboardOpen && (
+      {/* COMPLETE WORD LIST REFERENCE (hidden during TRIAGE in Voting Mode to protect anonymity) */}
+      {!viewport.keyboardOpen && !(isTriage && isVotingMode) && (
         <section
           data-testid="host-full-word-list"
           className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden"

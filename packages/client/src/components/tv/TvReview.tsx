@@ -11,6 +11,7 @@ import {
 } from '@vibe-foco/shared';
 import { useViewportMetrics } from '../../hooks/useViewport.js';
 import { AutoFitWord } from '../common/AutoFitWord.js';
+import { TvVotingView } from './TvVotingView.js';
 
 export interface FloatingEmoteInstance extends EmoteBurstEvent {
   leftPct?: number;
@@ -38,6 +39,8 @@ export const TvReview: React.FC<TvReviewProps> = ({
 
   const isTriage = snapshot.phase === 'TRIAGE';
   const isFinalTouches = snapshot.phase === 'FINAL_TOUCHES';
+  const isVotingMode = Boolean(snapshot.settings.votingModeEnabled);
+  const votingView = snapshot.phase === 'REVIEW' ? round?.voting ?? null : null;
   const triagePair = isTriage ? round?.triagePair ?? null : null;
   const cursor = round?.reviewCursor ?? null;
   const activeTeamId = cursor ? cursor.teamOrder[cursor.teamIndex] : null;
@@ -247,6 +250,15 @@ export const TvReview: React.FC<TvReviewProps> = ({
 
   return (
     <div className="relative app-viewport stage-spotlight p-4 xl:p-5 flex flex-col gap-3.5 overflow-hidden">
+      {votingView ? (
+        <TvVotingView
+          snapshot={snapshot}
+          voting={votingView}
+          resolvedImageSrc={resolvedImageSrc}
+          performanceMode={performanceMode}
+        />
+      ) : (
+      <>
       {/* Header */}
       <header className="flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
@@ -292,7 +304,9 @@ export const TvReview: React.FC<TvReviewProps> = ({
             <div className="flex items-center gap-2 text-[0.6875rem] uppercase tracking-wider font-bold">
               <span className="text-brand-gold">
                 {triagePair.kind === 'SAME_TEAM'
-                  ? `Mesma Equipe (${snapshot.teams[triagePair.teamA].name})`
+                  ? isVotingMode
+                    ? 'Mesma Equipe (Anônimo)'
+                    : `Mesma Equipe (${snapshot.teams[triagePair.teamA].name})`
                   : 'Entre Equipes'}
               </span>
               <span className="rounded-full bg-white/10 px-2 py-0.5 text-cyan-200 normal-case tracking-normal">
@@ -308,7 +322,9 @@ export const TvReview: React.FC<TvReviewProps> = ({
               <span
                 className="rounded-xl px-3.5 py-1 font-display text-xl xl:text-2xl font-bold text-white"
                 style={{
-                  backgroundColor: getTeamColor(snapshot.teams[triagePair.teamA].colorId).primary,
+                  backgroundColor: isVotingMode
+                    ? '#4C1D95'
+                    : getTeamColor(snapshot.teams[triagePair.teamA].colorId).primary,
                 }}
               >
                 {triageWordA.displayText}
@@ -317,7 +333,9 @@ export const TvReview: React.FC<TvReviewProps> = ({
               <span
                 className="rounded-xl px-3.5 py-1 font-display text-xl xl:text-2xl font-bold text-white"
                 style={{
-                  backgroundColor: getTeamColor(snapshot.teams[triagePair.teamB].colorId).primary,
+                  backgroundColor: isVotingMode
+                    ? '#4C1D95'
+                    : getTeamColor(snapshot.teams[triagePair.teamB].colorId).primary,
                 }}
               >
                 {triageWordB.displayText}
@@ -368,11 +386,26 @@ export const TvReview: React.FC<TvReviewProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 grid grid-cols-2 gap-3.5 min-h-0 min-w-0">
-          {renderTeamList('A')}
-          {renderTeamList('B')}
-        </div>
+        {isTriage && isVotingMode ? (
+          <div className="flex-1 rounded-3xl party-card p-8 flex flex-col items-center justify-center text-center gap-3">
+            <div className="text-5xl">🗳️</div>
+            <h2 className="font-display text-2xl xl:text-3xl font-bold text-brand-gold">
+              Triagem antes da Votação Anônima
+            </h2>
+            <p className="text-sm xl:text-base text-cream/80 font-semibold max-w-md">
+              O Anfitrião está resolvendo possíveis duplicatas sem revelar de qual equipe é cada
+              palavra. Logo em seguida começa a votação coletiva!
+            </p>
+          </div>
+        ) : (
+          <div className="flex-1 grid grid-cols-2 gap-3.5 min-h-0 min-w-0">
+            {renderTeamList('A')}
+            {renderTeamList('B')}
+          </div>
+        )}
       </div>
+      </>
+      )}
 
       {/* Floating Google-Meet-Style Pure Emoji Reactions (100% independent per reaction) */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden z-40">

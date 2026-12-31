@@ -19,10 +19,13 @@ import {
   Dices,
   RotateCcw,
   Save,
+  Vote,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   buildImageVariantUrl,
   DEFAULT_HOUSE_RULES_TEXT,
+  DEFAULT_WHERE_IS_THRESHOLD,
   getDeviceIcon,
   getTeamColor,
   groupImagesByCollection,
@@ -30,11 +33,14 @@ import {
   MAX_HOUSE_RULES_LENGTH,
   MAX_ROUND_SECONDS,
   MAX_TEAM_NAME_LENGTH,
+  MAX_WHERE_IS_THRESHOLD,
   MIN_ROUND_SECONDS,
+  MIN_WHERE_IS_THRESHOLD,
   pickTeamNamePair,
   ROUND_DURATION_PRESETS,
   TEAM_COLORS,
   TV_IMAGE_QUALITY_OPTIONS,
+  validateVotingModeEligibility,
   type ClientRoomSnapshot,
   type MatchScoringMode,
   type TeamId,
@@ -90,6 +96,9 @@ interface HostLobbyControlsProps {
     tvImageQuality?: TvImageQuality;
     scoringMode?: MatchScoringMode;
     tvPerformanceMode?: boolean;
+    votingModeEnabled?: boolean;
+    whereIsThreshold?: number;
+    showTeamWordsInVotingMode?: boolean;
   }) => void;
   onMoveDevice: (deviceId: string, targetTeamId: TeamId) => void;
   onTransferHost: (targetDeviceId: string) => void;
@@ -221,7 +230,16 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
     .reduce((sum, d) => sum + d.playerNames.length, 0);
 
   const selectedImages = new Set(snapshot.settings.selectedImageIds);
-  const canStart = peopleA >= 1 && peopleB >= 1 && selectedImages.size >= 1;
+  const votingModeEnabled = Boolean(snapshot.settings.votingModeEnabled);
+  const votingEligibility = useMemo(
+    () => validateVotingModeEligibility(snapshot.devices),
+    [snapshot.devices],
+  );
+  const canStart =
+    peopleA >= 1 &&
+    peopleB >= 1 &&
+    selectedImages.size >= 1 &&
+    (!votingModeEnabled || votingEligibility.eligible);
   const effectivePerfMode =
     snapshot.settings.tvPerformanceMode ?? Boolean(snapshot.tvAutoPerformanceMode);
   const isAutoDetectedSmartTv =
@@ -528,6 +546,102 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
                 )?.hint
               }
             </p>
+          </div>
+
+          {/* Collective Voting Mode (Opt-in) */}
+          <div className="space-y-2.5 pt-1 border-t border-white/10">
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-plum-950/70 p-3 border border-white/10">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center flex-wrap gap-1.5">
+                  <Vote className="w-4 h-4 text-brand-gold shrink-0" />
+                  <span className="text-xs font-bold text-cream">
+                    Modo Votação Coletiva
+                  </span>
+                </div>
+                <p className="text-[11px] font-semibold text-cream/65 leading-snug">
+                  Todos votam anonimamente nas palavras embaralhadas (exceto quem mandou). Exige 3+ aparelhos e proporção máx. 2:1 pessoas/aparelho.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={votingModeEnabled}
+                aria-label="Modo Votação Coletiva"
+                data-testid="toggle-voting-mode"
+                onClick={() => onUpdateSettings({ votingModeEnabled: !votingModeEnabled })}
+                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border-2 transition-colors ${
+                  votingModeEnabled
+                    ? 'bg-brand-gold border-brand-gold'
+                    : 'bg-white/15 border-white/25'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 rounded-full transition-transform ${
+                    votingModeEnabled
+                      ? 'translate-x-5 bg-plum-950'
+                      : 'translate-x-0.5 bg-cream'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {votingModeEnabled && (
+              <div className="rounded-xl bg-plum-950/60 p-3 border border-brand-gold/30 space-y-3">
+                {!votingEligibility.eligible && (
+                  <div
+                    data-testid="voting-ineligible-banner"
+                    className="rounded-lg bg-amber-500/20 border border-amber-400/50 px-2.5 py-2 text-[11px] font-bold text-amber-100 flex items-start gap-1.5"
+                  >
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
+                    <span>{votingEligibility.reason}</span>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-cream/85">
+                    <span>Votos em “Onde está?” para apontar na imagem</span>
+                    <span className="text-brand-gold tabular-nums">
+                      {snapshot.settings.whereIsThreshold ?? DEFAULT_WHERE_IS_THRESHOLD}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {Array.from(
+                      { length: MAX_WHERE_IS_THRESHOLD - MIN_WHERE_IS_THRESHOLD + 1 },
+                      (_, i) => MIN_WHERE_IS_THRESHOLD + i,
+                    ).map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        data-testid={`btn-where-is-threshold-${n}`}
+                        onClick={() => onUpdateSettings({ whereIsThreshold: n })}
+                        className={`cursor-pointer rounded-lg py-1.5 font-display font-bold text-xs transition ${
+                          (snapshot.settings.whereIsThreshold ?? DEFAULT_WHERE_IS_THRESHOLD) === n
+                            ? 'bg-brand-teal text-white'
+                            : 'bg-plum-950/80 text-cream/75 border border-white/10 hover:border-white/25'
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <span className="text-[11px] font-bold text-cream/85">
+                    Mostrar palavras da própria equipe durante a rodada
+                  </span>
+                  <input
+                    type="checkbox"
+                    data-testid="toggle-voting-show-team-words"
+                    checked={Boolean(snapshot.settings.showTeamWordsInVotingMode)}
+                    onChange={(e) =>
+                      onUpdateSettings({ showTeamWordsInVotingMode: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-brand-gold shrink-0"
+                  />
+                </label>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2.5 pt-1 border-t border-white/10">
@@ -839,10 +953,15 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
       {/* Start Match CTA */}
       <div className="space-y-2 pt-1">
         {!canStart && (
-          <div className="rounded-xl bg-amber-500/20 border border-amber-400/40 px-3 py-2 text-xs font-bold text-amber-100 text-center">
+          <div
+            data-testid="host-start-blocked-reason"
+            className="rounded-xl bg-amber-500/20 border border-amber-400/40 px-3 py-2 text-xs font-bold text-amber-100 text-center"
+          >
             {peopleA < 1 || peopleB < 1
               ? 'É preciso pelo menos 1 jogador em cada equipe para começar.'
-              : 'Selecione pelo menos 1 imagem no pool para começar.'}
+              : selectedImages.size < 1
+                ? 'Selecione pelo menos 1 imagem no pool para começar.'
+                : votingEligibility.reason}
           </div>
         )}
         <button

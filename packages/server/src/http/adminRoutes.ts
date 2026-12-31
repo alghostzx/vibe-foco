@@ -3,7 +3,9 @@ import {
   FACTORY_DEFAULT_ROOM_SETTINGS,
   MAX_HOUSE_RULES_LENGTH,
   MAX_ROUND_SECONDS,
+  MAX_WHERE_IS_THRESHOLD,
   MIN_ROUND_SECONDS,
+  MIN_WHERE_IS_THRESHOLD,
 } from '@vibe-foco/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import sharp from 'sharp';
@@ -76,6 +78,14 @@ const DefaultRoomSettingsSchema = z.object({
     .max(MAX_ROUND_SECONDS)
     .optional(),
   scoringMode: z.enum(['total_points', 'round_wins']).optional(),
+  votingModeEnabled: z.boolean().optional(),
+  whereIsThreshold: z.coerce
+    .number()
+    .int()
+    .min(MIN_WHERE_IS_THRESHOLD)
+    .max(MAX_WHERE_IS_THRESHOLD)
+    .optional(),
+  showTeamWordsInVotingMode: z.boolean().optional(),
 });
 
 export function registerAdminRoutes(

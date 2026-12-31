@@ -31,6 +31,7 @@ import { MobilePauseScreen } from '../components/play/MobilePauseScreen.js';
 import { MobileReviewHost } from '../components/play/MobileReviewHost.js';
 import { MobileReviewPlayer } from '../components/play/MobileReviewPlayer.js';
 import { MobileRoundPlay } from '../components/play/MobileRoundPlay.js';
+import { MobileVotingScreen } from '../components/play/MobileVotingScreen.js';
 import { useWakeLock } from '../hooks/useWakeLock.js';
 import {
   clearPlayerSession,
@@ -270,6 +271,59 @@ export const PlayPage: React.FC = () => {
     snapshot.phase === 'REVIEW' ||
     snapshot.phase === 'FINAL_TOUCHES'
   ) {
+    // Collective Voting Mode during REVIEW: everyone (including Host) uses the voting screen
+    if (snapshot.phase === 'REVIEW' && snapshot.currentRound?.voting) {
+      return (
+        <MobileVotingScreen
+          snapshot={snapshot}
+          isHost={isHost}
+          onCastVote={(wordId, choice) =>
+            new Promise((resolve) => {
+              socket.emit('vote:cast', { wordId, choice }, (res) => {
+                resolve(res.ok ? null : res.message);
+              });
+            })
+          }
+          onPlacePin={(wordId, x, y) =>
+            new Promise((resolve) => {
+              socket.emit('vote:placePin', { wordId, x, y }, (res) => {
+                resolve(res.ok ? null : res.message);
+              });
+            })
+          }
+          onSetEditing={(editing) =>
+            new Promise((resolve) => {
+              socket.emit('host:votingSetEditing', { editing }, (res) => {
+                resolve(res.ok ? null : res.message);
+              });
+            })
+          }
+          onCorrectWord={(wordId, correctedText) =>
+            new Promise((resolve) => {
+              socket.emit('host:votingCorrectWord', { wordId, correctedText }, (res) => {
+                if (!res.ok) resolve({ error: res.message });
+                else resolve({ removedAsDuplicate: res.removedAsDuplicate });
+              });
+            })
+          }
+          onForceClose={(wordId) =>
+            new Promise((resolve) => {
+              socket.emit('host:votingForceClose', { wordId }, (res) => {
+                resolve(res.ok ? null : res.message);
+              });
+            })
+          }
+          onSendEmote={(emoteId) =>
+            new Promise((resolve) => {
+              socket.emit('review:emote', { emoteId }, (res) => {
+                resolve(res.ok ? null : res.message);
+              });
+            })
+          }
+        />
+      );
+    }
+
     if (isHost) {
       return (
         <MobileReviewHost
