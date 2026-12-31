@@ -425,4 +425,63 @@ describe('Integration: Admin API & Optional Password Protection', () => {
     expect(expired).toContain(code);
     expect(app.roomManager.getRoom(code)).toBeUndefined();
   });
+
+  it('supports GET/PUT/reset on /admin/api/defaults and propagates defaultHouseRulesText to newly created rooms', async () => {
+    const { app, url } = await startTestServer();
+
+    const initial = await app.fastify.inject({ method: 'GET', url: '/admin/api/defaults' });
+    expect(initial.statusCode).toBe(200);
+    expect(initial.json().defaults.roundDurationSeconds).toBe(120);
+
+    // Invalid duration rejected with 400
+    const bad = await app.fastify.inject({
+      method: 'PUT',
+      url: '/admin/api/defaults',
+      payload: { roundDurationSeconds: 10 },
+    });
+    expect(bad.statusCode).toBe(400);
+
+    // Save custom defaults
+    const save = await app.fastify.inject({
+      method: 'PUT',
+      url: '/admin/api/defaults',
+      payload: {
+        houseRulesText: 'Sem plural\nVale marca famosa',
+        showRulesReminder: true,
+        roundDurationSeconds: 180,
+        scoringMode: 'round_wins',
+      },
+    });
+    expect(save.statusCode).toBe(200);
+    expect(save.json().defaults).toMatchObject({
+      houseRulesText: 'Sem plural\nVale marca famosa',
+      showRulesReminder: true,
+      roundDurationSeconds: 180,
+      scoringMode: 'round_wins',
+    });
+
+    // Status exposes saved defaultRoomSettings
+    const status = await app.fastify.inject({ method: 'GET', url: '/admin/api/status' });
+    expect(status.statusCode).toBe(200);
+    expect(status.json().defaultRoomSettings.roundDurationSeconds).toBe(180);
+
+    // Create a new room -> inherits defaults and exposes defaultHouseRulesText in snapshot
+    const createRes = await app.fastify.inject({ method: 'POST', url: '/api/rooms' });
+    const { code, tvToken } = createRes.json() as { code: string; tvToken: string };
+
+    const tv = await connectSocket(url);
+    const snapPromise = waitForSnapshot(tv, (s) => s.code === code);
+    await tv.emitWithAck('tv:attach', { code, tvToken });
+    const snap = await snapPromise;
+    expect(snap.settings.houseRulesText).toBe('Sem plural\nVale marca famosa');
+    expect(snap.defaultHouseRulesText).toBe('Sem plural\nVale marca famosa');
+    expect(snap.settings.roundDurationSeconds).toBe(180);
+    expect(snap.settings.scoringMode).toBe('round_wins');
+
+    // Reset back to factory defaults
+    const reset = await app.fastify.inject({ method: 'POST', url: '/admin/api/defaults/reset' });
+    expect(reset.statusCode).toBe(200);
+    expect(reset.json().defaults.roundDurationSeconds).toBe(120);
+    expect(reset.json().defaults.scoringMode).toBe('total_points');
+  });
 });

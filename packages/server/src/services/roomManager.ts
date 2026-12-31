@@ -1,4 +1,4 @@
-import type { AdminRoomSummary, ServerRoomState } from '@vibe-foco/shared';
+import type { AdminRoomSummary, DefaultRoomSettings, ServerRoomState } from '@vibe-foco/shared';
 import type { ServerConfig } from '../config.js';
 import {
   beginPlaying,
@@ -37,13 +37,32 @@ export class RoomManager {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private ttlSweepInterval: ReturnType<typeof setInterval> | null = null;
   private hooks: RoomManagerHooks = {};
+  private defaultRoomSettings: DefaultRoomSettings;
 
   constructor(
     private readonly config: ServerConfig,
     private readonly store: SqliteRoomStore,
     private readonly imageCatalog: ImageCatalog,
   ) {
+    this.defaultRoomSettings = this.store.loadDefaultRoomSettings();
     this.restoreFromStore();
+  }
+
+  getDefaultRoomSettings(): DefaultRoomSettings {
+    return { ...this.defaultRoomSettings };
+  }
+
+  updateDefaultRoomSettings(patch: Partial<DefaultRoomSettings>): DefaultRoomSettings {
+    this.defaultRoomSettings = this.store.saveDefaultRoomSettings({
+      ...this.defaultRoomSettings,
+      ...patch,
+    });
+    return { ...this.defaultRoomSettings };
+  }
+
+  resetDefaultRoomSettings(): DefaultRoomSettings {
+    this.defaultRoomSettings = this.store.resetDefaultRoomSettings();
+    return { ...this.defaultRoomSettings };
   }
 
   setHooks(hooks: RoomManagerHooks): void {
@@ -89,7 +108,13 @@ export class RoomManager {
     }
     const existing = new Set(this.rooms.keys());
     const code = generateRoomCode(existing);
-    const room = createInitialRoomState(code, this.imageCatalog.list(), now);
+    const room = createInitialRoomState(
+      code,
+      this.imageCatalog.list(),
+      now,
+      Math.random,
+      this.defaultRoomSettings,
+    );
     this.rooms.set(code, room);
     this.store.saveRoom(room);
     return room;

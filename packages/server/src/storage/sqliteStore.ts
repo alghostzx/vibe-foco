@@ -1,7 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import type { ServerRoomState } from '@vibe-foco/shared';
+import {
+  FACTORY_DEFAULT_ROOM_SETTINGS,
+  sanitizeDefaultRoomSettings,
+  type DefaultRoomSettings,
+  type ServerRoomState,
+} from '@vibe-foco/shared';
+
+const DEFAULT_ROOM_SETTINGS_KEY = 'default_room_settings';
 
 interface RoomRow {
   code: string;
@@ -10,11 +17,18 @@ interface RoomRow {
   updated_at: number;
 }
 
+interface SettingRow {
+  value_json: string;
+}
+
 export class SqliteRoomStore {
   private readonly db: Database.Database;
   private readonly upsertStmt: Database.Statement;
   private readonly deleteStmt: Database.Statement;
   private readonly selectAllStmt: Database.Statement;
+  private readonly upsertSettingStmt: Database.Statement;
+  private readonly selectSettingStmt: Database.Statement;
+  private readonly deleteSettingStmt: Database.Statement;
 
   constructor(dbPath: string) {
     if (dbPath !== ':memory:') {
@@ -31,6 +45,11 @@ export class SqliteRoomStore {
         updated_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_rooms_updated_at ON rooms(updated_at);
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
     `);
 
     this.upsertStmt = this.db.prepare(`
@@ -44,6 +63,17 @@ export class SqliteRoomStore {
     this.selectAllStmt = this.db.prepare(
       'SELECT code, state_json, created_at, updated_at FROM rooms ORDER BY created_at ASC',
     );
+    this.upsertSettingStmt = this.db.prepare(`
+      INSERT INTO app_settings (key, value_json, updated_at)
+      VALUES (@key, @value_json, @updated_at)
+      ON CONFLICT(key) DO UPDATE SET
+        value_json = excluded.value_json,
+        updated_at = excluded.updated_at
+    `);
+    this.selectSettingStmt = this.db.prepare(
+      'SELECT value_json FROM app_settings WHERE key = ?',
+    );
+    this.deleteSettingStmt = this.db.prepare('DELETE FROM app_settings WHERE key = ?');
   }
 
   saveRoom(room: ServerRoomState): void {
@@ -102,6 +132,36 @@ export class SqliteRoomStore {
     }
 
     return rooms;
+  }
+
+  loadDefaultRoomSettings(): DefaultRoomSettings {
+    const row = this.selectSettingStmt.get(DEFAULT_ROOM_SETTINGS_KEY) as SettingRow | undefined;
+    if (!row) {
+      return { ...FACTORY_DEFAULT_ROOM_SETTINGS };
+    }
+    try {
+      return sanitizeDefaultRoomSettings(JSON.parse(row.value_json));
+    } catch {
+      return { ...FACTORY_DEFAULT_ROOM_SETTINGS };
+    }
+  }
+
+  saveDefaultRoomSettings(
+    settings: Partial<DefaultRoomSettings>,
+    now = Date.now(),
+  ): DefaultRoomSettings {
+    const sanitized = sanitizeDefaultRoomSettings(settings);
+    this.upsertSettingStmt.run({
+      key: DEFAULT_ROOM_SETTINGS_KEY,
+      value_json: JSON.stringify(sanitized),
+      updated_at: now,
+    });
+    return sanitized;
+  }
+
+  resetDefaultRoomSettings(): DefaultRoomSettings {
+    this.deleteSettingStmt.run(DEFAULT_ROOM_SETTINGS_KEY);
+    return { ...FACTORY_DEFAULT_ROOM_SETTINGS };
   }
 
   close(): void {

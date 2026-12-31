@@ -41,6 +41,56 @@ export const MAX_ROUND_SECONDS = 300;
 export const DEFAULT_ROUND_SECONDS = 120;
 export const ROUND_DURATION_PRESETS = [60, 90, 120, 180] as const;
 
+export const FACTORY_DEFAULT_ROOM_SETTINGS = {
+  houseRulesText: DEFAULT_HOUSE_RULES_TEXT,
+  showRulesReminder: true,
+  roundDurationSeconds: DEFAULT_ROUND_SECONDS,
+  scoringMode: 'total_points' as const,
+};
+
+export function sanitizeDefaultRoomSettings(
+  input?: {
+    houseRulesText?: unknown;
+    showRulesReminder?: unknown;
+    roundDurationSeconds?: unknown;
+    scoringMode?: unknown;
+  } | null,
+): {
+  houseRulesText: string;
+  showRulesReminder: boolean;
+  roundDurationSeconds: number;
+  scoringMode: 'total_points' | 'round_wins';
+} {
+  const rawRules =
+    typeof input?.houseRulesText === 'string'
+      ? input.houseRulesText.replace(/\r\n/g, '\n').slice(0, MAX_HOUSE_RULES_LENGTH)
+      : FACTORY_DEFAULT_ROOM_SETTINGS.houseRulesText;
+
+  const showRulesReminder =
+    typeof input?.showRulesReminder === 'boolean'
+      ? input.showRulesReminder
+      : FACTORY_DEFAULT_ROOM_SETTINGS.showRulesReminder;
+
+  const parsedDuration =
+    typeof input?.roundDurationSeconds === 'number' && Number.isFinite(input.roundDurationSeconds)
+      ? Math.round(input.roundDurationSeconds)
+      : FACTORY_DEFAULT_ROOM_SETTINGS.roundDurationSeconds;
+  const roundDurationSeconds = Math.min(
+    MAX_ROUND_SECONDS,
+    Math.max(MIN_ROUND_SECONDS, parsedDuration),
+  );
+
+  const scoringMode: 'total_points' | 'round_wins' =
+    input?.scoringMode === 'round_wins' ? 'round_wins' : 'total_points';
+
+  return {
+    houseRulesText: rawRules,
+    showRulesReminder,
+    roundDurationSeconds,
+    scoringMode,
+  };
+}
+
 export const COUNTDOWN_SECONDS = 3;
 export const GRACE_TIME_MS = 5000;
 export const MIN_WORDS_FOR_SPEED_MVP = 3;

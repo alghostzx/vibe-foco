@@ -59,9 +59,9 @@ function loadSavedHouseRules(): string | null {
   }
 }
 
-function saveHouseRulesToStorage(text: string): void {
+function saveHouseRulesToStorage(text: string, defaultText: string): void {
   try {
-    if (text === DEFAULT_HOUSE_RULES_TEXT) {
+    if (text === defaultText) {
       window.localStorage.removeItem(HOUSE_RULES_STORAGE_KEY);
     } else {
       window.localStorage.setItem(HOUSE_RULES_STORAGE_KEY, text);
@@ -106,7 +106,8 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
 }) => {
   const [nameA, setNameA] = useState(snapshot.teams.A.name);
   const [nameB, setNameB] = useState(snapshot.teams.B.name);
-  const serverHouseRules = snapshot.settings.houseRulesText ?? DEFAULT_HOUSE_RULES_TEXT;
+  const adminDefaultHouseRules = snapshot.defaultHouseRulesText ?? DEFAULT_HOUSE_RULES_TEXT;
+  const serverHouseRules = snapshot.settings.houseRulesText ?? adminDefaultHouseRules;
   const [houseRulesDraft, setHouseRulesDraft] = useState(serverHouseRules);
   const [rulesSavedFlash, setRulesSavedFlash] = useState(false);
   const autoAppliedRulesRoomRef = useRef<string | null>(null);
@@ -129,25 +130,25 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
     setHouseRulesDraft(serverHouseRules);
   }, [serverHouseRules]);
 
-  // Auto-apply saved house rules from this Host's device ONLY if the room still has default rules
+  // Auto-apply saved house rules from this Host's device ONLY if the room still has the server default
   useEffect(() => {
     if (autoAppliedRulesRoomRef.current === snapshot.code) return;
     autoAppliedRulesRoomRef.current = snapshot.code;
     const saved = loadSavedHouseRules();
-    if (saved === null || saved === DEFAULT_HOUSE_RULES_TEXT) return;
+    if (saved === null || saved === adminDefaultHouseRules) return;
     const roomStillDefault =
       snapshot.settings.houseRulesText === undefined ||
-      snapshot.settings.houseRulesText === DEFAULT_HOUSE_RULES_TEXT;
+      snapshot.settings.houseRulesText === adminDefaultHouseRules;
     if (roomStillDefault) {
       setHouseRulesDraft(saved);
       onUpdateSettings({ houseRulesText: saved });
     }
-  }, [snapshot.code, snapshot.settings.houseRulesText, onUpdateSettings]);
+  }, [snapshot.code, snapshot.settings.houseRulesText, adminDefaultHouseRules, onUpdateSettings]);
 
   const commitHouseRules = (nextText: string) => {
     const normalized = nextText.replace(/\r\n/g, '\n').slice(0, MAX_HOUSE_RULES_LENGTH);
     setHouseRulesDraft(normalized);
-    saveHouseRulesToStorage(normalized);
+    saveHouseRulesToStorage(normalized, adminDefaultHouseRules);
     if (normalized !== serverHouseRules) {
       onUpdateSettings({ houseRulesText: normalized });
       setRulesSavedFlash(true);
@@ -157,8 +158,8 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
 
   const handleResetHouseRules = () => {
     clearSavedHouseRulesFromStorage();
-    setHouseRulesDraft(DEFAULT_HOUSE_RULES_TEXT);
-    onUpdateSettings({ houseRulesText: DEFAULT_HOUSE_RULES_TEXT });
+    setHouseRulesDraft(adminDefaultHouseRules);
+    onUpdateSettings({ houseRulesText: adminDefaultHouseRules });
     setRulesSavedFlash(false);
   };
 

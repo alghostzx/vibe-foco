@@ -246,6 +246,14 @@ export interface RoomSettings {
   tvPerformanceMode?: boolean;
 }
 
+/** Global server-wide defaults applied when creating new rooms (configured in /admin) */
+export interface DefaultRoomSettings {
+  houseRulesText: string;
+  showRulesReminder: boolean;
+  roundDurationSeconds: number;
+  scoringMode: MatchScoringMode;
+}
+
 export interface DeviceStatSummary {
   deviceId: string;
   teamId: TeamId;
@@ -287,6 +295,8 @@ export interface ServerRoomState {
   devices: Record<string, DeviceEntity>;
   deviceTokens: Record<string, string>;
   settings: RoomSettings;
+  /** Server-configured default house rules active when this room was created */
+  defaultHouseRulesText?: string;
   usedLetters: string[];
   usedImageIds: string[];
   currentRound: ActiveRoundState | null;
@@ -334,6 +344,8 @@ export interface ClientRoomSnapshot {
   teams: Record<TeamId, TeamConfig>;
   devices: DeviceEntity[];
   settings: RoomSettings;
+  /** Server-configured default house rules for this room (used by Host "Restaurar padrão") */
+  defaultHouseRulesText?: string;
   availableImages: ImageAsset[];
   usedLetters: string[];
   usedImageIds: string[];

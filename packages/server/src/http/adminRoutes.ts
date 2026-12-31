@@ -1,4 +1,10 @@
 import fs from 'node:fs';
+import {
+  FACTORY_DEFAULT_ROOM_SETTINGS,
+  MAX_HOUSE_RULES_LENGTH,
+  MAX_ROUND_SECONDS,
+  MIN_ROUND_SECONDS,
+} from '@vibe-foco/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import sharp from 'sharp';
 import { z } from 'zod';
@@ -58,6 +64,18 @@ const StartBatchSchema = z.object({
   name: z.string().trim().min(1).max(80),
   targetCollection: z.string().trim().min(1).max(80),
   themes: z.array(z.string().trim().min(1).max(300)).min(1).max(24),
+});
+
+const DefaultRoomSettingsSchema = z.object({
+  houseRulesText: z.string().max(MAX_HOUSE_RULES_LENGTH).optional(),
+  showRulesReminder: z.boolean().optional(),
+  roundDurationSeconds: z.coerce
+    .number()
+    .int()
+    .min(MIN_ROUND_SECONDS)
+    .max(MAX_ROUND_SECONDS)
+    .optional(),
+  scoringMode: z.enum(['total_points', 'round_wins']).optional(),
 });
 
 export function registerAdminRoutes(
@@ -161,6 +179,40 @@ export function registerAdminRoutes(
       imageDetails,
       cache: imageProcessor.getStats(),
       factoryConfigured: imageFactory.isConfigured,
+      defaultRoomSettings: roomManager.getDefaultRoomSettings(),
+      factoryDefaultRoomSettings: FACTORY_DEFAULT_ROOM_SETTINGS,
+    };
+  });
+
+  app.get('/admin/api/defaults', { preHandler: requireAdminAuth }, async () => {
+    return {
+      defaults: roomManager.getDefaultRoomSettings(),
+      factoryDefaults: FACTORY_DEFAULT_ROOM_SETTINGS,
+    };
+  });
+
+  app.put('/admin/api/defaults', { preHandler: requireAdminAuth }, async (req, reply) => {
+    const parsed = DefaultRoomSettingsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'INVALID_BODY',
+        message: 'Configurações padrão inválidas.',
+      });
+    }
+    const defaults = roomManager.updateDefaultRoomSettings(parsed.data);
+    return {
+      ok: true,
+      defaults,
+      factoryDefaults: FACTORY_DEFAULT_ROOM_SETTINGS,
+    };
+  });
+
+  app.post('/admin/api/defaults/reset', { preHandler: requireAdminAuth }, async () => {
+    const defaults = roomManager.resetDefaultRoomSettings();
+    return {
+      ok: true,
+      defaults,
+      factoryDefaults: FACTORY_DEFAULT_ROOM_SETTINGS,
     };
   });
 

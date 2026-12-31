@@ -256,4 +256,75 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
       await app.close();
     }
   });
+
+  it('persists server-wide default room settings in SQLite and applies them only to newly created rooms', () => {
+    const tmp = makeTempDir('vibe-foco-defaults-');
+    const imgDir = path.join(tmp, 'images');
+    fs.mkdirSync(imgDir, { recursive: true });
+    fs.writeFileSync(path.join(imgDir, '01-mesa.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+    const cfg = loadConfig({
+      NODE_ENV: 'test',
+      PORT: '0',
+      DATA_DIR: tmp,
+      IMAGES_DIR: imgDir,
+    });
+    const dbPath = path.join(tmp, 'vibe-foco.db');
+    const store1 = new SqliteRoomStore(dbPath);
+    const catalog1 = new ImageCatalog(cfg.imagesDir);
+    const mgr1 = new RoomManager(cfg, store1, catalog1);
+
+    // Room created before changing defaults keeps factory defaults
+    const existingRoom = mgr1.createRoom();
+    expect(existingRoom.settings.roundDurationSeconds).toBe(120);
+    expect(existingRoom.settings.scoringMode).toBe('total_points');
+    expect(existingRoom.settings.showRulesReminder).toBe(true);
+
+    // Update global defaults
+    const updated = mgr1.updateDefaultRoomSettings({
+      houseRulesText: 'Regra da casa 1\nRegra da casa 2',
+      showRulesReminder: false,
+      roundDurationSeconds: 90,
+      scoringMode: 'round_wins',
+    });
+    expect(updated.roundDurationSeconds).toBe(90);
+    expect(updated.scoringMode).toBe('round_wins');
+    expect(updated.showRulesReminder).toBe(false);
+
+    // Existing room is NOT modified
+    expect(existingRoom.settings.roundDurationSeconds).toBe(120);
+    expect(existingRoom.settings.scoringMode).toBe('total_points');
+    expect(existingRoom.settings.showRulesReminder).toBe(true);
+
+    // New room inherits updated defaults
+    const newRoom = mgr1.createRoom();
+    expect(newRoom.settings.houseRulesText).toBe('Regra da casa 1\nRegra da casa 2');
+    expect(newRoom.defaultHouseRulesText).toBe('Regra da casa 1\nRegra da casa 2');
+    expect(newRoom.settings.showRulesReminder).toBe(false);
+    expect(newRoom.settings.roundDurationSeconds).toBe(90);
+    expect(newRoom.settings.scoringMode).toBe('round_wins');
+
+    mgr1.shutdown();
+    store1.close();
+
+    // Reopen SQLite after simulated restart -> defaults survive
+    const store2 = new SqliteRoomStore(dbPath);
+    const catalog2 = new ImageCatalog(cfg.imagesDir);
+    const mgr2 = new RoomManager(cfg, store2, catalog2);
+    expect(mgr2.getDefaultRoomSettings()).toEqual(updated);
+
+    const postRestartRoom = mgr2.createRoom();
+    expect(postRestartRoom.settings.houseRulesText).toBe('Regra da casa 1\nRegra da casa 2');
+    expect(postRestartRoom.settings.roundDurationSeconds).toBe(90);
+    expect(postRestartRoom.settings.scoringMode).toBe('round_wins');
+
+    // Reset back to factory defaults
+    const reset = mgr2.resetDefaultRoomSettings();
+    expect(reset.roundDurationSeconds).toBe(120);
+    expect(reset.scoringMode).toBe('total_points');
+    expect(reset.showRulesReminder).toBe(true);
+
+    mgr2.shutdown();
+    store2.close();
+  });
 });

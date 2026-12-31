@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { ClientRoomSnapshot } from '@vibe-foco/shared';
 import { CreditsPage } from '../pages/CreditsPage.js';
+import { DefaultRoomSettingsPanel } from './admin/DefaultRoomSettingsPanel.js';
 import { AutoFitWord } from './common/AutoFitWord.js';
 import { FullscreenButton } from './common/FullscreenButton.js';
 import { HostLobbyControls } from './play/HostLobbyControls.js';
@@ -984,5 +985,123 @@ describe('Mobile Host & Review Controls', () => {
       />,
     );
     expect(screen.queryByTestId('tv-lobby-house-rules')).not.toBeInTheDocument();
+  });
+
+  it('restores Host house rules to Admin defaultHouseRulesText and lets Admin edit/save/reset DefaultRoomSettingsPanel', async () => {
+    window.localStorage.clear();
+    window.localStorage.setItem('vibe_foco_host_lobby_tour_seen_v1', '1');
+    window.localStorage.setItem('vibe_foco_house_rules_v1', 'Regra local antiga');
+
+    const onUpdateSettings = vi.fn();
+    const host = render(
+      <HostLobbyControls
+        snapshot={baseSnapshot({
+          viewerRole: 'HOST',
+          selfDeviceId: 'dev_1',
+          code: 'ADM001',
+          defaultHouseRulesText: 'Regra oficial do Admin',
+          settings: {
+            roundDurationSeconds: 90,
+            selectedImageIds: ['img-1'],
+            showRulesReminder: true,
+            houseRulesText: 'Regra oficial do Admin',
+          },
+        })}
+        onUpdateTeam={vi.fn()}
+        onUpdateSettings={onUpdateSettings}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={vi.fn()}
+      />,
+    );
+
+    // Auto-applied localStorage override because room started at Admin default
+    expect(onUpdateSettings).toHaveBeenCalledWith({ houseRulesText: 'Regra local antiga' });
+
+    // Clicking "Restaurar padrão" restores to Admin default (not hardcoded factory default) and clears localStorage
+    fireEvent.click(screen.getByTestId('host-tab-options'));
+    fireEvent.click(screen.getByTestId('btn-reset-house-rules'));
+    expect(onUpdateSettings).toHaveBeenLastCalledWith({ houseRulesText: 'Regra oficial do Admin' });
+    expect(window.localStorage.getItem('vibe_foco_house_rules_v1')).toBeNull();
+    host.unmount();
+
+    // Admin DefaultRoomSettingsPanel: live preview, save PUT, reset POST
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/admin/api/defaults' && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body));
+        return { ok: true, json: async () => ({ ok: true, defaults: body }) } as Response;
+      }
+      if (url === '/admin/api/defaults/reset' && init?.method === 'POST') {
+        return {
+          ok: true,
+          json: async () => ({
+            ok: true,
+            defaults: {
+              houseRulesText: 'Linha fábrica',
+              showRulesReminder: true,
+              roundDurationSeconds: 120,
+              scoringMode: 'total_points',
+            },
+          }),
+        } as Response;
+      }
+      return { ok: false, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const onSaved = vi.fn();
+      const onFeedback = vi.fn();
+      render(
+        <DefaultRoomSettingsPanel
+          defaults={{
+            houseRulesText: 'Regra inicial',
+            showRulesReminder: true,
+            roundDurationSeconds: 120,
+            scoringMode: 'total_points',
+          }}
+          factoryDefaults={{
+            houseRulesText: 'Linha fábrica',
+            showRulesReminder: true,
+            roundDurationSeconds: 120,
+            scoringMode: 'total_points',
+          }}
+          onSaved={onSaved}
+          onFeedback={onFeedback}
+        />,
+      );
+
+      fireEvent.change(screen.getByTestId('admin-default-house-rules'), {
+        target: { value: 'Vale tudo\nSem repetir' },
+      });
+      expect(screen.getByTestId('admin-default-rules-preview')).toHaveTextContent('Vale tudo');
+      expect(screen.getByTestId('admin-default-rules-preview')).toHaveTextContent('Sem repetir');
+
+      fireEvent.click(screen.getByTestId('admin-default-duration-90'));
+      fireEvent.click(screen.getByTestId('admin-default-scoring-round_wins'));
+      fireEvent.click(screen.getByTestId('btn-admin-save-defaults'));
+
+      await waitFor(() => {
+        expect(onSaved).toHaveBeenCalledWith({
+          houseRulesText: 'Vale tudo\nSem repetir',
+          showRulesReminder: true,
+          roundDurationSeconds: 90,
+          scoringMode: 'round_wins',
+        });
+      });
+
+      fireEvent.click(screen.getByTestId('btn-admin-reset-defaults'));
+      await waitFor(() => {
+        expect(onSaved).toHaveBeenLastCalledWith({
+          houseRulesText: 'Linha fábrica',
+          showRulesReminder: true,
+          roundDurationSeconds: 120,
+          scoringMode: 'total_points',
+        });
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

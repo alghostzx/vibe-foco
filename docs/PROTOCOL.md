@@ -40,6 +40,9 @@ Protegidos por Authelia no Nginx (e opcionalmente por cookie de sessão caso `AD
 
 | Método | Rota | Descrição |
 | :--- | :--- | :--- |
+| `GET` | `/admin/api/defaults` | Retorna os padrões globais de nova sala (`houseRulesText`, `showRulesReminder`, `roundDurationSeconds`, `scoringMode`) e os padrões de fábrica |
+| `PUT` | `/admin/api/defaults` | Atualiza e persiste em SQLite (`app_settings`) os padrões aplicados às novas salas criadas após salvar |
+| `POST` | `/admin/api/defaults/reset` | Restaura os padrões globais de nova sala para o padrão de fábrica do Vibe-Foco |
 | `POST` | `/admin/api/images/reload` | Re-escaneia `/data/images`, remove arquivos órfãos do cache e enfileira pré-aquecimento |
 | `POST` | `/admin/api/cache/rebuild` | Limpa e reconstrói todas as variantes WebP/JPEG em `/data/cache/images` em segundo plano |
 | `POST` | `/admin/api/collections` | Cria nova pasta de coleção em `/data/images` (`{ name }`) |

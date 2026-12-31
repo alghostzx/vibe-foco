@@ -1,7 +1,6 @@
 import {
   DEFAULT_DRAW_ALPHABET,
   DEFAULT_HOUSE_RULES_TEXT,
-  DEFAULT_ROUND_SECONDS,
   FULL_ALPHABET,
   groupImagesByCollection,
   MAX_HOUSE_RULES_LENGTH,
@@ -9,11 +8,13 @@ import {
   MIN_ROUND_SECONDS,
   MIN_WORDS_FOR_SPEED_MVP,
   pickInitialTeamsConfig,
+  sanitizeDefaultRoomSettings,
   validateWordSubmission,
   type ActiveRoundState,
   type AnnihilationPair,
   type ClientRoomSnapshot,
   type ClientRoundView,
+  type DefaultRoomSettings,
   type DeviceEntity,
   type DeviceStatSummary,
   type ImageAsset,
@@ -52,6 +53,7 @@ export function createInitialRoomState(
   availableImages: ImageAsset[],
   now = Date.now(),
   rng: () => number = Math.random,
+  defaultSettings?: Partial<DefaultRoomSettings>,
 ): ServerRoomState {
   const collections = groupImagesByCollection(availableImages);
   const initialSelectedIds =
@@ -60,6 +62,7 @@ export function createInitialRoomState(
       : availableImages.slice(0, 12).map((img) => img.id);
 
   const initialTeams = pickInitialTeamsConfig(rng);
+  const resolvedDefaults = sanitizeDefaultRoomSettings(defaultSettings);
 
   return {
     code,
@@ -84,13 +87,14 @@ export function createInitialRoomState(
     devices: {},
     deviceTokens: {},
     settings: {
-      roundDurationSeconds: DEFAULT_ROUND_SECONDS,
+      roundDurationSeconds: resolvedDefaults.roundDurationSeconds,
       selectedImageIds: initialSelectedIds,
-      showRulesReminder: true,
-      houseRulesText: DEFAULT_HOUSE_RULES_TEXT,
+      showRulesReminder: resolvedDefaults.showRulesReminder,
+      houseRulesText: resolvedDefaults.houseRulesText,
       tvImageQuality: 'auto',
-      scoringMode: 'total_points',
+      scoringMode: resolvedDefaults.scoringMode,
     },
+    defaultHouseRulesText: resolvedDefaults.houseRulesText,
     usedLetters: [],
     usedImageIds: [],
     currentRound: null,
@@ -1437,6 +1441,7 @@ export function projectRoomSnapshot(
     },
     devices: Object.values(room.devices).sort((a, b) => a.joinedAt - b.joinedAt),
     settings: { ...room.settings },
+    defaultHouseRulesText: room.defaultHouseRulesText ?? DEFAULT_HOUSE_RULES_TEXT,
     availableImages,
     usedLetters: [...room.usedLetters],
     usedImageIds: [...room.usedImageIds],

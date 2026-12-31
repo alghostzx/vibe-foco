@@ -20,13 +20,16 @@ import {
 } from 'lucide-react';
 import {
   buildImageVariantUrl,
+  FACTORY_DEFAULT_ROOM_SETTINGS,
   type AdminImageDetail,
   type AdminRoomSummary,
+  type DefaultRoomSettings,
   type FactoryImageMetadata,
   type ImageAsset,
   type ImageCacheStats,
   type ImageCollectionGroup,
 } from '@vibe-foco/shared';
+import { DefaultRoomSettingsPanel } from '../components/admin/DefaultRoomSettingsPanel.js';
 import { ImageFactoryPanel } from '../components/admin/ImageFactoryPanel.js';
 import { BrandLogo } from '../components/common/BrandLogo.js';
 
@@ -42,6 +45,8 @@ interface AdminStatus {
   collections?: ImageCollectionGroup[];
   imageDetails?: AdminImageDetail[];
   cache?: ImageCacheStats;
+  defaultRoomSettings?: DefaultRoomSettings;
+  factoryDefaultRoomSettings?: DefaultRoomSettings;
 }
 
 function formatBytes(bytes: number | undefined): string {
@@ -373,7 +378,7 @@ export const AdminPage: React.FC = () => {
                 Painel Admin
               </h1>
               <p className="text-xs text-cream/70">
-                Sessões ativas, cache de miniaturas/downsample e navegador de coleções
+                Sessões ativas, regras padrão, coleções, fábrica IA e cache de miniaturas
                 {remoteUser ? ` • Autenticado via proxy: ${remoteUser}` : ''}
               </p>
             </div>
@@ -439,88 +444,8 @@ export const AdminPage: React.FC = () => {
           </div>
         )}
 
-        {/* AI Image Factory Section */}
-        <ImageFactoryPanel
-          onPublished={loadData}
-          onFeedback={setFeedback}
-          onOpenPreview={(title, url, subtitle) => setStagingPreview({ title, url, subtitle })}
-        />
-
-        {/* Cache Management Section */}
-        {cache && (
-          <section
-            data-testid="admin-cache-section"
-            className="party-card rounded-3xl p-6 space-y-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="font-display text-xl font-bold flex items-center gap-2">
-                  <HardDrive className="w-5 h-5 text-brand-teal" />
-                  Cache de Miniaturas & Downsample (WebP)
-                </h2>
-                <p className="text-xs text-cream/65 font-mono mt-0.5">{cache.cacheDir}</p>
-              </div>
-              <button
-                type="button"
-                disabled={rebuildingCache}
-                data-testid="btn-rebuild-cache"
-                onClick={() => void handleRebuildCache()}
-                className="cursor-pointer rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 px-4 py-2 text-sm font-bold text-amber-100 flex items-center gap-2 disabled:opacity-50"
-              >
-                <RotateCcw className={`w-4 h-4 ${rebuildingCache ? 'animate-spin' : ''}`} />
-                Reconstruir Cache
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div className="rounded-2xl bg-plum-950/60 border border-white/10 p-3.5">
-                <div className="text-[11px] font-bold uppercase text-cream/60">Espaço em Disco</div>
-                <div className="font-display text-2xl font-bold text-cream mt-0.5">
-                  {formatBytes(cache.totalBytes)}
-                </div>
-              </div>
-              <div className="rounded-2xl bg-plum-950/60 border border-white/10 p-3.5">
-                <div className="text-[11px] font-bold uppercase text-cream/60">Variantes Geradas</div>
-                <div className="font-display text-2xl font-bold text-cream mt-0.5">
-                  {cache.totalFiles} arquivos
-                </div>
-              </div>
-              <div className="rounded-2xl bg-plum-950/60 border border-white/10 p-3.5 col-span-2 sm:col-span-1">
-                <div className="text-[11px] font-bold uppercase text-cream/60">Fila em Segundo Plano</div>
-                <div className="font-display text-lg font-bold mt-1 flex items-center gap-1.5">
-                  {cache.processing ? (
-                    <>
-                      <Loader2 className="w-4 h-4 text-brand-gold animate-spin shrink-0" />
-                      <span className="text-brand-gold">
-                        Processando ({cache.queueProcessed}/{cache.queueTotal})
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-emerald-300">Em dia</span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {cache.processing && cache.queueTotal > 0 && (
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-bold text-cream/75">
-                  <span>Pré-gerando tiers (Thumb, 720p, 1080p, 4K)</span>
-                  <span className="tabular-nums">{cachePct}%</span>
-                </div>
-                <div className="w-full h-2.5 rounded-full bg-plum-950/90 overflow-hidden border border-white/10">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-brand-teal via-brand-gold to-brand-tangerine transition-all duration-300"
-                    style={{ width: `${Math.max(4, cachePct)}%` }}
-                  />
-                </div>
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* Active Rooms Section */}
-        <section className="party-card rounded-3xl p-6 space-y-4">
+        {/* 1. Active Rooms Section */}
+        <section data-testid="admin-rooms-section" className="party-card rounded-3xl p-6 space-y-4">
           <h2 className="font-display text-xl font-bold">Sessões Ativas ({rooms.length})</h2>
           {rooms.length === 0 ? (
             <p className="text-sm text-cream/65 py-6 text-center">
@@ -579,7 +504,19 @@ export const AdminPage: React.FC = () => {
           )}
         </section>
 
-        {/* Collection Browser & Management */}
+        {/* 2. Default Room Settings Section */}
+        {status && (
+          <DefaultRoomSettingsPanel
+            defaults={status.defaultRoomSettings ?? FACTORY_DEFAULT_ROOM_SETTINGS}
+            factoryDefaults={status.factoryDefaultRoomSettings ?? FACTORY_DEFAULT_ROOM_SETTINGS}
+            onSaved={(next) =>
+              setStatus((prev) => (prev ? { ...prev, defaultRoomSettings: next } : prev))
+            }
+            onFeedback={setFeedback}
+          />
+        )}
+
+        {/* 3. Collection Browser & Management */}
         {status?.collections && (
           <section
             data-testid="admin-collection-browser"
@@ -762,6 +699,86 @@ export const AdminPage: React.FC = () => {
                   </div>
                 )}
               </>
+            )}
+          </section>
+        )}
+
+        {/* 4. AI Image Factory Section */}
+        <ImageFactoryPanel
+          onPublished={loadData}
+          onFeedback={setFeedback}
+          onOpenPreview={(title, url, subtitle) => setStagingPreview({ title, url, subtitle })}
+        />
+
+        {/* 5. Cache Management Section */}
+        {cache && (
+          <section
+            data-testid="admin-cache-section"
+            className="party-card rounded-3xl p-6 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-bold flex items-center gap-2">
+                  <HardDrive className="w-5 h-5 text-brand-teal" />
+                  Cache de Miniaturas & Downsample (WebP)
+                </h2>
+                <p className="text-xs text-cream/65 font-mono mt-0.5">{cache.cacheDir}</p>
+              </div>
+              <button
+                type="button"
+                disabled={rebuildingCache}
+                data-testid="btn-rebuild-cache"
+                onClick={() => void handleRebuildCache()}
+                className="cursor-pointer rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 px-4 py-2 text-sm font-bold text-amber-100 flex items-center gap-2 disabled:opacity-50"
+              >
+                <RotateCcw className={`w-4 h-4 ${rebuildingCache ? 'animate-spin' : ''}`} />
+                Reconstruir Cache
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div className="rounded-2xl bg-plum-950/60 border border-white/10 p-3.5">
+                <div className="text-[11px] font-bold uppercase text-cream/60">Espaço em Disco</div>
+                <div className="font-display text-2xl font-bold text-cream mt-0.5">
+                  {formatBytes(cache.totalBytes)}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-plum-950/60 border border-white/10 p-3.5">
+                <div className="text-[11px] font-bold uppercase text-cream/60">Variantes Geradas</div>
+                <div className="font-display text-2xl font-bold text-cream mt-0.5">
+                  {cache.totalFiles} arquivos
+                </div>
+              </div>
+              <div className="rounded-2xl bg-plum-950/60 border border-white/10 p-3.5 col-span-2 sm:col-span-1">
+                <div className="text-[11px] font-bold uppercase text-cream/60">Fila em Segundo Plano</div>
+                <div className="font-display text-lg font-bold mt-1 flex items-center gap-1.5">
+                  {cache.processing ? (
+                    <>
+                      <Loader2 className="w-4 h-4 text-brand-gold animate-spin shrink-0" />
+                      <span className="text-brand-gold">
+                        Processando ({cache.queueProcessed}/{cache.queueTotal})
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-emerald-300">Em dia</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {cache.processing && cache.queueTotal > 0 && (
+              <div className="space-y-1">
+                <div className="flex justify-between text-xs font-bold text-cream/75">
+                  <span>Pré-gerando tiers (Thumb, 720p, 1080p, 4K)</span>
+                  <span className="tabular-nums">{cachePct}%</span>
+                </div>
+                <div className="w-full h-2.5 rounded-full bg-plum-950/90 overflow-hidden border border-white/10">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-brand-teal via-brand-gold to-brand-tangerine transition-all duration-300"
+                    style={{ width: `${Math.max(4, cachePct)}%` }}
+                  />
+                </div>
+              </div>
             )}
           </section>
         )}
