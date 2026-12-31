@@ -6,6 +6,7 @@ import {
   getDeviceIcon,
   getTeamColor,
   MATCH_SCORING_MODE_OPTIONS,
+  parseHouseRulesLines,
   type ClientRoomSnapshot,
   type TeamId,
 } from '@vibe-foco/shared';
@@ -17,6 +18,7 @@ interface TvLobbyProps {
 
 export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
   const joinUrl = `${window.location.origin}/join/${snapshot.code}`;
+  const houseRulesLines = parseHouseRulesLines(snapshot.settings.houseRulesText);
 
   const renderTeamColumn = (teamId: TeamId) => {
     const team = snapshot.teams[teamId];
@@ -184,15 +186,18 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
       </main>
 
       {/* Optional Rules Cheat-Sheet */}
-      {snapshot.settings.showRulesReminder && (
-        <footer className="party-card rounded-2xl px-5 py-3 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-cream/85">
+      {snapshot.settings.showRulesReminder && houseRulesLines.length > 0 && (
+        <footer
+          data-testid="tv-lobby-house-rules"
+          className="party-card rounded-2xl px-5 py-3 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-cream/85"
+        >
           <span className="inline-flex items-center gap-2 font-display font-bold text-brand-gold">
             <BookOpen className="w-4 h-4" />
             Combinado da Sala:
           </span>
-          <span>• Plural, diminutivo/aumentativo e gírias são combinados entre vocês</span>
-          <span>• Acentos e hífens são normalizados automaticamente</span>
-          <span>• Palavras iguais nas duas equipes se aniquilam (0 pt)!</span>
+          {houseRulesLines.map((rule, idx) => (
+            <span key={idx}>• {rule}</span>
+          ))}
         </footer>
       )}
     </div>

@@ -238,6 +238,8 @@ export interface RoomSettings {
   roundDurationSeconds: number;
   selectedImageIds: string[];
   showRulesReminder: boolean;
+  /** Editable house rules (one per line) displayed in TV lobby footer */
+  houseRulesText?: string;
   tvImageQuality?: TvImageQuality;
   scoringMode?: MatchScoringMode;
   /** Explicit host override for TV Performance Mode (undefined = auto-detect Smart TV) */

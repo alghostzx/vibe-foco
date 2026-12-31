@@ -523,5 +523,15 @@ describe('gameEngine — Review, Corrections, Final Touches, Antimatter Scoring 
 
     updateRoomSettings(room, host.id, { tvPerformanceMode: false }, VALID_IMG_IDS, 1003);
     expect(room.settings.tvPerformanceMode).toBe(false);
+
+    // Custom house rules persist in room settings and normalize CRLF
+    updateRoomSettings(
+      room,
+      host.id,
+      { houseRulesText: 'Vale gíria regional\r\nSem plural' },
+      VALID_IMG_IDS,
+      1004,
+    );
+    expect(room.settings.houseRulesText).toBe('Vale gíria regional\nSem plural');
   });
 });

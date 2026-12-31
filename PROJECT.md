@@ -44,11 +44,11 @@
 ## 4. Atribuições e Controles do Anfitrião
 
 Na primeira vez que um aparelho assume o papel de Anfitrião no `LOBBY`, um **tutorial rápido em spotlight** (salvo em `localStorage` e reabrível pelo ícone `?` no cabeçalho) apresenta em 3 passos as 3 abas de configuração:
-1. **Equipes:** editar nomes e cores (sem duplicidade), mover aparelhos entre equipes e transferir o papel de anfitrião.
+1. **Equipes:** editar nomes e cores (sem duplicidade), sortear novas duplas de nomes coerentes (**🎲 Sortear nomes**, gerador híbrido PT-BR com > 3.500 combinações legais ou bobas preservando as cores), mover aparelhos entre equipes e transferir o papel de anfitrião.
 2. **Opções:**
    * **Duração da rodada:** presets (`60s`, `90s`, `120s`, `180s`) + slider livre entre `30s` e `300s` (padrão `120s`).
    * **Placar entre rodadas:** **Pontos Acumulados** (`total_points`) ou **Vitórias de Rodada** (`round_wins`, +1 por vitória, 0 no empate).
-   * **Cola de regras combinadas** no lobby da TV (liga/desliga).
+   * **Regras da casa no lobby da TV:** liga/desliga + campo de texto editável (1 regra por linha, máx. 400 caracteres, pré-preenchido com o padrão, botões **Salvar regras** e **Restaurar padrão** e auto-aplicação via `localStorage` do celular em novas salas).
    * **Qualidade das imagens na TV:** `Auto` (escolhe `720p`, `1080p` ou `4K` **exclusivamente pela resolução do viewport da TV**), `720p`, `1080p`, `4K` ou `Original`.
    * **Modo Performance da TV:** switch único liga/desliga (mostrando badge `Auto: Smart TV` quando auto-ativado).
 3. **Imagens:** seletor organizado por **coleções/pastas** de `/data/images` (com miniaturas leves `?variant=thumb`), permitindo selecionar imagens avulsas, misturar coleções ou usar uma coleção fechada com 1 clique (*Só esta* / *+ Todas*).

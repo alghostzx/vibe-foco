@@ -15,8 +15,26 @@ export const DEFAULT_DRAW_ALPHABET = FULL_ALPHABET.filter(
 
 export const MAX_WORD_LENGTH = 25;
 export const MAX_PLAYER_NAME_LENGTH = 24;
-export const MAX_TEAM_NAME_LENGTH = 28;
+export const MAX_TEAM_NAME_LENGTH = 32;
 export const MAX_PLAYERS_PER_DEVICE = 8;
+export const MAX_HOUSE_RULES_LENGTH = 400;
+
+export const DEFAULT_HOUSE_RULES_LINES: readonly string[] = [
+  'Plural, diminutivo/aumentativo e gírias são combinados entre vocês',
+  'Acentos e hífens são normalizados automaticamente',
+  'Palavras iguais nas duas equipes se aniquilam (0 pt)!',
+] as const;
+
+export const DEFAULT_HOUSE_RULES_TEXT = DEFAULT_HOUSE_RULES_LINES.join('\n');
+
+export function parseHouseRulesLines(rawText?: string): string[] {
+  const source = rawText === undefined ? DEFAULT_HOUSE_RULES_TEXT : rawText;
+  return source
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/^[•\-*]\s*/, '').trim())
+    .filter(Boolean);
+}
 
 export const MIN_ROUND_SECONDS = 30;
 export const MAX_ROUND_SECONDS = 300;
@@ -137,6 +155,18 @@ export function getTeamColor(colorId: string): TeamColorPalette {
 
 export type TeamNameVibe = 'cool' | 'silly';
 
+type GrammarForm = 'ms' | 'fs' | 'mp' | 'fp';
+
+interface NameCoreSpec {
+  id: string;
+  text: string;
+  form: GrammarForm;
+}
+
+type NameModifierSpec =
+  | { id: string; kind: 'adj'; ms: string; fs: string; mp: string; fp: string }
+  | { id: string; kind: 'phrase'; text: string };
+
 export const COOL_TEAM_NAMES: readonly string[] = [
   'Olhos de Águia',
   'Esquadrão Lupa',
@@ -179,6 +209,197 @@ export const SILLY_TEAM_NAMES: readonly string[] = [
   'Jumentos Geniais',
 ] as const;
 
+const COOL_NAME_CORES: readonly NameCoreSpec[] = [
+  { id: 'falcoes', text: 'Falcões', form: 'mp' },
+  { id: 'lobos', text: 'Lobos', form: 'mp' },
+  { id: 'tigres', text: 'Tigres', form: 'mp' },
+  { id: 'mestres', text: 'Mestres', form: 'mp' },
+  { id: 'guardioes', text: 'Guardiões', form: 'mp' },
+  { id: 'cacadores', text: 'Caçadores', form: 'mp' },
+  { id: 'detetives', text: 'Detetives', form: 'mp' },
+  { id: 'estrategistas', text: 'Estrategistas', form: 'mp' },
+  { id: 'relampagos', text: 'Relâmpagos', form: 'mp' },
+  { id: 'titas', text: 'Titãs', form: 'mp' },
+  { id: 'samurais', text: 'Samurais', form: 'mp' },
+  { id: 'corsarios', text: 'Corsários', form: 'mp' },
+  { id: 'navegantes', text: 'Navegantes', form: 'mp' },
+  { id: 'pioneiros', text: 'Pioneiros', form: 'mp' },
+  { id: 'genios', text: 'Gênios', form: 'mp' },
+  { id: 'oraculos', text: 'Oráculos', form: 'mp' },
+  { id: 'dragoes', text: 'Dragões', form: 'mp' },
+  { id: 'cavaleiros', text: 'Cavaleiros', form: 'mp' },
+  { id: 'agentes', text: 'Agentes', form: 'mp' },
+  { id: 'espectros', text: 'Espectros', form: 'mp' },
+  { id: 'aguias', text: 'Águias', form: 'fp' },
+  { id: 'panteras', text: 'Panteras', form: 'fp' },
+  { id: 'lendas', text: 'Lendas', form: 'fp' },
+  { id: 'mentes', text: 'Mentes', form: 'fp' },
+  { id: 'sombras', text: 'Sombras', form: 'fp' },
+  { id: 'fenixes', text: 'Fênixes', form: 'fp' },
+  { id: 'valquirias', text: 'Valquírias', form: 'fp' },
+  { id: 'estrelas', text: 'Estrelas', form: 'fp' },
+  { id: 'tempestades', text: 'Tempestades', form: 'fp' },
+  { id: 'laminas', text: 'Lâminas', form: 'fp' },
+  { id: 'corujas', text: 'Corujas', form: 'fp' },
+  { id: 'sentinelas', text: 'Sentinelas', form: 'fp' },
+  { id: 'esquadrao', text: 'Esquadrão', form: 'ms' },
+  { id: 'comando', text: 'Comando', form: 'ms' },
+  { id: 'cla', text: 'Clã', form: 'ms' },
+  { id: 'batalhao', text: 'Batalhão', form: 'ms' },
+  { id: 'radar', text: 'Radar', form: 'ms' },
+  { id: 'nucleo', text: 'Núcleo', form: 'ms' },
+  { id: 'imperio', text: 'Império', form: 'ms' },
+  { id: 'tropa', text: 'Tropa', form: 'fs' },
+  { id: 'vanguarda', text: 'Vanguarda', form: 'fs' },
+  { id: 'ordem', text: 'Ordem', form: 'fs' },
+  { id: 'alianca', text: 'Aliança', form: 'fs' },
+  { id: 'legiao', text: 'Legião', form: 'fs' },
+  { id: 'brigada', text: 'Brigada', form: 'fs' },
+];
+
+const COOL_NAME_MODIFIERS: readonly NameModifierSpec[] = [
+  { id: 'noturno', kind: 'adj', ms: 'Noturno', fs: 'Noturna', mp: 'Noturnos', fp: 'Noturnas' },
+  { id: 'implacavel', kind: 'adj', ms: 'Implacável', fs: 'Implacável', mp: 'Implacáveis', fp: 'Implacáveis' },
+  { id: 'absoluto', kind: 'adj', ms: 'Absoluto', fs: 'Absoluta', mp: 'Absolutos', fp: 'Absolutas' },
+  { id: 'infalivel', kind: 'adj', ms: 'Infalível', fs: 'Infalível', mp: 'Infalíveis', fp: 'Infalíveis' },
+  { id: 'brilhante', kind: 'adj', ms: 'Brilhante', fs: 'Brilhante', mp: 'Brilhantes', fp: 'Brilhantes' },
+  { id: 'lendario', kind: 'adj', ms: 'Lendário', fs: 'Lendária', mp: 'Lendários', fp: 'Lendárias' },
+  { id: 'dourado', kind: 'adj', ms: 'Dourado', fs: 'Dourada', mp: 'Dourados', fp: 'Douradas' },
+  { id: 'estelar', kind: 'adj', ms: 'Estelar', fs: 'Estelar', mp: 'Estelares', fp: 'Estelares' },
+  { id: 'supremo', kind: 'adj', ms: 'Supremo', fs: 'Suprema', mp: 'Supremos', fp: 'Supremas' },
+  { id: 'audaz', kind: 'adj', ms: 'Audaz', fs: 'Audaz', mp: 'Audazes', fp: 'Audazes' },
+  { id: 'veloz', kind: 'adj', ms: 'Veloz', fs: 'Veloz', mp: 'Velozes', fp: 'Velozes' },
+  { id: 'preciso', kind: 'adj', ms: 'Preciso', fs: 'Precisa', mp: 'Precisos', fp: 'Precisas' },
+  { id: 'invicto', kind: 'adj', ms: 'Invicto', fs: 'Invicta', mp: 'Invictos', fp: 'Invictas' },
+  { id: 'sombrio', kind: 'adj', ms: 'Sombrio', fs: 'Sombria', mp: 'Sombrios', fp: 'Sombrias' },
+  { id: 'astral', kind: 'adj', ms: 'Astral', fs: 'Astral', mp: 'Astrais', fp: 'Astrais' },
+  { id: 'oculto', kind: 'adj', ms: 'Oculto', fs: 'Oculta', mp: 'Ocultos', fp: 'Ocultas' },
+  { id: 'soberano', kind: 'adj', ms: 'Soberano', fs: 'Soberana', mp: 'Soberanos', fp: 'Soberanas' },
+  { id: 'eletrico', kind: 'adj', ms: 'Elétrico', fs: 'Elétrica', mp: 'Elétricos', fp: 'Elétricas' },
+  { id: 'astuto', kind: 'adj', ms: 'Astuto', fs: 'Astuta', mp: 'Astutos', fp: 'Astutas' },
+  { id: 'incansavel', kind: 'adj', ms: 'Incansável', fs: 'Incansável', mp: 'Incansáveis', fp: 'Incansáveis' },
+  { id: 'carmesim', kind: 'adj', ms: 'Carmesim', fs: 'Carmesim', mp: 'Carmesins', fp: 'Carmesins' },
+  { id: 'celeste', kind: 'adj', ms: 'Celeste', fs: 'Celeste', mp: 'Celestes', fp: 'Celestes' },
+  { id: 'da_lupa', kind: 'phrase', text: 'da Lupa' },
+  { id: 'do_zoom', kind: 'phrase', text: 'do Zoom' },
+  { id: 'do_eclipse', kind: 'phrase', text: 'do Eclipse' },
+  { id: 'da_neblina', kind: 'phrase', text: 'da Neblina' },
+  { id: 'de_obsidiana', kind: 'phrase', text: 'de Obsidiana' },
+  { id: 'do_horizonte', kind: 'phrase', text: 'do Horizonte' },
+  { id: 'da_aurora', kind: 'phrase', text: 'da Aurora' },
+  { id: 'de_platina', kind: 'phrase', text: 'de Platina' },
+  { id: 'do_labirinto', kind: 'phrase', text: 'do Labirinto' },
+  { id: 'da_visao', kind: 'phrase', text: 'da Visão' },
+  { id: 'da_meia_noite', kind: 'phrase', text: 'da Meia-Noite' },
+  { id: 'de_jade', kind: 'phrase', text: 'de Jade' },
+  { id: 'do_enigma', kind: 'phrase', text: 'do Enigma' },
+  { id: 'da_centelha', kind: 'phrase', text: 'da Centelha' },
+  { id: 'do_foco', kind: 'phrase', text: 'do Foco' },
+  { id: 'do_cometa', kind: 'phrase', text: 'do Cometa' },
+  { id: 'de_titanio', kind: 'phrase', text: 'de Titânio' },
+  { id: 'do_trovão', kind: 'phrase', text: 'do Trovão' },
+];
+
+const SILLY_NAME_CORES: readonly NameCoreSpec[] = [
+  { id: 'capivaras', text: 'Capivaras', form: 'fp' },
+  { id: 'batatas', text: 'Batatas', form: 'fp' },
+  { id: 'calopsitas', text: 'Calopsitas', form: 'fp' },
+  { id: 'lhamas', text: 'Lhamas', form: 'fp' },
+  { id: 'salsichas', text: 'Salsichas', form: 'fp' },
+  { id: 'empadas', text: 'Empadas', form: 'fp' },
+  { id: 'coxinhas', text: 'Coxinhas', form: 'fp' },
+  { id: 'melancias', text: 'Melancias', form: 'fp' },
+  { id: 'girafas', text: 'Girafas', form: 'fp' },
+  { id: 'tartarugas', text: 'Tartarugas', form: 'fp' },
+  { id: 'formigas', text: 'Formigas', form: 'fp' },
+  { id: 'lontras', text: 'Lontras', form: 'fp' },
+  { id: 'pipocas', text: 'Pipocas', form: 'fp' },
+  { id: 'panquecas', text: 'Panquecas', form: 'fp' },
+  { id: 'lagartixas', text: 'Lagartixas', form: 'fp' },
+  { id: 'alpacas', text: 'Alpacas', form: 'fp' },
+  { id: 'sardinhas', text: 'Sardinhas', form: 'fp' },
+  { id: 'tapiocas', text: 'Tapiocas', form: 'fp' },
+  { id: 'pombos', text: 'Pombos', form: 'mp' },
+  { id: 'tubaroes', text: 'Tubarões', form: 'mp' },
+  { id: 'gatos', text: 'Gatos', form: 'mp' },
+  { id: 'pudins', text: 'Pudins', form: 'mp' },
+  { id: 'patos', text: 'Patos', form: 'mp' },
+  { id: 'sapos', text: 'Sapos', form: 'mp' },
+  { id: 'pinguins', text: 'Pinguins', form: 'mp' },
+  { id: 'nuggets', text: 'Nuggets', form: 'mp' },
+  { id: 'biscoitos', text: 'Biscoitos', form: 'mp' },
+  { id: 'jabutis', text: 'Jabutis', form: 'mp' },
+  { id: 'quatis', text: 'Quatis', form: 'mp' },
+  { id: 'tamanduas', text: 'Tamanduás', form: 'mp' },
+  { id: 'camaroes', text: 'Camarões', form: 'mp' },
+  { id: 'pandas', text: 'Pandas', form: 'mp' },
+  { id: 'flamingos', text: 'Flamingos', form: 'mp' },
+  { id: 'guaxinins', text: 'Guaxinins', form: 'mp' },
+  { id: 'esquilos', text: 'Esquilos', form: 'mp' },
+  { id: 'cachorros', text: 'Cachorros', form: 'mp' },
+  { id: 'bolinhos', text: 'Bolinhos', form: 'mp' },
+  { id: 'caranguejos', text: 'Caranguejos', form: 'mp' },
+  { id: 'clube', text: 'Clube', form: 'ms' },
+  { id: 'bonde', text: 'Bonde', form: 'ms' },
+  { id: 'cuscuz', text: 'Cuscuz', form: 'ms' },
+  { id: 'sindicato', text: 'Sindicato', form: 'ms' },
+  { id: 'comite', text: 'Comitê', form: 'ms' },
+  { id: 'turma', text: 'Turma', form: 'fs' },
+  { id: 'gangue', text: 'Gangue', form: 'fs' },
+  { id: 'patrulha', text: 'Patrulha', form: 'fs' },
+];
+
+const SILLY_NAME_MODIFIERS: readonly NameModifierSpec[] = [
+  { id: 'miope', kind: 'adj', ms: 'Míope', fs: 'Míope', mp: 'Míopes', fp: 'Míopes' },
+  { id: 'caotico', kind: 'adj', ms: 'Caótico', fs: 'Caótica', mp: 'Caóticos', fp: 'Caóticas' },
+  { id: 'confuso', kind: 'adj', ms: 'Confuso', fs: 'Confusa', mp: 'Confusos', fp: 'Confusas' },
+  { id: 'distraido', kind: 'adj', ms: 'Distraído', fs: 'Distraída', mp: 'Distraídos', fp: 'Distraídas' },
+  { id: 'pensante', kind: 'adj', ms: 'Pensante', fs: 'Pensante', mp: 'Pensantes', fp: 'Pensantes' },
+  { id: 'ansioso', kind: 'adj', ms: 'Ansioso', fs: 'Ansiosa', mp: 'Ansiosos', fp: 'Ansiosas' },
+  { id: 'desconfiado', kind: 'adj', ms: 'Desconfiado', fs: 'Desconfiada', mp: 'Desconfiados', fp: 'Desconfiadas' },
+  { id: 'desastrado', kind: 'adj', ms: 'Desastrado', fs: 'Desastrada', mp: 'Desastrados', fp: 'Desastradas' },
+  { id: 'sonolento', kind: 'adj', ms: 'Sonolento', fs: 'Sonolenta', mp: 'Sonolentos', fp: 'Sonolentas' },
+  { id: 'dramatico', kind: 'adj', ms: 'Dramático', fs: 'Dramática', mp: 'Dramáticos', fp: 'Dramáticas' },
+  { id: 'preguicoso', kind: 'adj', ms: 'Preguiçoso', fs: 'Preguiçosa', mp: 'Preguiçosos', fp: 'Preguiçosas' },
+  { id: 'teimoso', kind: 'adj', ms: 'Teimoso', fs: 'Teimosa', mp: 'Teimosos', fp: 'Teimosas' },
+  { id: 'fofoqueiro', kind: 'adj', ms: 'Fofoqueiro', fs: 'Fofoqueira', mp: 'Fofoqueiros', fp: 'Fofoqueiras' },
+  { id: 'suspeito', kind: 'adj', ms: 'Suspeito', fs: 'Suspeita', mp: 'Suspeitos', fp: 'Suspeitas' },
+  { id: 'cosmico', kind: 'adj', ms: 'Cósmico', fs: 'Cósmica', mp: 'Cósmicos', fp: 'Cósmicas' },
+  { id: 'turbinado', kind: 'adj', ms: 'Turbinado', fs: 'Turbinada', mp: 'Turbinados', fp: 'Turbinadas' },
+  { id: 'rechonchudo', kind: 'adj', ms: 'Rechonchudo', fs: 'Rechonchuda', mp: 'Rechonchudos', fp: 'Rechonchudas' },
+  { id: 'desesperado', kind: 'adj', ms: 'Desesperado', fs: 'Desesperada', mp: 'Desesperados', fp: 'Desesperadas' },
+  { id: 'genial', kind: 'adj', ms: 'Genial', fs: 'Genial', mp: 'Geniais', fp: 'Geniais' },
+  { id: 'malandro', kind: 'adj', ms: 'Malandro', fs: 'Malandra', mp: 'Malandros', fp: 'Malandras' },
+  { id: 'curioso', kind: 'adj', ms: 'Curioso', fs: 'Curiosa', mp: 'Curiosos', fp: 'Curiosas' },
+  { id: 'de_pantufa', kind: 'phrase', text: 'de Pantufa' },
+  { id: 'de_chinelo', kind: 'phrase', text: 'de Chinelo' },
+  { id: 'de_binoculo', kind: 'phrase', text: 'de Binóculo' },
+  { id: 'sem_oculos', kind: 'phrase', text: 'Sem Óculos' },
+  { id: 'com_lupa', kind: 'phrase', text: 'com Lupa' },
+  { id: 'do_chute', kind: 'phrase', text: 'do Chute' },
+  { id: 'de_pijama', kind: 'phrase', text: 'de Pijama' },
+  { id: 'do_sofa', kind: 'phrase', text: 'do Sofá' },
+  { id: 'sem_cafe', kind: 'phrase', text: 'Sem Café' },
+  { id: 'em_panico', kind: 'phrase', text: 'em Pânico' },
+  { id: 'do_zap', kind: 'phrase', text: 'do Zap' },
+  { id: 'de_capacete', kind: 'phrase', text: 'de Capacete' },
+  { id: 'no_escuro', kind: 'phrase', text: 'no Escuro' },
+  { id: 'com_sono', kind: 'phrase', text: 'com Sono' },
+  { id: 'de_bone', kind: 'phrase', text: 'de Boné' },
+  { id: 'sem_wifi', kind: 'phrase', text: 'Sem Wi-Fi' },
+  { id: 'de_cartola', kind: 'phrase', text: 'de Cartola' },
+  { id: 'da_padaria', kind: 'phrase', text: 'da Padaria' },
+  { id: 'de_regata', kind: 'phrase', text: 'de Regata' },
+  { id: 'com_fome', kind: 'phrase', text: 'com Fome' },
+  { id: 'de_meia', kind: 'phrase', text: 'de Meia Furada' },
+  { id: 'em_chamas', kind: 'phrase', text: 'no Modo Avião' },
+];
+
+function pickOne<T>(items: readonly T[], rng: () => number): T {
+  const idx = Math.floor(rng() * items.length) % items.length;
+  return items[idx]!;
+}
+
 function pickTwoDistinct<T>(items: readonly T[], rng: () => number): [T, T] {
   const firstIdx = Math.floor(rng() * items.length) % items.length;
   const secondOffset = 1 + (Math.floor(rng() * (items.length - 1)) % (items.length - 1));
@@ -186,19 +407,101 @@ function pickTwoDistinct<T>(items: readonly T[], rng: () => number): [T, T] {
   return [items[firstIdx]!, items[secondIdx]!];
 }
 
+function extractNameTokens(name: string): string[] {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((tok) => tok.length >= 4);
+}
+
+function renderComponentName(core: NameCoreSpec, mod: NameModifierSpec): string {
+  const suffix = mod.kind === 'phrase' ? mod.text : mod[core.form];
+  return `${core.text} ${suffix}`;
+}
+
+function generateHybridTeamName(
+  vibe: TeamNameVibe,
+  rng: () => number,
+  blockedCoreIds: ReadonlySet<string>,
+  blockedModIds: ReadonlySet<string>,
+  blockedTokens: ReadonlySet<string>,
+): { name: string; coreId?: string; modId?: string; tokens: string[] } {
+  const curated = vibe === 'cool' ? COOL_TEAM_NAMES : SILLY_TEAM_NAMES;
+  const cores = vibe === 'cool' ? COOL_NAME_CORES : SILLY_NAME_CORES;
+  const mods = vibe === 'cool' ? COOL_NAME_MODIFIERS : SILLY_NAME_MODIFIERS;
+
+  const hasTokenOverlap = (tokens: string[]) => tokens.some((t) => blockedTokens.has(t));
+
+  for (let attempt = 0; attempt < 40; attempt++) {
+    // 25% classic curated name, 75% PT-BR combinatorial component generator
+    const useCurated = rng() < 0.25;
+    if (useCurated) {
+      const candidate = pickOne(curated, rng);
+      const tokens = extractNameTokens(candidate);
+      if (candidate.length <= MAX_TEAM_NAME_LENGTH && !hasTokenOverlap(tokens)) {
+        return { name: candidate, tokens };
+      }
+      continue;
+    }
+
+    const core = pickOne(cores, rng);
+    if (blockedCoreIds.has(core.id)) continue;
+    const mod = pickOne(mods, rng);
+    if (blockedModIds.has(mod.id)) continue;
+
+    const candidate = renderComponentName(core, mod);
+    if (candidate.length > MAX_TEAM_NAME_LENGTH) continue;
+    const tokens = extractNameTokens(candidate);
+    if (hasTokenOverlap(tokens)) continue;
+
+    return { name: candidate, coreId: core.id, modId: mod.id, tokens };
+  }
+
+  // Deterministic fallback guaranteed distinct
+  const [fallbackA, fallbackB] = pickTwoDistinct(curated, rng);
+  const chosen = hasTokenOverlap(extractNameTokens(fallbackA)) ? fallbackB : fallbackA;
+  return { name: chosen, tokens: extractNameTokens(chosen) };
+}
+
+/**
+ * Generates a matched pair of team names (both 'cool' or both 'silly', never mixed),
+ * guaranteeing zero overlap of core nouns, modifiers, or significant words between A and B.
+ */
+export function pickTeamNamePair(
+  rng: () => number = Math.random,
+  forcedVibe?: TeamNameVibe,
+): {
+  vibe: TeamNameVibe;
+  teamA: string;
+  teamB: string;
+} {
+  const vibe: TeamNameVibe = forcedVibe ?? (rng() < 0.5 ? 'cool' : 'silly');
+  const first = generateHybridTeamName(vibe, rng, new Set(), new Set(), new Set());
+  const blockedCores = new Set<string>(first.coreId ? [first.coreId] : []);
+  const blockedMods = new Set<string>(first.modId ? [first.modId] : []);
+  const blockedTokens = new Set<string>(first.tokens);
+  const second = generateHybridTeamName(vibe, rng, blockedCores, blockedMods, blockedTokens);
+
+  return {
+    vibe,
+    teamA: first.name,
+    teamB: second.name,
+  };
+}
+
 export function pickInitialTeamsConfig(rng: () => number = Math.random): {
   vibe: TeamNameVibe;
   teamA: { name: string; colorId: string };
   teamB: { name: string; colorId: string };
 } {
-  const vibe: TeamNameVibe = rng() < 0.5 ? 'cool' : 'silly';
-  const namePool = vibe === 'cool' ? COOL_TEAM_NAMES : SILLY_TEAM_NAMES;
-  const [nameA, nameB] = pickTwoDistinct(namePool, rng);
+  const names = pickTeamNamePair(rng);
   const [colorA, colorB] = pickTwoDistinct(TEAM_COLORS, rng);
   return {
-    vibe,
-    teamA: { name: nameA, colorId: colorA.id },
-    teamB: { name: nameB, colorId: colorB.id },
+    vibe: names.vibe,
+    teamA: { name: names.teamA, colorId: colorA.id },
+    teamB: { name: names.teamB, colorId: colorB.id },
   };
 }
 

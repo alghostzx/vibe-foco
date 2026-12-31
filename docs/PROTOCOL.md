@@ -77,7 +77,7 @@ Todos os payloads são validados no servidor via schemas `Zod` definidos em `pac
 | `player:adopt` | Jogador | Assume aparelho desconectado (`force: false`) ou força retomada (`force: true`) |
 | `player:leave` | Jogador | Sai da sala voluntariamente (equipe fica desfalcada) |
 | `host:updateTeam` | Anfitrião | Altera nome e cor de uma equipe (somente `LOBBY`, cores únicas) |
-| `host:updateSettings` | Anfitrião | Atualiza `roundDurationSeconds` (`30–300`), `selectedImageIds`, `showRulesReminder`, `tvImageQuality` (`auto`/`eco`/`hd`/`uhd`/`original`), `scoringMode` (`total_points`/`round_wins`) e `tvPerformanceMode` (`boolean`) no `LOBBY` |
+| `host:updateSettings` | Anfitrião | Atualiza `roundDurationSeconds` (`30–300`), `selectedImageIds`, `showRulesReminder`, `houseRulesText` (até 400 chars, 1 regra por linha), `tvImageQuality` (`auto`/`eco`/`hd`/`uhd`/`original`), `scoringMode` (`total_points`/`round_wins`) e `tvPerformanceMode` (`boolean`) no `LOBBY` |
 | `host:moveDevice` | Anfitrião | Move um aparelho entre equipes (`LOBBY`) |
 | `host:transferHost` | Anfitrião | Transfere o papel de anfitrião para outro aparelho conectado |
 | `host:startMatch` | Anfitrião | Inicia a partida (`LOBBY` → `ROUND_PREP`, exige ≥1 pessoa/equipe e ≥1 imagem) |

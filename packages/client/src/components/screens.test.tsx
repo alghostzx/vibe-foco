@@ -897,4 +897,92 @@ describe('Mobile Host & Review Controls', () => {
     fireEvent.click(screen.getByTestId('btn-host-tour-skip'));
     expect(screen.queryByTestId('host-lobby-tour-card')).not.toBeInTheDocument();
   });
+
+  it('allows Host to edit/save/reset house rules with localStorage persistence, reroll team names keeping colors, and renders custom rules on TvLobby', () => {
+    window.localStorage.clear();
+    window.localStorage.setItem('vibe_foco_host_lobby_tour_seen_v1', '1');
+
+    const onUpdateSettings = vi.fn();
+    const onUpdateTeam = vi.fn();
+    const first = render(
+      <HostLobbyControls
+        snapshot={baseSnapshot({ viewerRole: 'HOST', selfDeviceId: 'dev_1', code: 'ROOM01' })}
+        onUpdateTeam={onUpdateTeam}
+        onUpdateSettings={onUpdateSettings}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={vi.fn()}
+      />,
+    );
+
+    // 1. Reroll team names button updates both names while keeping existing team colors ('teal' and 'tangerine')
+    fireEvent.click(screen.getByTestId('btn-reroll-team-names'));
+    expect(onUpdateTeam).toHaveBeenCalledTimes(2);
+    expect(onUpdateTeam.mock.calls[0]?.[0]).toBe('A');
+    expect(onUpdateTeam.mock.calls[0]?.[2]).toBe('teal');
+    expect(onUpdateTeam.mock.calls[1]?.[0]).toBe('B');
+    expect(onUpdateTeam.mock.calls[1]?.[2]).toBe('tangerine');
+    expect(onUpdateTeam.mock.calls[0]?.[1]).not.toBe(onUpdateTeam.mock.calls[1]?.[1]);
+
+    // 2. Edit & save custom house rules in Opções tab -> updates server + localStorage
+    fireEvent.click(screen.getByTestId('host-tab-options'));
+    const textarea = screen.getByTestId('input-house-rules');
+    fireEvent.change(textarea, { target: { value: 'Vale gíria\nSem diminutivo' } });
+    fireEvent.click(screen.getByTestId('btn-save-house-rules'));
+    expect(onUpdateSettings).toHaveBeenCalledWith({ houseRulesText: 'Vale gíria\nSem diminutivo' });
+    expect(window.localStorage.getItem('vibe_foco_house_rules_v1')).toBe('Vale gíria\nSem diminutivo');
+    first.unmount();
+
+    // 3. New room with default rules automatically applies saved localStorage house rules
+    const onAutoApply = vi.fn();
+    const second = render(
+      <HostLobbyControls
+        snapshot={baseSnapshot({ viewerRole: 'HOST', selfDeviceId: 'dev_1', code: 'ROOM02' })}
+        onUpdateTeam={vi.fn()}
+        onUpdateSettings={onAutoApply}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={vi.fn()}
+      />,
+    );
+    expect(onAutoApply).toHaveBeenCalledWith({ houseRulesText: 'Vale gíria\nSem diminutivo' });
+
+    // Resetting house rules restores default and clears localStorage
+    fireEvent.click(screen.getByTestId('host-tab-options'));
+    fireEvent.click(screen.getByTestId('btn-reset-house-rules'));
+    expect(window.localStorage.getItem('vibe_foco_house_rules_v1')).toBeNull();
+    second.unmount();
+
+    // 4. TvLobby renders custom rules (1 bullet per line) and hides footer when empty
+    const tvCustom = render(
+      <TvLobby
+        snapshot={baseSnapshot({
+          settings: {
+            roundDurationSeconds: 120,
+            selectedImageIds: ['img-1'],
+            showRulesReminder: true,
+            houseRulesText: 'Vale gíria\nProibido plural',
+          },
+        })}
+      />,
+    );
+    const rulesBar = screen.getByTestId('tv-lobby-house-rules');
+    expect(rulesBar).toHaveTextContent('• Vale gíria');
+    expect(rulesBar).toHaveTextContent('• Proibido plural');
+    tvCustom.unmount();
+
+    render(
+      <TvLobby
+        snapshot={baseSnapshot({
+          settings: {
+            roundDurationSeconds: 120,
+            selectedImageIds: ['img-1'],
+            showRulesReminder: true,
+            houseRulesText: '   ',
+          },
+        })}
+      />,
+    );
+    expect(screen.queryByTestId('tv-lobby-house-rules')).not.toBeInTheDocument();
+  });
 });

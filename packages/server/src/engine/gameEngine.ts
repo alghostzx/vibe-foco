@@ -1,8 +1,10 @@
 import {
   DEFAULT_DRAW_ALPHABET,
+  DEFAULT_HOUSE_RULES_TEXT,
   DEFAULT_ROUND_SECONDS,
   FULL_ALPHABET,
   groupImagesByCollection,
+  MAX_HOUSE_RULES_LENGTH,
   MAX_ROUND_SECONDS,
   MIN_ROUND_SECONDS,
   MIN_WORDS_FOR_SPEED_MVP,
@@ -85,6 +87,7 @@ export function createInitialRoomState(
       roundDurationSeconds: DEFAULT_ROUND_SECONDS,
       selectedImageIds: initialSelectedIds,
       showRulesReminder: true,
+      houseRulesText: DEFAULT_HOUSE_RULES_TEXT,
       tvImageQuality: 'auto',
       scoringMode: 'total_points',
     },
@@ -225,6 +228,7 @@ export function updateRoomSettings(
     roundDurationSeconds?: number;
     selectedImageIds?: string[];
     showRulesReminder?: boolean;
+    houseRulesText?: string;
     tvImageQuality?: TvImageQuality;
     scoringMode?: MatchScoringMode;
     tvPerformanceMode?: boolean;
@@ -256,6 +260,11 @@ export function updateRoomSettings(
   }
   if (patch.showRulesReminder !== undefined) {
     room.settings.showRulesReminder = patch.showRulesReminder;
+  }
+  if (patch.houseRulesText !== undefined) {
+    room.settings.houseRulesText = patch.houseRulesText
+      .replace(/\r\n/g, '\n')
+      .slice(0, MAX_HOUSE_RULES_LENGTH);
   }
   if (patch.tvImageQuality !== undefined) {
     room.settings.tvImageQuality = patch.tvImageQuality;

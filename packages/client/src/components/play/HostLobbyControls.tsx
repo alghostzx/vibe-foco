@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Play,
   ArrowLeftRight,
@@ -16,16 +16,22 @@ import {
   Trophy,
   Zap,
   HelpCircle,
+  Dices,
+  RotateCcw,
+  Save,
 } from 'lucide-react';
 import {
   buildImageVariantUrl,
+  DEFAULT_HOUSE_RULES_TEXT,
   getDeviceIcon,
   getTeamColor,
   groupImagesByCollection,
   MATCH_SCORING_MODE_OPTIONS,
+  MAX_HOUSE_RULES_LENGTH,
   MAX_ROUND_SECONDS,
   MAX_TEAM_NAME_LENGTH,
   MIN_ROUND_SECONDS,
+  pickTeamNamePair,
   ROUND_DURATION_PRESETS,
   TEAM_COLORS,
   TV_IMAGE_QUALITY_OPTIONS,
@@ -43,6 +49,36 @@ import {
   type HostLobbyTab,
 } from './HostLobbyTour.js';
 
+export const HOUSE_RULES_STORAGE_KEY = 'vibe_foco_house_rules_v1';
+
+function loadSavedHouseRules(): string | null {
+  try {
+    return window.localStorage.getItem(HOUSE_RULES_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveHouseRulesToStorage(text: string): void {
+  try {
+    if (text === DEFAULT_HOUSE_RULES_TEXT) {
+      window.localStorage.removeItem(HOUSE_RULES_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(HOUSE_RULES_STORAGE_KEY, text);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function clearSavedHouseRulesFromStorage(): void {
+  try {
+    window.localStorage.removeItem(HOUSE_RULES_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 interface HostLobbyControlsProps {
   snapshot: ClientRoomSnapshot;
   onUpdateTeam: (teamId: TeamId, name: string, colorId: string) => void;
@@ -50,6 +86,7 @@ interface HostLobbyControlsProps {
     roundDurationSeconds?: number;
     selectedImageIds?: string[];
     showRulesReminder?: boolean;
+    houseRulesText?: string;
     tvImageQuality?: TvImageQuality;
     scoringMode?: MatchScoringMode;
     tvPerformanceMode?: boolean;
@@ -69,10 +106,69 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
 }) => {
   const [nameA, setNameA] = useState(snapshot.teams.A.name);
   const [nameB, setNameB] = useState(snapshot.teams.B.name);
+  const serverHouseRules = snapshot.settings.houseRulesText ?? DEFAULT_HOUSE_RULES_TEXT;
+  const [houseRulesDraft, setHouseRulesDraft] = useState(serverHouseRules);
+  const [rulesSavedFlash, setRulesSavedFlash] = useState(false);
+  const autoAppliedRulesRoomRef = useRef<string | null>(null);
   const [tab, setTab] = useState<HostLobbyTab>('teams');
   const [tourStep, setTourStep] = useState<number | null>(() =>
     hasSeenHostLobbyTour() ? null : 0,
   );
+
+  // Keep team name inputs synced if updated externally or via reroll
+  useEffect(() => {
+    setNameA(snapshot.teams.A.name);
+  }, [snapshot.teams.A.name]);
+
+  useEffect(() => {
+    setNameB(snapshot.teams.B.name);
+  }, [snapshot.teams.B.name]);
+
+  // Keep house rules textarea synced with room state
+  useEffect(() => {
+    setHouseRulesDraft(serverHouseRules);
+  }, [serverHouseRules]);
+
+  // Auto-apply saved house rules from this Host's device ONLY if the room still has default rules
+  useEffect(() => {
+    if (autoAppliedRulesRoomRef.current === snapshot.code) return;
+    autoAppliedRulesRoomRef.current = snapshot.code;
+    const saved = loadSavedHouseRules();
+    if (saved === null || saved === DEFAULT_HOUSE_RULES_TEXT) return;
+    const roomStillDefault =
+      snapshot.settings.houseRulesText === undefined ||
+      snapshot.settings.houseRulesText === DEFAULT_HOUSE_RULES_TEXT;
+    if (roomStillDefault) {
+      setHouseRulesDraft(saved);
+      onUpdateSettings({ houseRulesText: saved });
+    }
+  }, [snapshot.code, snapshot.settings.houseRulesText, onUpdateSettings]);
+
+  const commitHouseRules = (nextText: string) => {
+    const normalized = nextText.replace(/\r\n/g, '\n').slice(0, MAX_HOUSE_RULES_LENGTH);
+    setHouseRulesDraft(normalized);
+    saveHouseRulesToStorage(normalized);
+    if (normalized !== serverHouseRules) {
+      onUpdateSettings({ houseRulesText: normalized });
+      setRulesSavedFlash(true);
+      window.setTimeout(() => setRulesSavedFlash(false), 1500);
+    }
+  };
+
+  const handleResetHouseRules = () => {
+    clearSavedHouseRulesFromStorage();
+    setHouseRulesDraft(DEFAULT_HOUSE_RULES_TEXT);
+    onUpdateSettings({ houseRulesText: DEFAULT_HOUSE_RULES_TEXT });
+    setRulesSavedFlash(false);
+  };
+
+  const handleRerollTeamNames = () => {
+    const pair = pickTeamNamePair();
+    setNameA(pair.teamA);
+    setNameB(pair.teamB);
+    onUpdateTeam('A', pair.teamA, snapshot.teams.A.colorId);
+    onUpdateTeam('B', pair.teamB, snapshot.teams.B.colorId);
+  };
 
   const isTourActive = tourStep !== null;
   const activeTourSpec = tourStep !== null ? HOST_TOUR_STEPS[tourStep] ?? null : null;
@@ -239,6 +335,21 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
 
       {tab === 'teams' && (
         <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="text-xs font-bold text-cream/75">
+              Nomes & Cores das Equipes
+            </span>
+            <button
+              type="button"
+              data-testid="btn-reroll-team-names"
+              onClick={handleRerollTeamNames}
+              className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-brand-magenta/25 hover:bg-brand-magenta/40 border border-brand-magenta/55 px-3 py-1.5 text-xs font-bold text-pink-100 transition"
+            >
+              <Dices className="w-3.5 h-3.5" />
+              Sortear nomes
+            </button>
+          </div>
+
           {/* Edit Teams */}
           {(['A', 'B'] as const).map((tid) => {
             const team = snapshot.teams[tid];
@@ -418,17 +529,66 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
             </p>
           </div>
 
-          <label className="flex items-center justify-between gap-3 rounded-xl bg-plum-950/70 p-3 border border-white/10 cursor-pointer">
-            <span className="text-xs font-bold text-cream">
-              Exibir cola de regras combinadas no lobby da TV
-            </span>
-            <input
-              type="checkbox"
-              checked={snapshot.settings.showRulesReminder}
-              onChange={(e) => onUpdateSettings({ showRulesReminder: e.target.checked })}
-              className="w-5 h-5 accent-brand-gold"
-            />
-          </label>
+          <div className="space-y-2.5 pt-1 border-t border-white/10">
+            <label className="flex items-center justify-between gap-3 rounded-xl bg-plum-950/70 p-3 border border-white/10 cursor-pointer">
+              <span className="text-xs font-bold text-cream">
+                Exibir cola de regras combinadas no lobby da TV
+              </span>
+              <input
+                type="checkbox"
+                checked={snapshot.settings.showRulesReminder}
+                onChange={(e) => onUpdateSettings({ showRulesReminder: e.target.checked })}
+                className="w-5 h-5 accent-brand-gold"
+              />
+            </label>
+
+            {snapshot.settings.showRulesReminder && (
+              <div className="rounded-xl bg-plum-950/60 p-3 border border-white/10 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="host-house-rules-input"
+                    className="text-[11px] font-bold text-cream/85"
+                  >
+                    Regras da casa (1 por linha na TV)
+                  </label>
+                  <span className="text-[10px] font-bold text-cream/55 tabular-nums">
+                    {houseRulesDraft.length}/{MAX_HOUSE_RULES_LENGTH}
+                  </span>
+                </div>
+                <textarea
+                  id="host-house-rules-input"
+                  data-testid="input-house-rules"
+                  rows={4}
+                  maxLength={MAX_HOUSE_RULES_LENGTH}
+                  value={houseRulesDraft}
+                  onChange={(e) => setHouseRulesDraft(e.target.value)}
+                  onBlur={() => commitHouseRules(houseRulesDraft)}
+                  placeholder="Digite 1 regra por linha..."
+                  className="w-full rounded-xl bg-plum-950/90 border border-white/20 px-3 py-2 text-xs font-semibold text-cream placeholder:text-cream/35 focus:outline-none focus:border-brand-gold resize-y"
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    data-testid="btn-reset-house-rules"
+                    onClick={handleResetHouseRules}
+                    className="cursor-pointer inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1.5 text-[11px] font-bold text-cream/80 transition"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Restaurar padrão
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="btn-save-house-rules"
+                    onClick={() => commitHouseRules(houseRulesDraft)}
+                    className="cursor-pointer inline-flex items-center gap-1 rounded-lg bg-brand-teal hover:bg-cyan-500 px-3 py-1.5 text-[11px] font-bold text-white transition"
+                  >
+                    <Save className="w-3 h-3" />
+                    {rulesSavedFlash ? 'Salvo!' : 'Salvar regras'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* TV Image Quality / Downsample Profile (keeps TV 100% passive) */}
           <div className="space-y-2 pt-1 border-t border-white/10">

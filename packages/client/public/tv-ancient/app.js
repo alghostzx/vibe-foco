@@ -887,6 +887,17 @@
       else peopleB += snap.devices[i].playerNames.length;
     }
 
+    var rawRules =
+      snap.settings.houseRulesText === undefined
+        ? 'Plural, diminutivo/aumentativo e gírias são combinados entre vocês\nAcentos e hífens são normalizados automaticamente\nPalavras iguais nas duas equipes se aniquilam (0 pt)!'
+        : String(snap.settings.houseRulesText);
+    var ruleParts = rawRules.replace(/\r\n/g, '\n').split('\n');
+    var cleanRules = [];
+    for (var ri = 0; ri < ruleParts.length; ri++) {
+      var trimmedRule = ruleParts[ri].replace(/^[•\-*]\s*/, '').trim();
+      if (trimmedRule) cleanRules.push(escapeHtml(trimmedRule));
+    }
+
     var html =
       '<div class="viewport-screen">' +
       '<div class="lobby-header">' +
@@ -921,8 +932,8 @@
       '<div class="device-list">' + renderTeamDevicesHtml(snap, 'B') + '</div>' +
       '</div>' +
       '</div>' +
-      (snap.settings.showRulesReminder
-        ? '<div class="card rules-bar">📋 Regras combinadas: só valem palavras começando com a letra sorteada • palavras iguais entre equipes se anulam • anfitrião ⭐ conduz a partida pelo celular.</div>'
+      (snap.settings.showRulesReminder && cleanRules.length > 0
+        ? '<div class="card rules-bar">📋 Combinado da Sala: ' + cleanRules.join(' • ') + '</div>'
         : '') +
       '</div>';
 

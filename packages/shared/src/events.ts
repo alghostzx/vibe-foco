@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   DEVICE_ICONS,
   FULL_ALPHABET,
+  MAX_HOUSE_RULES_LENGTH,
   MAX_PLAYER_NAME_LENGTH,
   MAX_PLAYERS_PER_DEVICE,
   MAX_ROUND_SECONDS,
@@ -67,6 +68,7 @@ export const UpdateSettingsPayloadSchema = z.object({
     .optional(),
   selectedImageIds: z.array(z.string().min(1).max(128)).optional(),
   showRulesReminder: z.boolean().optional(),
+  houseRulesText: z.string().max(MAX_HOUSE_RULES_LENGTH).optional(),
   tvImageQuality: z.enum(['auto', 'eco', 'hd', 'uhd', 'original']).optional(),
   scoringMode: z.enum(['total_points', 'round_wins']).optional(),
   tvPerformanceMode: z.boolean().optional(),

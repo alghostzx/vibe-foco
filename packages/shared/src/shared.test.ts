@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   COOL_TEAM_NAMES,
   DEFAULT_DRAW_ALPHABET,
+  DEFAULT_HOUSE_RULES_LINES,
+  DEFAULT_HOUSE_RULES_TEXT,
   DEVICE_ICONS,
   FULL_ALPHABET,
   getDeviceIcon,
@@ -11,8 +13,11 @@ import {
   JoinRoomPayloadSchema,
   LOOSE_IMAGES_COLLECTION_ID,
   LOOSE_IMAGES_COLLECTION_NAME,
+  MAX_HOUSE_RULES_LENGTH,
   MAX_TEAM_NAME_LENGTH,
+  parseHouseRulesLines,
   pickInitialTeamsConfig,
+  pickTeamNamePair,
   REVIEW_EMOTES,
   ROOM_CODE_ALPHABET,
   SendEmotePayloadSchema,
@@ -133,6 +138,21 @@ describe('@vibe-foco/shared — Collections, Constants & Event Schemas', () => {
     expect(UpdateSettingsPayloadSchema.safeParse({ scoringMode: 'total_points' }).success).toBe(true);
     expect(UpdateSettingsPayloadSchema.safeParse({ scoringMode: 'round_wins' }).success).toBe(true);
     expect(UpdateSettingsPayloadSchema.safeParse({ scoringMode: 'invalid_mode' }).success).toBe(false);
+    expect(UpdateSettingsPayloadSchema.safeParse({ houseRulesText: 'Vale gíria\nSem diminutivo' }).success).toBe(true);
+    expect(
+      UpdateSettingsPayloadSchema.safeParse({
+        houseRulesText: 'a'.repeat(MAX_HOUSE_RULES_LENGTH + 1),
+      }).success,
+    ).toBe(false);
+
+    expect(parseHouseRulesLines(undefined)).toEqual([...DEFAULT_HOUSE_RULES_LINES]);
+    expect(parseHouseRulesLines('')).toEqual([]);
+    expect(parseHouseRulesLines('• Regra 1\n- Regra 2\n\n  Regra 3  ')).toEqual([
+      'Regra 1',
+      'Regra 2',
+      'Regra 3',
+    ]);
+    expect(DEFAULT_HOUSE_RULES_TEXT.length).toBeLessThanOrEqual(MAX_HOUSE_RULES_LENGTH);
 
     expect(SubmitWordPayloadSchema.safeParse({ text: 'abacaxi', typingDurationMs: 450 }).success).toBe(true);
     expect(SubmitWordPayloadSchema.safeParse({ text: '', typingDurationMs: 450 }).success).toBe(false);
@@ -163,37 +183,54 @@ describe('@vibe-foco/shared — Collections, Constants & Event Schemas', () => {
     expect(SendEmotePayloadSchema.safeParse({ emoteId: 'nope' }).success).toBe(false);
   });
 
-  it('generates randomized distinct initial team colors and matched cool-or-silly team names', () => {
+  it('generates randomized distinct initial team colors and hybrid PT-BR matched cool-or-silly team names with zero component overlap', () => {
     for (const name of [...COOL_TEAM_NAMES, ...SILLY_TEAM_NAMES]) {
       expect(name.length).toBeGreaterThan(0);
       expect(name.length).toBeLessThanOrEqual(MAX_TEAM_NAME_LENGTH);
     }
 
     const validColorIds = new Set(TEAM_COLORS.map((c) => c.id));
-    const coolSet = new Set(COOL_TEAM_NAMES);
-    const sillySet = new Set(SILLY_TEAM_NAMES);
+    const tokensOf = (s: string) =>
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((t) => t.length >= 4);
 
-    // Sample 40 random draws to verify distinctness and vibe consistency (never mixed!)
+    // Sample 120 random draws to verify distinctness, max length, high variety, and zero noun/modifier overlap
+    const uniqueGenerated = new Set<string>();
     let sawCool = false;
     let sawSilly = false;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 120; i++) {
       const picked = pickInitialTeamsConfig();
       expect(picked.teamA.colorId).not.toBe(picked.teamB.colorId);
       expect(validColorIds.has(picked.teamA.colorId)).toBe(true);
       expect(validColorIds.has(picked.teamB.colorId)).toBe(true);
       expect(picked.teamA.name).not.toBe(picked.teamB.name);
+      expect(picked.teamA.name.length).toBeLessThanOrEqual(MAX_TEAM_NAME_LENGTH);
+      expect(picked.teamB.name.length).toBeLessThanOrEqual(MAX_TEAM_NAME_LENGTH);
 
-      if (picked.vibe === 'cool') {
-        sawCool = true;
-        expect(coolSet.has(picked.teamA.name)).toBe(true);
-        expect(coolSet.has(picked.teamB.name)).toBe(true);
-      } else {
-        sawSilly = true;
-        expect(sillySet.has(picked.teamA.name)).toBe(true);
-        expect(sillySet.has(picked.teamB.name)).toBe(true);
+      const tokA = new Set(tokensOf(picked.teamA.name));
+      for (const tok of tokensOf(picked.teamB.name)) {
+        expect(tokA.has(tok)).toBe(false);
       }
+
+      uniqueGenerated.add(picked.teamA.name);
+      uniqueGenerated.add(picked.teamB.name);
+      if (picked.vibe === 'cool') sawCool = true;
+      else sawSilly = true;
     }
+
     expect(sawCool).toBe(true);
     expect(sawSilly).toBe(true);
+    // Hybrid combinatorial generator produces far more than the original 36 curated names
+    expect(uniqueGenerated.size).toBeGreaterThan(80);
+
+    // Forced vibe never mixes cool and silly pools
+    const coolPair = pickTeamNamePair(Math.random, 'cool');
+    expect(coolPair.vibe).toBe('cool');
+    const sillyPair = pickTeamNamePair(Math.random, 'silly');
+    expect(sillyPair.vibe).toBe('silly');
   });
 });

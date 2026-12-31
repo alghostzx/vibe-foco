@@ -1,12 +1,12 @@
 # Guia de Testes Automatizados — Vibe-Foco
 
-O projeto possui 3 camadas complementares de testes automatizados (**18 suítes Vitest com 93 testes** + **3 suítes Playwright E2E**), executadas localmente e no CI (`.github/workflows/ci-publish.yml`, que ignora alterações somente de documentação via `paths-ignore`).
+O projeto possui 3 camadas complementares de testes automatizados (**18 suítes Vitest com 94 testes** + **3 suítes Playwright E2E**), executadas localmente e no CI (`.github/workflows/ci-publish.yml`, que ignora alterações somente de documentação via `paths-ignore`).
 
 ## 1. Testes Unitários (`Vitest`)
 
 ### Pacote Compartilhado (`packages/shared`)
 - **`packages/shared/src/word.test.ts`**: normalização NFD/acentos/hífens/espaços, validação da letra inicial, limite de 25 caracteres, rejeição de caracteres inválidos/XSS, códigos de sala alfanuméricos sem ambiguidade (`0/O/1/I/L`) e alfabeto sem `K/W/Y`.
-- **`packages/shared/src/shared.test.ts`**: esquemas Zod de payloads Socket.IO, sorteio coerente de nomes/cores iniciais aleatórias (`pickInitialTeamsConfig`), agrupamento de imagens em coleções e helpers de variantes (`buildImageVariantUrl`).
+- **`packages/shared/src/shared.test.ts`**: esquemas Zod de payloads Socket.IO (incluindo `houseRulesText`), `parseHouseRulesLines`, gerador híbrido PT-BR de nomes/cores iniciais (`pickTeamNamePair` / `pickInitialTeamsConfig` com concordância e zero sobreposição de componentes), agrupamento de imagens em coleções e helpers de variantes (`buildImageVariantUrl`).
 
 ### Servidor (`packages/server`)
 - **`packages/server/src/engine/gameEngine.test.ts`**: máquina de estados completa (FSM), permissões de anfitrião, bloqueio de *late join*, adoção órfã + *Forçar Retomada*, preservação de timer na pausa, projeção segura de estado na pausa/rodada, deduplicação na mesma equipe, limite de 1 palavra no *grace time*, apuração alternada, remoção de duplicata pós-correção, *Final Touches*, aniquilação de antimatéria, modos de placar (`total_points` vs `round_wins`), persistência de `tvPerformanceMode`, cálculo de CPS/MVPs e reinício preservando sessões.
