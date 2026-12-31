@@ -1,3 +1,18 @@
+export const ALL_TEAM_IDS = ['A', 'B', 'C', 'D'] as const;
+export const MIN_TEAMS = 2;
+export const MAX_TEAMS = 4;
+
+export function getActiveTeamIds(source?: { activeTeamIds?: readonly ('A' | 'B' | 'C' | 'D')[] } | null): ('A' | 'B' | 'C' | 'D')[] {
+  const raw = source?.activeTeamIds;
+  if (Array.isArray(raw) && raw.length >= MIN_TEAMS) {
+    const valid = raw.filter(
+      (id): id is 'A' | 'B' | 'C' | 'D' => id === 'A' || id === 'B' || id === 'C' || id === 'D',
+    );
+    if (valid.length >= MIN_TEAMS) return [...valid];
+  }
+  return ['A', 'B'];
+}
+
 export const ROOM_CODE_LENGTH = 6;
 /** Ambiguity-free alphanumeric alphabet (excludes 0/O, 1/I/L) */
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -698,6 +713,80 @@ export function pickInitialTeamsConfig(rng: () => number = Math.random): {
     vibe: names.vibe,
     teamA: { name: names.teamA, colorId: colorA.id },
     teamB: { name: names.teamB, colorId: colorB.id },
+  };
+}
+
+/**
+ * Infers whether existing team names belong to the 'cool' or 'silly' vibe (useful after a Host
+ * rerolls names in Lobby), falling back to the room's stored vibe.
+ */
+export function inferTeamNameVibe(
+  existingNames: readonly string[],
+  fallback: TeamNameVibe = 'cool',
+): TeamNameVibe {
+  const coolSet = new Set(COOL_TEAM_NAMES.map((n) => n.toLowerCase()));
+  const sillySet = new Set(SILLY_TEAM_NAMES.map((n) => n.toLowerCase()));
+  const coolCores = new Set(COOL_NAME_CORES.map((c) => c.text.toLowerCase()));
+  const sillyCores = new Set(SILLY_NAME_CORES.map((c) => c.text.toLowerCase()));
+
+  let coolScore = 0;
+  let sillyScore = 0;
+  for (const raw of existingNames) {
+    const lower = raw.trim().toLowerCase();
+    if (coolSet.has(lower)) coolScore += 2;
+    if (sillySet.has(lower)) sillyScore += 2;
+    for (const c of coolCores) {
+      if (lower.startsWith(`${c} `)) coolScore += 1;
+    }
+    for (const s of sillyCores) {
+      if (lower.startsWith(`${s} `)) sillyScore += 1;
+    }
+  }
+  if (sillyScore > coolScore) return 'silly';
+  if (coolScore > sillyScore) return 'cool';
+  return fallback;
+}
+
+/**
+ * Picks a fresh random color (unused by existing teams) and a random team name matching the
+ * room's vibe ('cool' or 'silly') without repeating words from existing teams.
+ */
+export function pickAdditionalTeamConfig(
+  vibe: TeamNameVibe,
+  existingNames: readonly string[],
+  existingColorIds: readonly string[],
+  rng: () => number = Math.random,
+): { name: string; colorId: string } {
+  const blockedTokens = new Set<string>();
+  const existingLower = new Set<string>();
+  for (const name of existingNames) {
+    existingLower.add(name.trim().toLowerCase());
+    for (const tok of extractNameTokens(name)) {
+      blockedTokens.add(tok);
+    }
+  }
+
+  let pickedName = '';
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const generated = generateHybridTeamName(vibe, rng, new Set(), new Set(), blockedTokens);
+    if (!existingLower.has(generated.name.trim().toLowerCase())) {
+      pickedName = generated.name;
+      break;
+    }
+  }
+  if (!pickedName) {
+    const curated = vibe === 'cool' ? COOL_TEAM_NAMES : SILLY_TEAM_NAMES;
+    const unused = curated.filter((n) => !existingLower.has(n.trim().toLowerCase()));
+    pickedName = unused.length > 0 ? pickOne(unused, rng) : pickOne(curated, rng);
+  }
+
+  const usedColors = new Set(existingColorIds);
+  const availableColors = TEAM_COLORS.filter((c) => !usedColors.has(c.id));
+  const chosenColor = availableColors.length > 0 ? pickOne(availableColors, rng) : pickOne(TEAM_COLORS, rng);
+
+  return {
+    name: pickedName,
+    colorId: chosenColor.id,
   };
 }
 

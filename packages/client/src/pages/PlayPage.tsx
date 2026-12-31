@@ -15,6 +15,7 @@ import {
 import {
   buildImageVariantUrl,
   FULL_ALPHABET,
+  getActiveTeamIds,
   getDeviceIcon,
   getTeamColor,
   IMAGE_VARIANT_LABELS,
@@ -248,7 +249,7 @@ export const PlayPage: React.FC = () => {
 
   const isHost = snapshot.hostDeviceId === selfDevice.id;
   const socket = socketRef.current!;
-  const myTeam = snapshot.teams[selfDevice.teamId];
+  const myTeam = snapshot.teams[selfDevice.teamId] ?? snapshot.teams.A;
   const myPalette = getTeamColor(myTeam.colorId);
   const myIcon = getDeviceIcon(selfDevice.iconId);
 
@@ -437,6 +438,8 @@ export const PlayPage: React.FC = () => {
                 onUpdateTeam={(teamId, name, colorId) =>
                   socket.emit('host:updateTeam', { teamId, name, colorId }, reportActionError)
                 }
+                onAddTeam={() => socket.emit('host:addTeam', reportActionError)}
+                onRemoveTeam={() => socket.emit('host:removeTeam', reportActionError)}
                 onUpdateSettings={(patch) =>
                   socket.emit('host:updateSettings', patch, reportActionError)
                 }
@@ -673,44 +676,39 @@ export const PlayPage: React.FC = () => {
         {/* INTER ROUND */}
         {snapshot.phase === 'INTER_ROUND' && (() => {
           const isRoundWins = (snapshot.settings.scoringMode ?? 'total_points') === 'round_wins';
+          const activeTeamIds = getActiveTeamIds(snapshot);
           return (
           <div className="party-card rounded-3xl p-6 space-y-4 text-center">
             <h1 className="font-display text-2xl font-bold text-cream">Entre Rodadas</h1>
             <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-2xl bg-plum-950/70 p-3">
-                <div className="text-xs text-cream/65 font-bold truncate">
-                  {snapshot.teams.A.name}
-                </div>
-                <div className="font-display text-3xl font-bold text-cream">
-                  {snapshot.teams.A.score}
-                </div>
-                <div className="text-[10px] uppercase tracking-wider font-bold text-cream/55">
-                  {isRoundWins
-                    ? snapshot.teams.A.score === 1
-                      ? 'vitória'
-                      : 'vitórias'
-                    : snapshot.teams.A.score === 1
-                      ? 'ponto'
-                      : 'pontos'}
-                </div>
-              </div>
-              <div className="rounded-2xl bg-plum-950/70 p-3">
-                <div className="text-xs text-cream/65 font-bold truncate">
-                  {snapshot.teams.B.name}
-                </div>
-                <div className="font-display text-3xl font-bold text-cream">
-                  {snapshot.teams.B.score}
-                </div>
-                <div className="text-[10px] uppercase tracking-wider font-bold text-cream/55">
-                  {isRoundWins
-                    ? snapshot.teams.B.score === 1
-                      ? 'vitória'
-                      : 'vitórias'
-                    : snapshot.teams.B.score === 1
-                      ? 'ponto'
-                      : 'pontos'}
-                </div>
-              </div>
+              {activeTeamIds.map((tid) => {
+                const team = snapshot.teams[tid];
+                if (!team) return null;
+                const pal = getTeamColor(team.colorId);
+                return (
+                  <div
+                    key={tid}
+                    className="rounded-2xl bg-plum-950/70 p-3 border"
+                    style={{ borderColor: `${pal.primary}55` }}
+                  >
+                    <div className="text-xs font-bold truncate" style={{ color: pal.secondary }}>
+                      {team.name}
+                    </div>
+                    <div className="font-display text-3xl font-bold text-cream">
+                      {team.score}
+                    </div>
+                    <div className="text-[10px] uppercase tracking-wider font-bold text-cream/55">
+                      {isRoundWins
+                        ? team.score === 1
+                          ? 'vitória'
+                          : 'vitórias'
+                        : team.score === 1
+                          ? 'ponto'
+                          : 'pontos'}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             {isHost ? (

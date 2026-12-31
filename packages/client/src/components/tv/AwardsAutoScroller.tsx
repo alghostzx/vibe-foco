@@ -3,13 +3,16 @@ import { motion } from 'framer-motion';
 import { Sparkles, Award } from 'lucide-react';
 import {
   getDeviceIcon,
+  getTeamColor,
   type AwardItem,
   type AwardTone,
+  type RoomTeamsMap,
 } from '@vibe-foco/shared';
 
 interface AwardsAutoScrollerProps {
   awards: AwardItem[];
   heading: string;
+  teams?: RoomTeamsMap;
   /** Initial pause before starting auto-scroll so everyone celebrates the MVPs first */
   initialPauseMs?: number;
   /** Seconds per award card during the continuous smooth scroll */
@@ -73,10 +76,14 @@ const TONE_STYLES: Record<
 
 const AwardCard: React.FC<{
   award: AwardItem;
+  teams?: RoomTeamsMap;
   isClone?: boolean;
   cardWidthClass: string;
-}> = ({ award, isClone = false, cardWidthClass }) => {
+}> = ({ award, teams, isClone = false, cardWidthClass }) => {
   const tone = TONE_STYLES[award.tone] ?? TONE_STYLES.gold;
+  const isTeamGrouped = award.id === 'round_mvps' || award.winners.some((w) => Boolean(w.metricLabel));
+  const maxVisibleWinners = isTeamGrouped ? 4 : 2;
+  const useTwoColWinners = isTeamGrouped && award.winners.length >= 3;
 
   return (
     <div
@@ -110,14 +117,32 @@ const AwardCard: React.FC<{
         </div>
       )}
 
-      <div className="space-y-1">
-        {award.winners.slice(0, 2).map((w) => {
+      <div className={useTwoColWinners ? 'grid grid-cols-2 gap-1.5' : 'space-y-1'}>
+        {award.winners.slice(0, maxVisibleWinners).map((w) => {
           const icon = getDeviceIcon(w.iconId);
           const partnerIcon = w.partner ? getDeviceIcon(w.partner.iconId) : null;
+          const teamCfg = teams?.[w.teamId];
+          const teamPal = teamCfg ? getTeamColor(teamCfg.colorId) : null;
+          const rowStyle =
+            isTeamGrouped && teamPal
+              ? {
+                  backgroundColor: `${teamPal.primary}28`,
+                  borderColor: `${teamPal.primary}aa`,
+                }
+              : undefined;
           return (
             <div
-              key={w.partner ? `${w.deviceId}-${w.partner.deviceId}` : w.deviceId}
-              className="flex items-center justify-between gap-2 rounded-xl bg-plum-950/75 px-3 py-1.5 border border-white/10"
+              key={
+                w.partner
+                  ? `${w.deviceId}-${w.partner.deviceId}`
+                  : isTeamGrouped
+                    ? `${w.teamId}-${w.deviceId}`
+                    : w.deviceId
+              }
+              style={rowStyle}
+              className={`flex items-center justify-between gap-1.5 rounded-xl border ${
+                useTwoColWinners ? 'px-2 py-1' : 'px-3 py-1.5'
+              } ${rowStyle ? '' : 'bg-plum-950/75 border-white/10'}`}
             >
               {w.partner && partnerIcon ? (
                 <div className="flex items-center gap-1.5 min-w-0 w-full justify-between text-xs xl:text-sm font-display font-bold text-cream">
@@ -132,19 +157,39 @@ const AwardCard: React.FC<{
                   </span>
                 </div>
               ) : (
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-xl leading-none shrink-0">{icon.emoji}</span>
-                  <span className="font-display font-bold text-sm xl:text-base text-cream truncate">
-                    {w.playerNames.join(' & ')}
-                  </span>
-                </div>
+                <>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className={`${useTwoColWinners ? 'text-base' : 'text-xl'} leading-none shrink-0`}>
+                      {icon.emoji}
+                    </span>
+                    <span
+                      className={`font-display font-bold ${
+                        useTwoColWinners ? 'text-xs xl:text-sm' : 'text-sm xl:text-base'
+                      } text-cream truncate`}
+                    >
+                      {w.playerNames.join(' & ')}
+                    </span>
+                  </div>
+                  {w.metricLabel && (
+                    <span
+                      className="rounded-full px-1.5 py-0.5 font-display text-[10px] xl:text-xs font-bold shrink-0"
+                      style={
+                        teamPal
+                          ? { backgroundColor: teamPal.primary, color: teamPal.textOnPrimary }
+                          : undefined
+                      }
+                    >
+                      {w.metricLabel}
+                    </span>
+                  )}
+                </>
               )}
             </div>
           );
         })}
-        {award.winners.length > 2 && (
-          <div className="text-[0.6875rem] font-bold text-cream/55 text-center leading-tight">
-            +{award.winners.length - 2} empatado(s)
+        {award.winners.length > maxVisibleWinners && (
+          <div className="text-[0.6875rem] font-bold text-cream/55 text-center leading-tight col-span-full">
+            +{award.winners.length - maxVisibleWinners} empatado(s)
           </div>
         )}
       </div>
@@ -155,6 +200,7 @@ const AwardCard: React.FC<{
 export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
   awards,
   heading,
+  teams,
   initialPauseMs = 5500,
   secondsPerCard = 5,
   visibleSlots = 2,
@@ -247,7 +293,7 @@ export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
           } gap-4`}
         >
           {visiblePagedAwards.map((award) => (
-            <AwardCard key={award.id} award={award} cardWidthClass="w-full" />
+            <AwardCard key={award.id} award={award} teams={teams} cardWidthClass="w-full" />
           ))}
         </div>
       ) : (
@@ -268,6 +314,7 @@ export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
                 <AwardCard
                   key={award.id}
                   award={award}
+                  teams={teams}
                   cardWidthClass={cardWidthClass}
                 />
               ))}
@@ -280,6 +327,7 @@ export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
                   <AwardCard
                     key={`clone-${award.id}`}
                     award={award}
+                    teams={teams}
                     isClone
                     cardWidthClass={cardWidthClass}
                   />

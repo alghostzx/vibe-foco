@@ -33,6 +33,7 @@ import {
 } from '@vibe-foco/shared';
 import type { ServerConfig } from '../config.js';
 import {
+  addRoomTeam,
   adoptExistingDevice,
   endMatch,
   EngineError,
@@ -46,6 +47,7 @@ import {
   prepareNextRound,
   projectRoomSnapshot,
   recordReviewEmote,
+  removeRoomTeam,
   resolveTriagePair,
   restartRoomToLobby,
   reviewCurrentWord,
@@ -415,6 +417,28 @@ export function attachSocketGateway(
         updateTeamConfig(room, deviceId, parsed.data);
         roomManager.notifyUpdate(room.code);
         ack?.({ ok: true });
+      } catch (err) {
+        handleError(err, ack);
+      }
+    });
+
+    socket.on('host:addTeam', (ack) => {
+      try {
+        const { room, deviceId } = requireBoundRoom();
+        const teamId = addRoomTeam(room, deviceId);
+        roomManager.notifyUpdate(room.code);
+        ack?.({ ok: true, teamId });
+      } catch (err) {
+        handleError(err, ack);
+      }
+    });
+
+    socket.on('host:removeTeam', (ack) => {
+      try {
+        const { room, deviceId } = requireBoundRoom();
+        const removedTeamId = removeRoomTeam(room, deviceId);
+        roomManager.notifyUpdate(room.code);
+        ack?.({ ok: true, removedTeamId });
       } catch (err) {
         handleError(err, ack);
       }

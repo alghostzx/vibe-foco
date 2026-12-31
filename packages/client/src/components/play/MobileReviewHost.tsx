@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, X, Pencil, Sparkles, Play, Link2, ListChecks, Clock, Scale } from 'lucide-react';
 import {
+  getActiveTeamIds,
   getTeamColor,
   MAX_WORD_LENGTH,
   validateWordSubmission,
@@ -45,21 +46,21 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
 
   const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
+  const activeTeamIds = getActiveTeamIds(snapshot);
+  const getTeamWords = (tid: TeamId): SubmittedWord[] => {
+    if (!round) return [];
+    return round.wordsByTeam?.[tid] ?? (tid === 'A' ? round.wordsA : tid === 'B' ? round.wordsB : []);
+  };
   const isTriage = snapshot.phase === 'TRIAGE';
   const isFinalTouches = snapshot.phase === 'FINAL_TOUCHES';
   const isVotingMode = Boolean(snapshot.settings.votingModeEnabled);
   const triagePair = isTriage ? round?.triagePair ?? null : null;
   const cursor = round?.reviewCursor ?? null;
-  const activeTeamId = cursor ? cursor.teamOrder[cursor.teamIndex] : null;
-  const activeList =
-    round && activeTeamId === 'A'
-      ? round.wordsA
-      : round && activeTeamId === 'B'
-        ? round.wordsB
-        : [];
+  const activeTeamId = cursor ? cursor.teamOrder[cursor.teamIndex] ?? null : null;
+  const activeList = activeTeamId ? getTeamWords(activeTeamId) : [];
   const currentWord = cursor ? activeList[cursor.wordIndex] ?? null : null;
 
-  const allWords = round ? [...round.wordsA, ...round.wordsB] : [];
+  const allWords = round ? activeTeamIds.flatMap((tid) => getTeamWords(tid)) : [];
   const triageWordA = triagePair
     ? allWords.find((w) => w.id === triagePair.wordAId) ?? null
     : null;
@@ -184,7 +185,8 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
     );
   };
 
-  const visibleTeams: TeamId[] = listFilter === 'ALL' ? ['A', 'B'] : [listFilter];
+  const visibleTeams: TeamId[] =
+    listFilter === 'ALL' || !activeTeamIds.includes(listFilter) ? activeTeamIds : [listFilter];
 
   return (
     <div
@@ -233,7 +235,7 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
                 {triagePair.kind === 'SAME_TEAM'
                   ? isVotingMode
                     ? 'Mesma equipe (Anônimo)'
-                    : `Mesma equipe • ${snapshot.teams[triagePair.teamA].name}`
+                    : `Mesma equipe • ${snapshot.teams[triagePair.teamA]?.name ?? triagePair.teamA}`
                   : 'Equipes opostas'}
               </span>
               <span className="rounded-full bg-white/10 px-2 py-0.5 text-cyan-200">
@@ -250,14 +252,14 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
                 style={{
                   backgroundColor: isVotingMode
                     ? 'rgba(76, 29, 149, 0.45)'
-                    : `${getTeamColor(snapshot.teams[triagePair.teamA].colorId).primary}24`,
+                    : `${getTeamColor((snapshot.teams[triagePair.teamA] ?? snapshot.teams.A).colorId).primary}24`,
                   borderColor: isVotingMode
                     ? 'rgba(250, 204, 21, 0.45)'
-                    : getTeamColor(snapshot.teams[triagePair.teamA].colorId).primary,
+                    : getTeamColor((snapshot.teams[triagePair.teamA] ?? snapshot.teams.A).colorId).primary,
                 }}
               >
                 <div className="text-[10px] font-bold text-cream/70 truncate">
-                  {isVotingMode ? 'Palavra 1' : snapshot.teams[triagePair.teamA].name}
+                  {isVotingMode ? 'Palavra 1' : (snapshot.teams[triagePair.teamA]?.name ?? triagePair.teamA)}
                 </div>
                 <AutoFitWord
                   text={displayTriageFirst.displayText}
@@ -269,14 +271,14 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
                 style={{
                   backgroundColor: isVotingMode
                     ? 'rgba(76, 29, 149, 0.45)'
-                    : `${getTeamColor(snapshot.teams[triagePair.teamB].colorId).primary}24`,
+                    : `${getTeamColor((snapshot.teams[triagePair.teamB] ?? snapshot.teams.B).colorId).primary}24`,
                   borderColor: isVotingMode
                     ? 'rgba(250, 204, 21, 0.45)'
-                    : getTeamColor(snapshot.teams[triagePair.teamB].colorId).primary,
+                    : getTeamColor((snapshot.teams[triagePair.teamB] ?? snapshot.teams.B).colorId).primary,
                 }}
               >
                 <div className="text-[10px] font-bold text-cream/70 truncate">
-                  {isVotingMode ? 'Palavra 2' : snapshot.teams[triagePair.teamB].name}
+                  {isVotingMode ? 'Palavra 2' : (snapshot.teams[triagePair.teamB]?.name ?? triagePair.teamB)}
                 </div>
                 <AutoFitWord
                   text={displayTriageSecond.displayText}
@@ -351,12 +353,12 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
           <div
             className="rounded-2xl p-3.5 text-center border-2 space-y-1"
             style={{
-              backgroundColor: `${getTeamColor(snapshot.teams[activeTeamId].colorId).primary}22`,
-              borderColor: getTeamColor(snapshot.teams[activeTeamId].colorId).primary,
+              backgroundColor: `${getTeamColor((snapshot.teams[activeTeamId] ?? snapshot.teams.A).colorId).primary}22`,
+              borderColor: getTeamColor((snapshot.teams[activeTeamId] ?? snapshot.teams.A).colorId).primary,
             }}
           >
             <div className="text-[11px] uppercase tracking-widest font-bold text-cream/75">
-              {snapshot.teams[activeTeamId].name} • Palavra {(cursor?.wordIndex ?? 0) + 1} de{' '}
+              {snapshot.teams[activeTeamId]?.name ?? activeTeamId} • Palavra {(cursor?.wordIndex ?? 0) + 1} de{' '}
               {activeList.length}
             </div>
             <div data-testid="host-review-word" className="px-1">
@@ -450,47 +452,42 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
           data-testid="host-full-word-list"
           className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden"
         >
-          <div className="flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center justify-between gap-2 shrink-0 flex-wrap">
             <div className="text-xs font-bold text-cream/85 flex items-center gap-1.5">
               <ListChecks className="w-4 h-4 text-brand-gold" />
-              Lista Completa ({round.wordsA.length + round.wordsB.length})
+              Lista Completa ({allWords.length})
             </div>
             <div className="flex gap-1 bg-plum-950/70 rounded-xl p-0.5 border border-white/10 text-[11px] font-bold">
               <button
                 type="button"
                 onClick={() => setListFilter('ALL')}
-                className={`cursor-pointer rounded-lg px-2.5 py-1 ${
+                className={`cursor-pointer rounded-lg px-2 py-1 ${
                   listFilter === 'ALL' ? 'bg-brand-gold text-plum-950' : 'text-cream/70'
                 }`}
               >
-                Ambas
+                Todas
               </button>
-              <button
-                type="button"
-                onClick={() => setListFilter('A')}
-                className={`cursor-pointer rounded-lg px-2.5 py-1 ${
-                  listFilter === 'A' ? 'bg-brand-gold text-plum-950' : 'text-cream/70'
-                }`}
-              >
-                Eq. A ({round.wordsA.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setListFilter('B')}
-                className={`cursor-pointer rounded-lg px-2.5 py-1 ${
-                  listFilter === 'B' ? 'bg-brand-gold text-plum-950' : 'text-cream/70'
-                }`}
-              >
-                Eq. B ({round.wordsB.length})
-              </button>
+              {activeTeamIds.map((tid) => (
+                <button
+                  key={tid}
+                  type="button"
+                  onClick={() => setListFilter(tid)}
+                  className={`cursor-pointer rounded-lg px-2 py-1 ${
+                    listFilter === tid ? 'bg-brand-gold text-plum-950' : 'text-cream/70'
+                  }`}
+                >
+                  {tid} ({getTeamWords(tid).length})
+                </button>
+              ))}
             </div>
           </div>
 
           <div className="flex-1 overflow-y-auto space-y-3 pr-0.5 pb-2">
             {visibleTeams.map((tid) => {
               const team = snapshot.teams[tid];
+              if (!team) return null;
               const palette = getTeamColor(team.colorId);
-              const words = tid === 'A' ? round.wordsA : round.wordsB;
+              const words = getTeamWords(tid);
 
               return (
                 <div

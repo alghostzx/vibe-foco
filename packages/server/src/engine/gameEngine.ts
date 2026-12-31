@@ -1,15 +1,21 @@
 import {
+  ALL_TEAM_IDS,
   DEFAULT_DRAW_ALPHABET,
   DEFAULT_HOUSE_RULES_TEXT,
   FULL_ALPHABET,
+  getActiveTeamIds,
   getWordScoringWeights,
   groupImagesByCollection,
+  inferTeamNameVibe,
   MAX_HOUSE_RULES_LENGTH,
   MAX_ROUND_SECONDS,
+  MAX_TEAMS,
   MAX_WHERE_IS_THRESHOLD,
   MIN_ROUND_SECONDS,
+  MIN_TEAMS,
   MIN_WHERE_IS_THRESHOLD,
   MIN_WORDS_FOR_SPEED_MVP,
+  pickAdditionalTeamConfig,
   pickInitialTeamsConfig,
   sanitizeAllowedLetters,
   sanitizeDefaultRoomSettings,
@@ -19,6 +25,7 @@ import {
   type AnnihilationPair,
   type ClientRoomSnapshot,
   type ClientRoundView,
+  type CollisionGroup,
   type DefaultRoomSettings,
   type DeviceEntity,
   type DeviceStatSummary,
@@ -27,9 +34,11 @@ import {
   type MatchScoringMode,
   type ReviewCursor,
   type RoomPreviewResponse,
+  type RoomTeamsMap,
   type ScoringBreakdown,
   type ServerRoomState,
   type SubmittedWord,
+  type TeamConfig,
   type TeamId,
   type TriageDecisionAction,
   type TriagePair,
@@ -48,6 +57,7 @@ import {
   clearVotingHostEditing,
   createInitialVotingState,
   DEFAULT_VOTING_TIMING,
+  getVotingSlotAuthorDeviceIds,
   mergeWordAuthors,
   projectClientVotingView,
   type VotingTimingConfig,
@@ -85,6 +95,8 @@ export function createInitialRoomState(
     tvConnected: false,
     hostDeviceId: null,
     phase: 'LOBBY',
+    activeTeamIds: ['A', 'B'],
+    teamNameVibe: initialTeams.vibe,
     teams: {
       A: {
         id: 'A',
@@ -148,6 +160,10 @@ export function joinNewDevice(
   }
   if (Object.keys(room.devices).length >= maxDevices) {
     throw new EngineError('ROOM_FULL', 'Esta sala atingiu o limite máximo de aparelhos.');
+  }
+  const activeTeamIds = getActiveTeamIds(room);
+  if (!activeTeamIds.includes(params.teamId) || !room.teams[params.teamId]) {
+    throw new EngineError('INVALID_TEAM', 'Esta equipe não está ativa nesta sala.');
   }
 
   const deviceId = generateId('dev');
@@ -234,16 +250,102 @@ export function updateTeamConfig(
   if (room.phase !== 'LOBBY') {
     throw new EngineError('INVALID_PHASE', 'Só é possível editar equipes no pré-partida.');
   }
-  const otherTeamId: TeamId = params.teamId === 'A' ? 'B' : 'A';
-  if (room.teams[otherTeamId].colorId === params.colorId) {
-    throw new EngineError(
-      'DUPLICATE_TEAM_COLOR',
-      'As duas equipes precisam ter cores temáticas diferentes.',
-    );
+  const activeTeamIds = getActiveTeamIds(room);
+  const team = room.teams[params.teamId];
+  if (!activeTeamIds.includes(params.teamId) || !team) {
+    throw new EngineError('INVALID_TEAM', 'Equipe não encontrada nesta sala.');
   }
-  room.teams[params.teamId].name = params.name.trim();
-  room.teams[params.teamId].colorId = params.colorId;
+  for (const otherId of activeTeamIds) {
+    if (otherId === params.teamId) continue;
+    if (room.teams[otherId]?.colorId === params.colorId) {
+      throw new EngineError(
+        'DUPLICATE_TEAM_COLOR',
+        'Cada equipe precisa ter uma cor temática diferente.',
+      );
+    }
+  }
+  team.name = params.name.trim();
+  team.colorId = params.colorId;
   room.updatedAt = now;
+}
+
+export function addRoomTeam(
+  room: ServerRoomState,
+  actorDeviceId: string,
+  now = Date.now(),
+  rng: () => number = Math.random,
+): TeamId {
+  assertHost(room, actorDeviceId);
+  if (room.phase !== 'LOBBY') {
+    throw new EngineError('INVALID_PHASE', 'Só é possível adicionar equipes no pré-partida.');
+  }
+  const activeTeamIds = getActiveTeamIds(room);
+  if (activeTeamIds.length >= MAX_TEAMS) {
+    throw new EngineError('MAX_TEAMS_REACHED', `O limite máximo é de ${MAX_TEAMS} equipes.`);
+  }
+  const nextTeamId = ALL_TEAM_IDS[activeTeamIds.length]!;
+  const existingNames = activeTeamIds
+    .map((tid) => room.teams[tid]?.name)
+    .filter((n): n is string => Boolean(n));
+  const existingColorIds = activeTeamIds
+    .map((tid) => room.teams[tid]?.colorId)
+    .filter((c): c is string => Boolean(c));
+
+  const vibe = inferTeamNameVibe(existingNames, room.teamNameVibe ?? 'cool');
+  room.teamNameVibe = vibe;
+  const picked = pickAdditionalTeamConfig(vibe, existingNames, existingColorIds, rng);
+  room.teams[nextTeamId] = {
+    id: nextTeamId,
+    name: picked.name,
+    colorId: picked.colorId,
+    score: 0,
+  };
+  room.activeTeamIds = [...activeTeamIds, nextTeamId];
+  room.updatedAt = now;
+  return nextTeamId;
+}
+
+export function removeRoomTeam(
+  room: ServerRoomState,
+  actorDeviceId: string,
+  now = Date.now(),
+): TeamId {
+  assertHost(room, actorDeviceId);
+  if (room.phase !== 'LOBBY') {
+    throw new EngineError('INVALID_PHASE', 'Só é possível remover equipes no pré-partida.');
+  }
+  const activeTeamIds = getActiveTeamIds(room);
+  if (activeTeamIds.length <= MIN_TEAMS) {
+    throw new EngineError('MIN_TEAMS_REACHED', `A sala precisa ter pelo menos ${MIN_TEAMS} equipes.`);
+  }
+
+  const removedTeamId = activeTeamIds[activeTeamIds.length - 1]!;
+  const remainingTeamIds = activeTeamIds.slice(0, -1);
+
+  // Automatically redistribute any devices on the removed team to the remaining team with fewest people
+  const displaced = Object.values(room.devices)
+    .filter((d) => d.teamId === removedTeamId)
+    .sort((a, b) => a.joinedAt - b.joinedAt);
+
+  for (const dev of displaced) {
+    let targetId = remainingTeamIds[0]!;
+    let minPeople = getTeamPeopleCount(room, targetId);
+    for (const candidateId of remainingTeamIds.slice(1)) {
+      const count = getTeamPeopleCount(room, candidateId);
+      if (count < minPeople) {
+        minPeople = count;
+        targetId = candidateId;
+      }
+    }
+    dev.teamId = targetId;
+  }
+
+  if (removedTeamId === 'C' || removedTeamId === 'D') {
+    delete room.teams[removedTeamId];
+  }
+  room.activeTeamIds = remainingTeamIds;
+  room.updatedAt = now;
+  return removedTeamId;
 }
 
 export function updateRoomSettings(
@@ -360,6 +462,10 @@ export function moveDeviceTeam(
   if (!device) {
     throw new EngineError('DEVICE_NOT_FOUND', 'Aparelho não encontrado.');
   }
+  const activeTeamIds = getActiveTeamIds(room);
+  if (!activeTeamIds.includes(targetTeamId) || !room.teams[targetTeamId]) {
+    throw new EngineError('INVALID_TEAM', 'Equipe de destino não está ativa.');
+  }
   device.teamId = targetTeamId;
   room.updatedAt = now;
 }
@@ -447,6 +553,13 @@ function createPreparedRound(
     room.settings.allowedLetters,
   );
   const durationMs = room.settings.roundDurationSeconds * 1000;
+  const activeTeamIds = getActiveTeamIds(room);
+  const wordsByTeam: Partial<Record<TeamId, SubmittedWord[]>> = {};
+  for (const tid of activeTeamIds) {
+    wordsByTeam[tid] = [];
+  }
+  const wordsA = wordsByTeam.A ?? (wordsByTeam.A = []);
+  const wordsB = wordsByTeam.B ?? (wordsByTeam.B = []);
 
   return {
     roundNumber: room.history.length + 1,
@@ -455,8 +568,9 @@ function createPreparedRound(
     durationMs,
     remainingMs: durationMs,
     phaseEndsAt: null,
-    wordsA: [],
-    wordsB: [],
+    wordsA,
+    wordsB,
+    wordsByTeam,
     graceSubmittedDeviceIds: [],
     emoteLog: [],
     reviewCursor: null,
@@ -477,10 +591,12 @@ export function startMatch(
   if (room.phase !== 'LOBBY') {
     throw new EngineError('INVALID_PHASE', 'A partida só pode ser iniciada a partir do lobby.');
   }
-  if (getTeamPeopleCount(room, 'A') < 1 || getTeamPeopleCount(room, 'B') < 1) {
+  const activeTeamIds = getActiveTeamIds(room);
+  const hasIncompleteTeam = activeTeamIds.some((tid) => getTeamPeopleCount(room, tid) < 1);
+  if (hasIncompleteTeam) {
     throw new EngineError(
       'TEAMS_INCOMPLETE',
-      'É necessário pelo menos 1 jogador em cada equipe para iniciar a partida.',
+      'É necessário pelo menos 1 jogador em cada equipe ativa para iniciar a partida.',
     );
   }
   if (room.settings.votingModeEnabled) {
@@ -500,8 +616,11 @@ export function startMatch(
     );
   }
   room.settings.selectedImageIds = validSelected;
-  room.teams.A.score = 0;
-  room.teams.B.score = 0;
+  for (const tid of activeTeamIds) {
+    if (room.teams[tid]) {
+      room.teams[tid]!.score = 0;
+    }
+  }
   room.usedLetters = [];
   room.usedImageIds = [];
   room.history = [];
@@ -689,7 +808,7 @@ export function submitWord(
     throw new EngineError(validation.code, validation.message);
   }
 
-  const teamWords = device.teamId === 'A' ? room.currentRound.wordsA : room.currentRound.wordsB;
+  const teamWords = getTeamWordList(room.currentRound, device.teamId);
   const duplicateWord = teamWords.find((w) => w.normalizedKey === validation.normalizedKey);
   if (duplicateWord) {
     // Track teammate who also attempted this exact word so they cannot vote on it in Voting Mode
@@ -735,17 +854,16 @@ export function submitWord(
 
 function findNextPendingCursor(
   round: ActiveRoundState,
-  teamOrder: [TeamId, TeamId],
-  startTeamIndex: 0 | 1,
+  teamOrder: TeamId[],
+  startTeamIndex: number,
   startWordIndex: number,
 ): ReviewCursor | null {
-  for (let ti = startTeamIndex; ti <= 1; ti++) {
-    const teamIdx = ti as 0 | 1;
-    const list = getTeamWordList(round, teamOrder[teamIdx]);
+  for (let ti = startTeamIndex; ti < teamOrder.length; ti++) {
+    const list = getTeamWordList(round, teamOrder[ti]!);
     const wStart = ti === startTeamIndex ? startWordIndex : 0;
     for (let wi = wStart; wi < list.length; wi++) {
       if (list[wi]?.status === 'PENDING') {
-        return { teamOrder, teamIndex: teamIdx, wordIndex: wi };
+        return { teamOrder, teamIndex: ti, wordIndex: wi };
       }
     }
   }
@@ -753,11 +871,11 @@ function findNextPendingCursor(
 }
 
 function findWordById(round: ActiveRoundState, wordId: string): SubmittedWord | null {
-  return (
-    round.wordsA.find((w) => w.id === wordId) ??
-    round.wordsB.find((w) => w.id === wordId) ??
-    null
-  );
+  for (const tid of ALL_TEAM_IDS) {
+    const found = getTeamWordList(round, tid).find((w) => w.id === wordId);
+    if (found) return found;
+  }
+  return null;
 }
 
 function isTriagePairStillValid(round: ActiveRoundState, pair: TriagePair): boolean {
@@ -801,8 +919,12 @@ function enterPostTriageReview(
   }
 
   round.voting = null;
-  const teamOrder: [TeamId, TeamId] =
-    round.roundNumber % 2 === 1 ? ['A', 'B'] : ['B', 'A'];
+  const activeTeamIds = getActiveTeamIds(room);
+  const shift = (round.roundNumber - 1) % activeTeamIds.length;
+  const teamOrder: TeamId[] = [
+    ...activeTeamIds.slice(shift),
+    ...activeTeamIds.slice(0, shift),
+  ];
   const firstPending = findNextPendingCursor(round, teamOrder, 0, 0);
 
   if (!firstPending) {
@@ -823,16 +945,31 @@ export function endGracePeriod(room: ServerRoomState, now = Date.now()): void {
   }
   const round = room.currentRound;
   round.phaseEndsAt = null;
+  const activeTeamIds = getActiveTeamIds(room);
+  const activeLists = activeTeamIds.map((tid) => getTeamWordList(round, tid));
+  const totalWords = activeLists.reduce((sum, list) => sum + list.length, 0);
 
-  if (round.wordsA.length === 0 && round.wordsB.length === 0) {
+  if (totalWords === 0) {
+    const emptyPointsByTeam: Partial<Record<TeamId, number>> = {};
+    const emptyUniqueByTeam: Partial<Record<TeamId, SubmittedWord[]>> = {};
+    const emptyMvpByTeam: Partial<Record<TeamId, null>> = {};
+    for (const tid of activeTeamIds) {
+      emptyPointsByTeam[tid] = 0;
+      emptyUniqueByTeam[tid] = [];
+      emptyMvpByTeam[tid] = null;
+    }
     const emptyScoring: ScoringBreakdown = {
       annihilatedPairs: [],
+      collisionGroups: [],
       uniqueWordsA: [],
       uniqueWordsB: [],
+      uniqueWordsByTeam: emptyUniqueByTeam,
       roundPointsA: 0,
       roundPointsB: 0,
+      roundPointsByTeam: emptyPointsByTeam,
       roundMvpA: null,
       roundMvpB: null,
+      roundMvpByTeam: emptyMvpByTeam,
     };
     round.scoring = emptyScoring;
     room.history.push({
@@ -841,6 +978,7 @@ export function endGracePeriod(room: ServerRoomState, now = Date.now()): void {
       imageId: round.imageId,
       pointsA: 0,
       pointsB: 0,
+      pointsByTeam: emptyPointsByTeam,
       words: [],
       scoring: emptyScoring,
     });
@@ -849,28 +987,39 @@ export function endGracePeriod(room: ServerRoomState, now = Date.now()): void {
     return;
   }
 
-  // Auto-confirm identical words submitted by both teams (same normalizedKey)
-  const keysA = new Set(round.wordsA.map((w) => w.normalizedKey));
-  const keysB = new Set(round.wordsB.map((w) => w.normalizedKey));
-  const sharedKeys = new Set<string>();
-  for (const key of keysA) {
-    if (keysB.has(key)) sharedKeys.add(key);
-  }
-  for (const w of round.wordsA) {
-    if (sharedKeys.has(w.normalizedKey)) {
-      w.status = 'APPROVED';
-      w.autoConfirmedMatch = true;
+  // Auto-confirm identical words submitted by ALL active teams (same normalizedKey).
+  // When only a subset of teams (e.g. 2 of 4) submitted the word, keep PENDING so Voting Mode
+  // votes on it once with all submitting authors excluded (and Classic Review judges it normally).
+  const keyToTeams = new Map<string, Set<TeamId>>();
+  for (const tid of activeTeamIds) {
+    for (const w of getTeamWordList(round, tid)) {
+      let set = keyToTeams.get(w.normalizedKey);
+      if (!set) {
+        set = new Set<TeamId>();
+        keyToTeams.set(w.normalizedKey, set);
+      }
+      set.add(tid);
     }
   }
-  for (const w of round.wordsB) {
-    if (sharedKeys.has(w.normalizedKey)) {
-      w.status = 'APPROVED';
-      w.autoConfirmedMatch = true;
+  const allTeamSharedKeys = new Set<string>();
+  for (const [key, teamSet] of keyToTeams.entries()) {
+    if (teamSet.size >= activeTeamIds.length) {
+      allTeamSharedKeys.add(key);
+    }
+  }
+  if (allTeamSharedKeys.size > 0) {
+    for (const tid of activeTeamIds) {
+      for (const w of getTeamWordList(round, tid)) {
+        if (allTeamSharedKeys.has(w.normalizedKey)) {
+          w.status = 'APPROVED';
+          w.autoConfirmedMatch = true;
+        }
+      }
     }
   }
 
-  // Stage 1A: Suspected same-team duplicates/variations
-  const sameTeamPairs = findSameTeamTriagePairs(round.wordsA, round.wordsB);
+  // Stage 1A: Suspected same-team duplicates/variations across all active teams
+  const sameTeamPairs = findSameTeamTriagePairs(activeLists);
   if (sameTeamPairs.length > 0) {
     round.triagePairs = sameTeamPairs;
     round.triageIndex = 0;
@@ -880,8 +1029,8 @@ export function endGracePeriod(room: ServerRoomState, now = Date.now()): void {
     return;
   }
 
-  // Stage 1B: Suspected cross-team equivalents
-  const crossTeamPairs = findCrossTeamTriagePairs(round.wordsA, round.wordsB);
+  // Stage 1B: Suspected cross-team equivalents across all pairs of active teams
+  const crossTeamPairs = findCrossTeamTriagePairs(activeLists);
   if (crossTeamPairs.length > 0) {
     round.triagePairs = crossTeamPairs;
     round.triageIndex = 0;
@@ -944,11 +1093,36 @@ export function resolveTriagePair(
       throw new EngineError('INVALID_ACTION', 'Ação inválida para triagem entre equipes.');
     }
     if (params.action === 'same') {
-      wordB.normalizedKey = wordA.normalizedKey;
-      wordA.status = 'APPROVED';
-      wordB.status = 'APPROVED';
-      wordA.autoConfirmedMatch = true;
-      wordB.autoConfirmedMatch = true;
+      const oldKey = wordB.normalizedKey;
+      const targetKey = wordA.normalizedKey;
+      const activeTeamIds = getActiveTeamIds(room);
+      // Unify any words already sharing wordB's key across teams (transitive equivalence)
+      for (const tid of activeTeamIds) {
+        for (const w of getTeamWordList(round, tid)) {
+          if (w.status !== 'BLOCKED' && w.normalizedKey === oldKey) {
+            w.normalizedKey = targetKey;
+          }
+        }
+      }
+      wordB.normalizedKey = targetKey;
+
+      // Auto-confirm ONLY if ALL active teams now hold a non-blocked word with this normalizedKey
+      const matchingWords: SubmittedWord[] = [];
+      const matchingTeams = new Set<TeamId>();
+      for (const tid of activeTeamIds) {
+        for (const w of getTeamWordList(round, tid)) {
+          if (w.status !== 'BLOCKED' && w.normalizedKey === targetKey) {
+            matchingWords.push(w);
+            matchingTeams.add(tid);
+          }
+        }
+      }
+      if (matchingTeams.size >= activeTeamIds.length) {
+        for (const w of matchingWords) {
+          w.status = 'APPROVED';
+          w.autoConfirmedMatch = true;
+        }
+      }
     }
   }
 
@@ -966,7 +1140,8 @@ export function resolveTriagePair(
 
   // If Stage 1A (SAME_TEAM) just finished, compute Stage 1B (CROSS_TEAM) on remaining live words
   if (activePair.kind === 'SAME_TEAM') {
-    const crossTeamPairs = findCrossTeamTriagePairs(round.wordsA, round.wordsB);
+    const activeLists = getActiveTeamIds(room).map((tid) => getTeamWordList(round, tid));
+    const crossTeamPairs = findCrossTeamTriagePairs(activeLists);
     if (crossTeamPairs.length > 0) {
       round.triagePairs = crossTeamPairs;
       round.triageIndex = 0;
@@ -984,7 +1159,21 @@ export function resolveTriagePair(
 }
 
 function getTeamWordList(round: ActiveRoundState, teamId: TeamId): SubmittedWord[] {
-  return teamId === 'A' ? round.wordsA : round.wordsB;
+  if (!round.wordsByTeam) {
+    round.wordsByTeam = { A: round.wordsA, B: round.wordsB };
+  }
+  if (teamId === 'A') {
+    if (!round.wordsByTeam.A) round.wordsByTeam.A = round.wordsA;
+    return round.wordsByTeam.A;
+  }
+  if (teamId === 'B') {
+    if (!round.wordsByTeam.B) round.wordsByTeam.B = round.wordsB;
+    return round.wordsByTeam.B;
+  }
+  if (!round.wordsByTeam[teamId]) {
+    round.wordsByTeam[teamId] = [];
+  }
+  return round.wordsByTeam[teamId]!;
 }
 
 function applyWordDecision(
@@ -994,12 +1183,15 @@ function applyWordDecision(
   correctedText?: string,
 ): { teamId: TeamId; index: number; removedAsDuplicate: boolean } {
   let teamId: TeamId | null = null;
-  let index = round.wordsA.findIndex((w) => w.id === wordId);
-  if (index >= 0) {
-    teamId = 'A';
-  } else {
-    index = round.wordsB.findIndex((w) => w.id === wordId);
-    if (index >= 0) teamId = 'B';
+  let index = -1;
+  for (const tid of ALL_TEAM_IDS) {
+    const list = getTeamWordList(round, tid);
+    const foundIdx = list.findIndex((w) => w.id === wordId);
+    if (foundIdx >= 0) {
+      teamId = tid;
+      index = foundIdx;
+      break;
+    }
   }
   if (!teamId || index < 0) {
     throw new EngineError('WORD_NOT_FOUND', 'Palavra não encontrada nesta rodada.');
@@ -1055,7 +1247,7 @@ export function reviewCurrentWord(
 
   const round = room.currentRound;
   const cursor = round.reviewCursor!;
-  const expectedTeamId = cursor.teamOrder[cursor.teamIndex];
+  const expectedTeamId = cursor.teamOrder[cursor.teamIndex]!;
   const expectedList = getTeamWordList(round, expectedTeamId);
   const currentWord = expectedList[cursor.wordIndex];
 
@@ -1137,61 +1329,97 @@ function computeRoundTeamMvp(
   return best;
 }
 
+export function computeMultiTeamScoringBreakdown(
+  wordsByTeam: Partial<Record<TeamId, SubmittedWord[]>>,
+  activeTeamIds: readonly TeamId[],
+  wordScoringMode: WordScoringMode = 'standard_1_0',
+): ScoringBreakdown {
+  const isValid = (w: SubmittedWord) => w.status === 'APPROVED' || w.status === 'CORRECTED';
+  const validByTeam = new Map<TeamId, SubmittedWord[]>();
+  const keyToTeamWord = new Map<string, Map<TeamId, SubmittedWord>>();
+
+  for (const tid of activeTeamIds) {
+    const valid = (wordsByTeam[tid] ?? []).filter(isValid);
+    validByTeam.set(tid, valid);
+    for (const w of valid) {
+      let teamMap = keyToTeamWord.get(w.normalizedKey);
+      if (!teamMap) {
+        teamMap = new Map<TeamId, SubmittedWord>();
+        keyToTeamWord.set(w.normalizedKey, teamMap);
+      }
+      if (!teamMap.has(tid)) {
+        teamMap.set(tid, w);
+      }
+    }
+  }
+
+  const collisionGroups: CollisionGroup[] = [];
+  const annihilatedPairs: AnnihilationPair[] = [];
+  const collidedKeys = new Set<string>();
+
+  for (const [normalizedKey, teamMap] of keyToTeamWord.entries()) {
+    if (teamMap.size >= 2) {
+      collidedKeys.add(normalizedKey);
+      const groupWords = activeTeamIds
+        .map((tid) => teamMap.get(tid))
+        .filter((w): w is SubmittedWord => Boolean(w));
+      for (const w of groupWords) {
+        w.annihilated = true;
+      }
+      collisionGroups.push({ normalizedKey, words: groupWords });
+      if (groupWords.length >= 2) {
+        annihilatedPairs.push({
+          normalizedKey,
+          wordA: groupWords[0]!,
+          wordB: groupWords[1]!,
+        });
+      }
+    }
+  }
+
+  const { uniquePoints, collisionPoints } = getWordScoringWeights(wordScoringMode);
+  const uniqueWordsByTeam: Partial<Record<TeamId, SubmittedWord[]>> = {};
+  const roundPointsByTeam: Partial<Record<TeamId, number>> = {};
+  const roundMvpByTeam: Partial<Record<TeamId, { deviceId: string; scoredCount: number } | null>> = {};
+
+  for (const tid of activeTeamIds) {
+    const valid = validByTeam.get(tid) ?? [];
+    const unique = valid.filter((w) => !collidedKeys.has(w.normalizedKey));
+    for (const w of unique) w.annihilated = false;
+
+    const collided = collisionGroups
+      .map((g) => g.words.find((w) => w.teamId === tid))
+      .filter((w): w is SubmittedWord => Boolean(w));
+
+    uniqueWordsByTeam[tid] = unique;
+    roundPointsByTeam[tid] = unique.length * uniquePoints + collided.length * collisionPoints;
+    roundMvpByTeam[tid] = computeRoundTeamMvp(unique, collided, uniquePoints, collisionPoints);
+  }
+
+  return {
+    annihilatedPairs,
+    collisionGroups,
+    uniqueWordsA: uniqueWordsByTeam.A ?? [],
+    uniqueWordsB: uniqueWordsByTeam.B ?? [],
+    uniqueWordsByTeam,
+    roundPointsA: roundPointsByTeam.A ?? 0,
+    roundPointsB: roundPointsByTeam.B ?? 0,
+    roundPointsByTeam,
+    roundMvpA: roundMvpByTeam.A ?? null,
+    roundMvpB: roundMvpByTeam.B ?? null,
+    roundMvpByTeam,
+    wordScoringMode,
+    uniqueWordPoints: uniquePoints,
+    collisionWordPoints: collisionPoints,
+  };
+}
+
 export function computeScoringBreakdown(
   wordsA: SubmittedWord[],
   wordsB: SubmittedWord[],
   wordScoringMode: WordScoringMode = 'standard_1_0',
 ): ScoringBreakdown {
-  const isValid = (w: SubmittedWord) => w.status === 'APPROVED' || w.status === 'CORRECTED';
-  const validA = wordsA.filter(isValid);
-  const validB = wordsB.filter(isValid);
-
-  const mapB = new Map<string, SubmittedWord>();
-  for (const wb of validB) {
-    if (!mapB.has(wb.normalizedKey)) {
-      mapB.set(wb.normalizedKey, wb);
-    }
-  }
-
-  const annihilatedPairs: AnnihilationPair[] = [];
-  const annihilatedKeys = new Set<string>();
-
-  for (const wa of validA) {
-    const matchB = mapB.get(wa.normalizedKey);
-    if (matchB && !annihilatedKeys.has(wa.normalizedKey)) {
-      annihilatedKeys.add(wa.normalizedKey);
-      wa.annihilated = true;
-      matchB.annihilated = true;
-      annihilatedPairs.push({
-        normalizedKey: wa.normalizedKey,
-        wordA: wa,
-        wordB: matchB,
-      });
-    }
-  }
-
-  const uniqueWordsA = validA.filter((w) => !annihilatedKeys.has(w.normalizedKey));
-  const uniqueWordsB = validB.filter((w) => !annihilatedKeys.has(w.normalizedKey));
-
-  for (const w of uniqueWordsA) w.annihilated = false;
-  for (const w of uniqueWordsB) w.annihilated = false;
-
-  const { uniquePoints, collisionPoints } = getWordScoringWeights(wordScoringMode);
-  const collidedA = annihilatedPairs.map((p) => p.wordA);
-  const collidedB = annihilatedPairs.map((p) => p.wordB);
-
-  return {
-    annihilatedPairs,
-    uniqueWordsA,
-    uniqueWordsB,
-    roundPointsA: uniqueWordsA.length * uniquePoints + annihilatedPairs.length * collisionPoints,
-    roundPointsB: uniqueWordsB.length * uniquePoints + annihilatedPairs.length * collisionPoints,
-    roundMvpA: computeRoundTeamMvp(uniqueWordsA, collidedA, uniquePoints, collisionPoints),
-    roundMvpB: computeRoundTeamMvp(uniqueWordsB, collidedB, uniquePoints, collisionPoints),
-    wordScoringMode,
-    uniqueWordPoints: uniquePoints,
-    collisionWordPoints: collisionPoints,
-  };
+  return computeMultiTeamScoringBreakdown({ A: wordsA, B: wordsB }, ['A', 'B'], wordScoringMode);
 }
 
 export function startScoring(
@@ -1205,20 +1433,45 @@ export function startScoring(
   }
 
   const round = room.currentRound;
+  const activeTeamIds = getActiveTeamIds(room);
+  const wordsByTeam: Partial<Record<TeamId, SubmittedWord[]>> = {};
+  for (const tid of activeTeamIds) {
+    wordsByTeam[tid] = getTeamWordList(round, tid);
+  }
+
   const wordScoringMode = room.settings.wordScoringMode ?? 'standard_1_0';
-  const breakdown = computeScoringBreakdown(round.wordsA, round.wordsB, wordScoringMode);
+  const breakdown = computeMultiTeamScoringBreakdown(wordsByTeam, activeTeamIds, wordScoringMode);
   round.scoring = breakdown;
 
   const scoringMode = room.settings.scoringMode ?? 'total_points';
   if (scoringMode === 'round_wins') {
-    if (breakdown.roundPointsA > breakdown.roundPointsB) {
-      room.teams.A.score += 1;
-    } else if (breakdown.roundPointsB > breakdown.roundPointsA) {
-      room.teams.B.score += 1;
+    const teamScores = activeTeamIds.map((tid) => ({
+      tid,
+      pts: breakdown.roundPointsByTeam?.[tid] ?? 0,
+    }));
+    const maxPts = Math.max(...teamScores.map((s) => s.pts));
+    const leaders = teamScores.filter((s) => s.pts === maxPts).map((s) => s.tid);
+    // Co-winners earn +1 win each unless ALL active teams tied each other
+    if (leaders.length < activeTeamIds.length) {
+      for (const tid of leaders) {
+        if (room.teams[tid]) {
+          room.teams[tid]!.score += 1;
+        }
+      }
     }
   } else {
-    room.teams.A.score += breakdown.roundPointsA;
-    room.teams.B.score += breakdown.roundPointsB;
+    for (const tid of activeTeamIds) {
+      if (room.teams[tid]) {
+        room.teams[tid]!.score += breakdown.roundPointsByTeam?.[tid] ?? 0;
+      }
+    }
+  }
+
+  const allWords: SubmittedWord[] = [];
+  for (const tid of activeTeamIds) {
+    for (const w of getTeamWordList(round, tid)) {
+      allWords.push({ ...w });
+    }
   }
 
   room.history.push({
@@ -1227,7 +1480,8 @@ export function startScoring(
     imageId: round.imageId,
     pointsA: breakdown.roundPointsA,
     pointsB: breakdown.roundPointsB,
-    words: [...round.wordsA, ...round.wordsB].map((w) => ({ ...w })),
+    pointsByTeam: { ...(breakdown.roundPointsByTeam ?? {}) },
+    words: allWords,
     scoring: breakdown,
     emoteLog: [...(round.emoteLog ?? [])],
   });
@@ -1258,12 +1512,17 @@ export function recordReviewEmote(
   if (room.phase === 'REVIEW' && round.voting) {
     const activeWordId = round.voting.queueWordIds[round.voting.currentIndex];
     const activeWord = activeWordId ? findWordById(round, activeWordId) : null;
-    if (activeWord) {
-      targetDeviceId = activeWord.deviceId;
+    if (activeWord && activeWordId) {
+      const slotAuthors = getVotingSlotAuthorDeviceIds(round, round.voting, activeWordId);
+      // If any co-author (even from another team) sends a disguise emote, attribute target to self
+      // so it never farms received-emote awards for another co-author!
+      targetDeviceId = slotAuthors.includes(senderDeviceId)
+        ? senderDeviceId
+        : activeWord.deviceId;
       targetWordId = activeWord.id;
     }
   } else if (room.phase === 'REVIEW' && round.reviewCursor) {
-    const teamId = round.reviewCursor.teamOrder[round.reviewCursor.teamIndex];
+    const teamId = round.reviewCursor.teamOrder[round.reviewCursor.teamIndex]!;
     const list = getTeamWordList(round, teamId);
     const activeWord = list[round.reviewCursor.wordIndex];
     if (activeWord) {
@@ -1469,8 +1728,11 @@ export function restartRoomToLobby(
     );
   }
   room.phase = 'LOBBY';
-  room.teams.A.score = 0;
-  room.teams.B.score = 0;
+  for (const tid of getActiveTeamIds(room)) {
+    if (room.teams[tid]) {
+      room.teams[tid]!.score = 0;
+    }
+  }
   room.usedLetters = [];
   room.usedImageIds = [];
   room.currentRound = null;
@@ -1495,6 +1757,7 @@ export function projectRoomSnapshot(
 ): ClientRoomSnapshot {
   const imageMap = new Map(availableImages.map((img) => [img.id, img]));
   const selfDevice = selfDeviceId ? room.devices[selfDeviceId] ?? null : null;
+  const activeTeamIds = getActiveTeamIds(room);
 
   let currentRoundView: ClientRoundView | null = null;
   if (room.currentRound) {
@@ -1505,32 +1768,33 @@ export function projectRoomSnapshot(
       room.phase === 'COUNTDOWN';
     const imageAsset = hideImage ? null : imageMap.get(r.imageId) ?? null;
 
-    let wordsA: SubmittedWord[] = [];
-    let wordsB: SubmittedWord[] = [];
+    const wordsByTeam: Partial<Record<TeamId, SubmittedWord[]>> = {};
+    const wordCountsByTeam: Partial<Record<TeamId, number>> = {};
+    for (const tid of activeTeamIds) {
+      wordsByTeam[tid] = [];
+      wordCountsByTeam[tid] = getTeamWordList(r, tid).length;
+    }
 
     if (room.phase === 'PAUSED') {
       // Strictly empty for everyone (including host) so nobody can read words during pause
-      wordsA = [];
-      wordsB = [];
     } else if (room.phase === 'PLAYING' || room.phase === 'GRACE_PERIOD') {
       if (viewerRole !== 'TV' && selfDevice) {
         const hideTeammateWords =
           Boolean(room.settings.votingModeEnabled) && !room.settings.showTeamWordsInVotingMode;
-        const filterOwn = (list: SubmittedWord[]) =>
-          hideTeammateWords ? list.filter((w) => w.deviceId === selfDevice.id) : list;
-        if (selfDevice.teamId === 'A') wordsA = filterOwn(r.wordsA);
-        else wordsB = filterOwn(r.wordsB);
+        const ownTeamList = getTeamWordList(r, selfDevice.teamId);
+        wordsByTeam[selfDevice.teamId] = hideTeammateWords
+          ? ownTeamList.filter((w) => w.deviceId === selfDevice.id)
+          : ownTeamList;
       }
     } else if (room.phase === 'TRIAGE' && room.settings.votingModeEnabled) {
       // In Voting Mode TRIAGE, expose ONLY the two words of the active triage pair so full lists stay hidden
       const pair = (r.triagePairs ?? [])[r.triageIndex ?? 0] ?? null;
       const pairIds = pair ? new Set([pair.wordAId, pair.wordBId]) : new Set<string>();
-      wordsA = r.wordsA.filter((w) => pairIds.has(w.id));
-      wordsB = r.wordsB.filter((w) => pairIds.has(w.id));
+      for (const tid of activeTeamIds) {
+        wordsByTeam[tid] = getTeamWordList(r, tid).filter((w) => pairIds.has(w.id));
+      }
     } else if (room.phase === 'REVIEW' && r.voting) {
-      // Strictly anonymous in Voting Mode: hide both team lists until FINAL_TOUCHES / SCORING
-      wordsA = [];
-      wordsB = [];
+      // Strictly anonymous in Voting Mode: hide all team lists until FINAL_TOUCHES / SCORING
     } else if (
       room.phase === 'TRIAGE' ||
       room.phase === 'REVIEW' ||
@@ -1538,8 +1802,9 @@ export function projectRoomSnapshot(
       room.phase === 'SCORING' ||
       room.phase === 'INTER_ROUND'
     ) {
-      wordsA = r.wordsA;
-      wordsB = r.wordsB;
+      for (const tid of activeTeamIds) {
+        wordsByTeam[tid] = getTeamWordList(r, tid);
+      }
     }
 
     const triagePairs = room.phase === 'TRIAGE' ? r.triagePairs ?? [] : [];
@@ -1558,10 +1823,12 @@ export function projectRoomSnapshot(
       durationMs: r.durationMs,
       remainingMs: r.remainingMs,
       phaseEndsAt: r.phaseEndsAt,
-      wordCountA: r.wordsA.length,
-      wordCountB: r.wordsB.length,
-      wordsA,
-      wordsB,
+      wordCountA: wordCountsByTeam.A ?? 0,
+      wordCountB: wordCountsByTeam.B ?? 0,
+      wordCountsByTeam,
+      wordsA: wordsByTeam.A ?? [],
+      wordsB: wordsByTeam.B ?? [],
+      wordsByTeam,
       graceSubmittedDeviceIds: r.graceSubmittedDeviceIds,
       triagePair: activeTriagePair,
       triageRemainingCount,
@@ -1581,6 +1848,17 @@ export function projectRoomSnapshot(
     (id) => imageMap.has(id) && !room.usedImageIds.includes(id),
   ).length;
 
+  const projectedTeams: RoomTeamsMap = {
+    A: { ...room.teams.A },
+    B: { ...room.teams.B },
+  };
+  if (activeTeamIds.includes('C') && room.teams.C) {
+    projectedTeams.C = { ...room.teams.C };
+  }
+  if (activeTeamIds.includes('D') && room.teams.D) {
+    projectedTeams.D = { ...room.teams.D };
+  }
+
   return {
     code: room.code,
     phase: room.phase,
@@ -1588,10 +1866,8 @@ export function projectRoomSnapshot(
     selfDeviceId,
     tvConnected: room.tvConnected,
     hostDeviceId: room.hostDeviceId,
-    teams: {
-      A: { ...room.teams.A },
-      B: { ...room.teams.B },
-    },
+    activeTeamIds: [...activeTeamIds],
+    teams: projectedTeams,
     devices: Object.values(room.devices).sort((a, b) => a.joinedAt - b.joinedAt),
     settings: { ...room.settings },
     defaultHouseRulesText: room.defaultHouseRulesText ?? DEFAULT_HOUSE_RULES_TEXT,
@@ -1606,6 +1882,9 @@ export function projectRoomSnapshot(
           letter: lastHistory.letter,
           pointsA: lastHistory.pointsA,
           pointsB: lastHistory.pointsB,
+          pointsByTeam: lastHistory.pointsByTeam
+            ? { ...lastHistory.pointsByTeam }
+            : { A: lastHistory.pointsA, B: lastHistory.pointsB },
           scoring: lastHistory.scoring,
           awards: computeRoundAwards(room, lastHistory),
         }
@@ -1619,23 +1898,21 @@ export function buildRoomPreview(room: ServerRoomState | undefined, code: string
   if (!room) {
     return { exists: false, code };
   }
+  const activeTeamIds = getActiveTeamIds(room);
+  const previewTeams: Partial<Record<TeamId, Pick<TeamConfig, 'id' | 'name' | 'colorId'>>> = {};
+  for (const tid of activeTeamIds) {
+    const t = room.teams[tid];
+    if (t) {
+      previewTeams[tid] = { id: t.id, name: t.name, colorId: t.colorId };
+    }
+  }
   return {
     exists: true,
     code: room.code,
     phase: room.phase,
     canJoinNew: room.phase === 'LOBBY',
-    teams: {
-      A: {
-        id: 'A',
-        name: room.teams.A.name,
-        colorId: room.teams.A.colorId,
-      },
-      B: {
-        id: 'B',
-        name: room.teams.B.name,
-        colorId: room.teams.B.colorId,
-      },
-    },
+    activeTeamIds: [...activeTeamIds],
+    teams: previewTeams,
     devices: Object.values(room.devices)
       .sort((a, b) => a.joinedAt - b.joinedAt)
       .map((d) => ({

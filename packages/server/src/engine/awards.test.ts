@@ -111,9 +111,10 @@ describe('Round & Match Awards Engine', () => {
     const roundAwards = interSnap.lastRoundSummary?.awards ?? [];
     const roundAwardIds = roundAwards.map((a) => a.id);
 
-    // Round MVPs MUST appear first for initial celebration!
-    expect(roundAwardIds[0]).toBe('round_mvp_a');
-    expect(roundAwardIds[1]).toBe('round_mvp_b');
+    // Unified Round MVPs card MUST appear first for initial celebration with each active team's MVP!
+    expect(roundAwardIds[0]).toBe('round_mvps');
+    expect(roundAwards[0]?.winners.map((w) => w.teamId)).toEqual(['A', 'B']);
+    expect(roundAwards[0]?.winners.every((w) => Boolean(w.metricLabel))).toBe(true);
 
     // Verify all earned highlights are present
     expect(roundAwardIds).toContain('round_longest_word');

@@ -107,6 +107,15 @@ export class SqliteRoomStore {
           dev.connected = false;
         }
         if (room.currentRound) {
+          // Re-alias wordsA/wordsB to wordsByTeam.A/B after JSON deserialization so mutations stay in sync
+          if (room.currentRound.wordsByTeam) {
+            if (room.currentRound.wordsByTeam.A) {
+              room.currentRound.wordsA = room.currentRound.wordsByTeam.A;
+            }
+            if (room.currentRound.wordsByTeam.B) {
+              room.currentRound.wordsB = room.currentRound.wordsByTeam.B;
+            }
+          }
           if (room.phase === 'PLAYING') {
             const remaining = room.currentRound.phaseEndsAt
               ? Math.max(1000, room.currentRound.phaseEndsAt - now)

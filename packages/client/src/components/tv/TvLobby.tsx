@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react';
 import { Clock, Images, BookOpen, Users, Trophy } from 'lucide-react';
 import {
+  getActiveTeamIds,
   getDeviceIcon,
   getTeamColor,
   MATCH_SCORING_MODE_OPTIONS,
@@ -19,9 +20,12 @@ interface TvLobbyProps {
 export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
   const joinUrl = `${window.location.origin}/join/${snapshot.code}`;
   const houseRulesLines = parseHouseRulesLines(snapshot.settings.houseRulesText);
+  const activeTeamIds = getActiveTeamIds(snapshot);
+  const isMultiTeam = activeTeamIds.length >= 3;
 
   const renderTeamColumn = (teamId: TeamId) => {
     const team = snapshot.teams[teamId];
+    if (!team) return null;
     const palette = getTeamColor(team.colorId);
     const teamDevices = snapshot.devices.filter((d) => d.teamId === teamId);
     const peopleCount = teamDevices.reduce((sum, d) => sum + d.playerNames.length, 0);
@@ -42,31 +46,37 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
     const denseGridClass =
       playerRows.length >= 13
         ? 'grid-cols-2 xl:grid-cols-4 gap-1.5'
-        : playerRows.length >= 7
-          ? 'grid-cols-2 xl:grid-cols-3 gap-2'
+        : playerRows.length >= 7 || isMultiTeam
+          ? 'grid-cols-2 gap-1.5'
           : 'grid-cols-1 xl:grid-cols-2 gap-2';
-    const compactRow = playerRows.length >= 9;
+    const compactRow = playerRows.length >= 9 || isMultiTeam;
 
     return (
       <div
-        className="rounded-3xl p-4 flex flex-col gap-3 border-2 min-h-0 overflow-hidden transition-colors"
+        key={teamId}
+        data-testid={`tv-lobby-team-${teamId}`}
+        className={`rounded-3xl ${isMultiTeam ? 'p-3 gap-2' : 'p-4 gap-3'} flex flex-col border-2 min-h-0 overflow-hidden transition-colors`}
         style={{
           backgroundColor: `${palette.primary}1c`,
           borderColor: `${palette.primary}88`,
         }}
       >
         <div className="flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <span
-              className="w-4 h-4 rounded-full shrink-0 shadow-md"
+              className="w-3.5 h-3.5 rounded-full shrink-0 shadow-md"
               style={{ backgroundColor: palette.primary }}
             />
-            <h2 className="font-display text-xl xl:text-2xl font-bold truncate text-cream">
+            <h2
+              className={`font-display ${
+                isMultiTeam ? 'text-lg xl:text-xl' : 'text-xl xl:text-2xl'
+              } font-bold truncate text-cream`}
+            >
               {team.name}
             </h2>
           </div>
           <span
-            className="rounded-full px-3 py-0.5 font-display text-xs xl:text-sm font-bold flex items-center gap-1.5 shrink-0"
+            className="rounded-full px-2.5 py-0.5 font-display text-xs font-bold flex items-center gap-1 shrink-0"
             style={{ backgroundColor: palette.primary, color: palette.textOnPrimary }}
           >
             <Users className="w-3.5 h-3.5" />
@@ -197,10 +207,17 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
         </div>
       </header>
 
-      {/* Teams Grid */}
-      <main className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-4 overflow-hidden">
-        {renderTeamColumn('A')}
-        {renderTeamColumn('B')}
+      {/* Teams Grid (2 cols for 2 teams, 3 cols for 3 teams, 2x2 quadrants for 4 teams) */}
+      <main
+        className={`flex-1 min-h-0 grid gap-3 overflow-hidden ${
+          activeTeamIds.length === 3
+            ? 'grid-cols-1 md:grid-cols-3'
+            : activeTeamIds.length === 4
+              ? 'grid-cols-2 grid-rows-2'
+              : 'grid-cols-1 md:grid-cols-2'
+        }`}
+      >
+        {activeTeamIds.map((tid) => renderTeamColumn(tid))}
       </main>
 
       {/* Optional Rules Cheat-Sheet */}

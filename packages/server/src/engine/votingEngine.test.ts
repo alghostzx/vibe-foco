@@ -5,6 +5,7 @@ import {
   type ServerRoomState,
 } from '@vibe-foco/shared';
 import {
+  addRoomTeam,
   beginPlaying,
   createInitialRoomState,
   endGracePeriod,
@@ -607,5 +608,68 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
     leaveDevice(room, devA2, 20000);
     expect(voting.hostEditing).toBe(false);
     expect(voting.votingResumedAt).toBe(20000);
+  });
+
+  it('excludes authors from ALL submitting teams when a subset of 3-4 teams submits the same word in Voting Mode', () => {
+    const room = createInitialRoomState('VOTE3T', IMAGES, 1000);
+    const host = joinNewDevice(room, { iconId: 'fox', playerNames: ['Alice'], teamId: 'A' }, 12, 1000).device;
+    const pB = joinNewDevice(room, { iconId: 'robot', playerNames: ['Bruno'], teamId: 'B' }, 12, 1001).device;
+    addRoomTeam(room, host.id, 1002);
+    const pC1 = joinNewDevice(room, { iconId: 'cat', playerNames: ['Carla'], teamId: 'C' }, 12, 1003).device;
+    const pC2 = joinNewDevice(room, { iconId: 'dog', playerNames: ['Davi'], teamId: 'C' }, 12, 1004).device;
+
+    room.settings.votingModeEnabled = true;
+    room.settings.whereIsThreshold = 1;
+    advanceToPlaying(room, host.id, 'E');
+
+    // Teams A & B both submit 'elefante' (subset of 3 teams -> NOT auto-confirmed!)
+    // All 3 teams submit 'escada' -> IS auto-confirmed and skipped in voting!
+    submitWord(room, host.id, 'elefante', 700, 6000);
+    submitWord(room, pB.id, 'elefante', 700, 6100);
+    submitWord(room, host.id, 'escada', 700, 6200);
+    submitWord(room, pB.id, 'escada', 700, 6300);
+    submitWord(room, pC1.id, 'escada', 700, 6400);
+
+    enterGracePeriod(room, 5000, 10_000);
+    endGracePeriod(room, 15_000);
+
+    expect(room.phase).toBe('REVIEW');
+    const voting = room.currentRound!.voting!;
+    // Only 1 item in queue ('elefante' grouped once; 'escada' auto-confirmed across all 3 teams!)
+    expect(voting.queueWordIds).toHaveLength(1);
+    const slotWordId = voting.queueWordIds[0]!;
+
+    // Neither Alice (Team A) nor Bruno (Team B) can vote; ONLY Carla & Davi (Team C) are eligible!
+    expect(voting.eligibleVoterIds.sort()).toEqual([pC1.id, pC2.id].sort());
+    expect(() => castWordVote(room, host.id, { wordId: slotWordId, choice: 'approve' }, 16_000, TIMING)).toThrow(
+      /não pode votar/,
+    );
+    expect(() => castWordVote(room, pB.id, { wordId: slotWordId, choice: 'approve' }, 16_100, TIMING)).toThrow(
+      /não pode votar/,
+    );
+
+    // Both Alice (A) and Bruno (B) are recognized as authors in "Onde está?"
+    const viewA = projectRoomSnapshot(room, 'HOST', host.id, IMAGES, 16_200, TIMING).currentRound!.voting!;
+    const viewB = projectRoomSnapshot(room, 'PLAYER', pB.id, IMAGES, 16_200, TIMING).currentRound!.voting!;
+    expect(viewA.isAuthor).toBe(true);
+    expect(viewA.canVote).toBe(false);
+    expect(viewB.isAuthor).toBe(true);
+    expect(viewB.canVote).toBe(false);
+
+    castWordVote(room, pC1.id, { wordId: slotWordId, choice: 'where_is' }, 16_300, TIMING);
+    const pinB = placeVotingPin(room, pB.id, { wordId: slotWordId, x: 0.4, y: 0.5 }, 16_500);
+    expect(pinB.isAuthor).toBe(true);
+    finishVotingLocating(room, 18_000);
+
+    // Carla & Davi both reject -> BOTH Team A's and Team B's 'elefante' become BLOCKED together!
+    castWordVote(room, pC1.id, { wordId: slotWordId, choice: 'reject' }, 19_000, TIMING);
+    const closeRes = castWordVote(room, pC2.id, { wordId: slotWordId, choice: 'reject' }, 19_100, TIMING);
+    expect(closeRes.closedWord).toBe(true);
+    expect(closeRes.verdict?.status).toBe('BLOCKED');
+
+    const wordA = room.currentRound!.wordsByTeam!.A!.find((w) => w.normalizedKey === 'elefante')!;
+    const wordB = room.currentRound!.wordsByTeam!.B!.find((w) => w.normalizedKey === 'elefante')!;
+    expect(wordA.status).toBe('BLOCKED');
+    expect(wordB.status).toBe('BLOCKED');
   });
 });

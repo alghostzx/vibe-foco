@@ -1,4 +1,6 @@
-export type TeamId = 'A' | 'B';
+export type TeamId = 'A' | 'B' | 'C' | 'D';
+
+export type RoomTeamsMap = Record<'A' | 'B', TeamConfig> & Partial<Record<'C' | 'D', TeamConfig>>;
 
 export type RoomPhase =
   | 'LOBBY'
@@ -166,8 +168,14 @@ export interface VotingVerdictSummary {
 }
 
 export interface ServerVotingState {
-  /** Shuffled queue of word IDs to vote on (excludes autoConfirmedMatch & removedInSameTeamTriage) */
+  /** Shuffled queue of primary word IDs to vote on (excludes all-team autoConfirmedMatch & removedInSameTeamTriage) */
   queueWordIds: string[];
+  /**
+   * Maps a primary wordId in `queueWordIds` to ALL wordIds across different teams that share the
+   * same normalized word (e.g. when 2 of 4 teams submitted the same word). All their authors are
+   * excluded from voting and any verdict/correction applies to every linked word together.
+   */
+  linkedWordIdsByPrimary?: Record<string, string[]>;
   currentIndex: number;
   subPhase: VotingSubPhase;
   /** Device IDs allowed to vote on the current word (all devices except authorDeviceIds) */
@@ -257,6 +265,8 @@ export interface AwardWinnerEntry {
   iconId: string;
   playerNames: string[];
   teamId: TeamId;
+  /** Optional per-winner metric label (used by unified multi-team Round MVPs card) */
+  metricLabel?: string;
   partner?: {
     deviceId: string;
     iconId: string;
@@ -277,8 +287,8 @@ export interface AwardItem {
 }
 
 export interface ReviewCursor {
-  teamOrder: [TeamId, TeamId];
-  teamIndex: 0 | 1;
+  teamOrder: TeamId[];
+  teamIndex: number;
   wordIndex: number;
 }
 
@@ -288,14 +298,23 @@ export interface AnnihilationPair {
   wordB: SubmittedWord;
 }
 
+export interface CollisionGroup {
+  normalizedKey: string;
+  words: SubmittedWord[];
+}
+
 export interface ScoringBreakdown {
   annihilatedPairs: AnnihilationPair[];
+  collisionGroups?: CollisionGroup[];
   uniqueWordsA: SubmittedWord[];
   uniqueWordsB: SubmittedWord[];
+  uniqueWordsByTeam?: Partial<Record<TeamId, SubmittedWord[]>>;
   roundPointsA: number;
   roundPointsB: number;
+  roundPointsByTeam?: Partial<Record<TeamId, number>>;
   roundMvpA: { deviceId: string; scoredCount: number } | null;
   roundMvpB: { deviceId: string; scoredCount: number } | null;
+  roundMvpByTeam?: Partial<Record<TeamId, { deviceId: string; scoredCount: number } | null>>;
   wordScoringMode?: WordScoringMode;
   uniqueWordPoints?: number;
   collisionWordPoints?: number;
@@ -307,6 +326,7 @@ export interface RoundHistoryEntry {
   imageId: string;
   pointsA: number;
   pointsB: number;
+  pointsByTeam?: Partial<Record<TeamId, number>>;
   words: SubmittedWord[];
   scoring: ScoringBreakdown;
   emoteLog?: RoundEmoteRecord[];
@@ -321,6 +341,7 @@ export interface ActiveRoundState {
   phaseEndsAt: number | null;
   wordsA: SubmittedWord[];
   wordsB: SubmittedWord[];
+  wordsByTeam?: Partial<Record<TeamId, SubmittedWord[]>>;
   /** Devices that already used their single grace-period submission slot */
   graceSubmittedDeviceIds: string[];
   emoteLog?: RoundEmoteRecord[];
@@ -406,7 +427,11 @@ export interface ServerRoomState {
   tvConnected: boolean;
   hostDeviceId: string | null;
   phase: RoomPhase;
-  teams: Record<TeamId, TeamConfig>;
+  /** Ordered active teams in this room (2..4: ['A','B'], ['A','B','C'], or ['A','B','C','D']) */
+  activeTeamIds?: TeamId[];
+  /** Name vibe ('cool' | 'silly') chosen when the room was created, reused when adding Team C/D */
+  teamNameVibe?: 'cool' | 'silly';
+  teams: RoomTeamsMap;
   devices: Record<string, DeviceEntity>;
   deviceTokens: Record<string, string>;
   settings: RoomSettings;
@@ -432,9 +457,11 @@ export interface ClientRoundView {
   phaseEndsAt: number | null;
   wordCountA: number;
   wordCountB: number;
+  wordCountsByTeam?: Partial<Record<TeamId, number>>;
   /** Populated based on viewer role & phase; always empty during PAUSED */
   wordsA: SubmittedWord[];
   wordsB: SubmittedWord[];
+  wordsByTeam?: Partial<Record<TeamId, SubmittedWord[]>>;
   graceSubmittedDeviceIds: string[];
   triagePair: TriagePair | null;
   triageRemainingCount: number;
@@ -457,7 +484,8 @@ export interface ClientRoomSnapshot {
   /** True when the attached TV browser auto-detected a Smart TV / low-power environment */
   tvAutoPerformanceMode?: boolean;
   hostDeviceId: string | null;
-  teams: Record<TeamId, TeamConfig>;
+  activeTeamIds?: TeamId[];
+  teams: RoomTeamsMap;
   devices: DeviceEntity[];
   settings: RoomSettings;
   /** Server-configured default house rules for this room (used by Host "Restaurar padrão") */
@@ -472,6 +500,7 @@ export interface ClientRoomSnapshot {
     letter: string;
     pointsA: number;
     pointsB: number;
+    pointsByTeam?: Partial<Record<TeamId, number>>;
     scoring: ScoringBreakdown;
     awards?: AwardItem[];
   } | null;
@@ -486,7 +515,8 @@ export interface RoomPreviewResponse {
   code: string;
   phase?: RoomPhase;
   canJoinNew?: boolean;
-  teams?: Record<TeamId, Pick<TeamConfig, 'id' | 'name' | 'colorId'>>;
+  activeTeamIds?: TeamId[];
+  teams?: Partial<Record<TeamId, Pick<TeamConfig, 'id' | 'name' | 'colorId'>>>;
   devices?: Array<{
     id: string;
     iconId: string;

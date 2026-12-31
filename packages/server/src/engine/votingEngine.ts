@@ -1,5 +1,7 @@
 import {
+  ALL_TEAM_IDS,
   DEFAULT_WHERE_IS_THRESHOLD,
+  getActiveTeamIds,
   VOTING_EARLY_MAJORITY_DELAY_MS,
   VOTING_HARD_TIMEOUT_MS,
   VOTING_LOCATE_TIMEOUT_MS,
@@ -55,19 +57,53 @@ export function mergeWordAuthors(target: SubmittedWord, source: SubmittedWord): 
   }
 }
 
+function getRoundTeamList(round: ActiveRoundState, teamId: TeamId): SubmittedWord[] {
+  if (round.wordsByTeam?.[teamId]) return round.wordsByTeam[teamId]!;
+  if (teamId === 'A') return round.wordsA;
+  if (teamId === 'B') return round.wordsB;
+  return [];
+}
+
 function findWordInRound(
   round: ActiveRoundState,
   wordId: string,
 ): { word: SubmittedWord; teamId: TeamId; index: number } | null {
-  const idxA = round.wordsA.findIndex((w) => w.id === wordId);
-  if (idxA >= 0) {
-    return { word: round.wordsA[idxA]!, teamId: 'A', index: idxA };
-  }
-  const idxB = round.wordsB.findIndex((w) => w.id === wordId);
-  if (idxB >= 0) {
-    return { word: round.wordsB[idxB]!, teamId: 'B', index: idxB };
+  for (const tid of ALL_TEAM_IDS) {
+    const list = getRoundTeamList(round, tid);
+    const idx = list.findIndex((w) => w.id === wordId);
+    if (idx >= 0) {
+      return { word: list[idx]!, teamId: tid, index: idx };
+    }
   }
   return null;
+}
+
+function getLinkedWordsForSlot(
+  round: ActiveRoundState,
+  voting: ServerVotingState,
+  primaryWordId: string,
+): Array<{ word: SubmittedWord; teamId: TeamId; index: number }> {
+  const ids = voting.linkedWordIdsByPrimary?.[primaryWordId] ?? [primaryWordId];
+  const results: Array<{ word: SubmittedWord; teamId: TeamId; index: number }> = [];
+  for (const id of ids) {
+    const found = findWordInRound(round, id);
+    if (found) results.push(found);
+  }
+  return results;
+}
+
+export function getVotingSlotAuthorDeviceIds(
+  round: ActiveRoundState,
+  voting: ServerVotingState,
+  primaryWordId: string,
+): string[] {
+  const authors = new Set<string>();
+  for (const entry of getLinkedWordsForSlot(round, voting, primaryWordId)) {
+    for (const devId of getWordAuthorDeviceIds(entry.word)) {
+      authors.add(devId);
+    }
+  }
+  return Array.from(authors);
 }
 
 function shuffleArray<T>(items: T[], rng: () => number): T[] {
@@ -109,10 +145,20 @@ function prepareVotingSlot(
   let idx = index;
   while (idx < voting.queueWordIds.length) {
     const candidateId = voting.queueWordIds[idx]!;
-    const found = findWordInRound(round, candidateId);
-    if (found && found.word.status === 'PENDING') {
-      const authors = new Set(getWordAuthorDeviceIds(found.word));
+    const linked = getLinkedWordsForSlot(round, voting, candidateId);
+    const pendingLinked = linked.filter((entry) => entry.word.status === 'PENDING');
+    if (pendingLinked.length > 0) {
+      const authors = new Set(getVotingSlotAuthorDeviceIds(round, voting, candidateId));
       const eligibleVoterIds = Object.keys(room.devices).filter((devId) => !authors.has(devId));
+
+      // Edge case: if literally every device in the room authored/duplicated this word, auto-approve and continue
+      if (eligibleVoterIds.length === 0) {
+        for (const entry of pendingLinked) {
+          entry.word.status = entry.word.wasCorrectedText ? 'CORRECTED' : 'APPROVED';
+        }
+        idx += 1;
+        continue;
+      }
 
       voting.currentIndex = idx;
       voting.subPhase = 'VOTING';
@@ -141,18 +187,34 @@ export function createInitialVotingState(
   now = Date.now(),
   rng: () => number = Math.random,
 ): ServerVotingState | null {
-  const pendingIds: string[] = [];
-  for (const w of round.wordsA) {
-    if (w.status === 'PENDING') pendingIds.push(w.id);
-  }
-  for (const w of round.wordsB) {
-    if (w.status === 'PENDING') pendingIds.push(w.id);
-  }
-  if (pendingIds.length === 0) return null;
+  const activeTeamIds = getActiveTeamIds(room);
+  const byNormalizedKey = new Map<string, SubmittedWord[]>();
 
-  const shuffledIds = shuffleArray(pendingIds, rng);
+  for (const tid of activeTeamIds) {
+    for (const w of getRoundTeamList(round, tid)) {
+      if (w.status !== 'PENDING') continue;
+      const group = byNormalizedKey.get(w.normalizedKey);
+      if (group) group.push(w);
+      else byNormalizedKey.set(w.normalizedKey, [w]);
+    }
+  }
+
+  const pendingPrimaryIds: string[] = [];
+  const linkedWordIdsByPrimary: Record<string, string[]> = {};
+  for (const group of byNormalizedKey.values()) {
+    const primary = group[0]!;
+    pendingPrimaryIds.push(primary.id);
+    if (group.length > 1) {
+      linkedWordIdsByPrimary[primary.id] = group.map((w) => w.id);
+    }
+  }
+
+  if (pendingPrimaryIds.length === 0) return null;
+
+  const shuffledIds = shuffleArray(pendingPrimaryIds, rng);
   const voting: ServerVotingState = {
     queueWordIds: shuffledIds,
+    ...(Object.keys(linkedWordIdsByPrimary).length > 0 ? { linkedWordIdsByPrimary } : {}),
     currentIndex: 0,
     subPhase: 'VOTING',
     eligibleVoterIds: [],
@@ -249,8 +311,8 @@ export function resolveCurrentVotingWord(
   if (voting.subPhase === 'VERDICT') return voting.lastVerdict;
 
   const wordId = voting.queueWordIds[voting.currentIndex];
-  const found = wordId ? findWordInRound(round, wordId) : null;
-  if (!found) {
+  const linked = wordId ? getLinkedWordsForSlot(round, voting, wordId) : [];
+  if (linked.length === 0) {
     round.voting = null;
     room.phase = 'FINAL_TOUCHES';
     room.updatedAt = now;
@@ -260,11 +322,13 @@ export function resolveCurrentVotingWord(
   pauseVotingClock(voting, now);
   const tally = tallyVotes(room, voting);
   const approved = tally.approveCount >= tally.rejectCount;
-  found.word.status = approved
-    ? found.word.wasCorrectedText
-      ? 'CORRECTED'
-      : 'APPROVED'
-    : 'BLOCKED';
+  for (const entry of linked) {
+    entry.word.status = approved
+      ? entry.word.wasCorrectedText
+        ? 'CORRECTED'
+        : 'APPROVED'
+      : 'BLOCKED';
+  }
 
   const verdict: VotingVerdictSummary = {
     status: approved ? 'APPROVED' : 'BLOCKED',
@@ -437,7 +501,7 @@ export function placeVotingPin(
     throw new EngineError('WORD_NOT_FOUND', 'Palavra não encontrada.');
   }
 
-  const authors = new Set(getWordAuthorDeviceIds(found.word));
+  const authors = new Set(getVotingSlotAuthorDeviceIds(round, voting, currentWordId));
   const isAuthor = authors.has(deviceId);
   const clampedX = Math.max(0, Math.min(1, params.x));
   const clampedY = Math.max(0, Math.min(1, params.y));
@@ -554,8 +618,8 @@ export function correctCurrentVotingWord(
     throw new EngineError('WORD_MISMATCH', 'Esta palavra não é a atual em votação.');
   }
 
-  const found = findWordInRound(round, currentWordId);
-  if (!found) {
+  const linked = getLinkedWordsForSlot(round, voting, currentWordId);
+  if (linked.length === 0) {
     throw new EngineError('WORD_NOT_FOUND', 'Palavra não encontrada.');
   }
 
@@ -564,26 +628,43 @@ export function correctCurrentVotingWord(
     throw new EngineError(validation.code, validation.message);
   }
 
-  const teamList = found.teamId === 'A' ? round.wordsA : round.wordsB;
-  const duplicateInTeam = teamList.find(
-    (other) =>
-      other.id !== found.word.id &&
-      other.status !== 'BLOCKED' &&
-      other.normalizedKey === validation.normalizedKey,
-  );
+  const survivingIds: string[] = [];
+  for (const entry of linked) {
+    const teamList = getRoundTeamList(round, entry.teamId);
+    const duplicateInTeam = teamList.find(
+      (other) =>
+        other.id !== entry.word.id &&
+        other.status !== 'BLOCKED' &&
+        other.normalizedKey === validation.normalizedKey,
+    );
+    if (duplicateInTeam) {
+      mergeWordAuthors(duplicateInTeam, entry.word);
+      const currentIdx = teamList.findIndex((w) => w.id === entry.word.id);
+      if (currentIdx >= 0) teamList.splice(currentIdx, 1);
+    } else {
+      entry.word.displayText = validation.displayText;
+      entry.word.normalizedKey = validation.normalizedKey;
+      entry.word.wasCorrectedText = true;
+      survivingIds.push(entry.word.id);
+    }
+  }
 
-  if (duplicateInTeam) {
-    // Merge authors into the existing team word so none of them can vote on it
-    mergeWordAuthors(duplicateInTeam, found.word);
-    teamList.splice(found.index, 1);
+  if (survivingIds.length === 0) {
     const { movedToFinalTouches } = advanceVotingWord(room, now);
     return { removedAsDuplicate: true, movedToFinalTouches };
   }
 
-  // Update text in place while KEEPING existing votes (voters can change their vote until close)
-  found.word.displayText = validation.displayText;
-  found.word.normalizedKey = validation.normalizedKey;
-  found.word.wasCorrectedText = true;
+  // Keep primary queue slot pointing to a surviving linked word
+  if (survivingIds[0] !== currentWordId) {
+    voting.queueWordIds[voting.currentIndex] = survivingIds[0]!;
+  }
+  if (voting.linkedWordIdsByPrimary) {
+    delete voting.linkedWordIdsByPrimary[currentWordId];
+    if (survivingIds.length > 1) {
+      voting.linkedWordIdsByPrimary[survivingIds[0]!] = survivingIds;
+    }
+  }
+
   voting.hostEditing = false;
   if (voting.subPhase === 'VOTING') {
     resumeVotingClock(voting, now);
@@ -630,7 +711,7 @@ export function projectClientVotingView(
   const found = findWordInRound(round, currentWordId);
   if (!found) return null;
 
-  const authors = new Set(getWordAuthorDeviceIds(found.word));
+  const authors = new Set(getVotingSlotAuthorDeviceIds(round, voting, currentWordId));
   const isAuthor = selfDeviceId ? authors.has(selfDeviceId) : false;
   const canVote = selfDeviceId
     ? !isAuthor && voting.eligibleVoterIds.includes(selfDeviceId)

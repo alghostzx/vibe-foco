@@ -1,4 +1,5 @@
 import {
+  getActiveTeamIds,
   NEGATIVE_EMOTE_IDS,
   POSITIVE_EMOTE_IDS,
   VISIONARY_EMOTE_IDS,
@@ -206,19 +207,39 @@ function buildConnectedMindsAward(
   entries: RoundHistoryEntry[],
   scope: 'round' | 'match',
 ): AwardItem | null {
-  const pairCounts = new Map<string, { devA: string; devB: string; count: number }>();
+  const pairCounts = new Map<
+    string,
+    { devA: string; teamA: TeamId; devB: string; teamB: TeamId; count: number }
+  >();
   for (const round of entries) {
-    for (const pair of round.scoring.annihilatedPairs) {
-      const key = `${pair.wordA.deviceId}::${pair.wordB.deviceId}`;
-      const existing = pairCounts.get(key);
-      if (existing) {
-        existing.count += 1;
-      } else {
-        pairCounts.set(key, {
-          devA: pair.wordA.deviceId,
-          devB: pair.wordB.deviceId,
-          count: 1,
-        });
+    const groups =
+      round.scoring.collisionGroups && round.scoring.collisionGroups.length > 0
+        ? round.scoring.collisionGroups.map((g) => g.words)
+        : round.scoring.annihilatedPairs.map((p) => [p.wordA, p.wordB]);
+    for (const words of groups) {
+      for (let i = 0; i < words.length; i++) {
+        const w1 = words[i]!;
+        for (let j = i + 1; j < words.length; j++) {
+          const w2 = words[j]!;
+          if (w1.deviceId === w2.deviceId) continue;
+          const [first, second] =
+            w1.teamId < w2.teamId || (w1.teamId === w2.teamId && w1.deviceId < w2.deviceId)
+              ? [w1, w2]
+              : [w2, w1];
+          const key = `${first.deviceId}::${second.deviceId}`;
+          const existing = pairCounts.get(key);
+          if (existing) {
+            existing.count += 1;
+          } else {
+            pairCounts.set(key, {
+              devA: first.deviceId,
+              teamA: first.teamId,
+              devB: second.deviceId,
+              teamB: second.teamId,
+              count: 1,
+            });
+          }
+        }
       }
     }
   }
@@ -232,8 +253,8 @@ function buildConnectedMindsAward(
   const winners: AwardWinnerEntry[] = [];
   for (const entry of pairCounts.values()) {
     if (entry.count === maxCount) {
-      const winA = resolveWinner(room, entry.devA, 'A');
-      const winB = resolveWinner(room, entry.devB, 'B');
+      const winA = resolveWinner(room, entry.devA, entry.teamA);
+      const winB = resolveWinner(room, entry.devB, entry.teamB);
       winners.push({
         ...winA,
         partner: winB,
@@ -254,7 +275,7 @@ function buildConnectedMindsAward(
 
 /**
  * Computes the ordered award list for INTER_ROUND.
- * Always starts with the Round MVP(s) so the TV celebrates them before auto-scrolling!
+ * Always starts with a single unified Round MVPs card showing each active team's MVP in its team color!
  */
 export function computeRoundAwards(
   room: ServerRoomState,
@@ -262,29 +283,29 @@ export function computeRoundAwards(
 ): AwardItem[] {
   const awards: AwardItem[] = [];
 
-  // 1. Round MVPs first!
-  if (round.scoring.roundMvpA) {
-    const mvp = round.scoring.roundMvpA;
-    awards.push({
-      id: 'round_mvp_a',
-      emoji: '🏆',
-      title: `MVP • ${room.teams.A.name}`,
-      subtitle: 'Maior pontuador da equipe na rodada',
-      tone: 'gold',
-      metricLabel: `${mvp.scoredCount} ${mvp.scoredCount === 1 ? 'pt' : 'pts'}`,
-      winners: [resolveWinner(room, mvp.deviceId, 'A')],
-    });
+  // 1. Unified Round MVPs card (one entry per active team that scored)
+  const activeTeamIds = getActiveTeamIds(room);
+  const mvpWinners: AwardWinnerEntry[] = [];
+  for (const tid of activeTeamIds) {
+    const mvp =
+      round.scoring.roundMvpByTeam?.[tid] ??
+      (tid === 'A' ? round.scoring.roundMvpA : tid === 'B' ? round.scoring.roundMvpB : null);
+    if (mvp) {
+      mvpWinners.push({
+        ...resolveWinner(room, mvp.deviceId, tid),
+        metricLabel: `${mvp.scoredCount} ${mvp.scoredCount === 1 ? 'pt' : 'pts'}`,
+      });
+    }
   }
-  if (round.scoring.roundMvpB) {
-    const mvp = round.scoring.roundMvpB;
+  if (mvpWinners.length > 0) {
     awards.push({
-      id: 'round_mvp_b',
+      id: 'round_mvps',
       emoji: '🏆',
-      title: `MVP • ${room.teams.B.name}`,
-      subtitle: 'Maior pontuador da equipe na rodada',
+      title: 'MVPs da Rodada',
+      subtitle: 'Maior pontuador de cada equipe',
       tone: 'gold',
-      metricLabel: `${mvp.scoredCount} ${mvp.scoredCount === 1 ? 'pt' : 'pts'}`,
-      winners: [resolveWinner(room, mvp.deviceId, 'B')],
+      metricLabel: `${mvpWinners.length} ${mvpWinners.length === 1 ? 'equipe' : 'equipes'}`,
+      winners: mvpWinners,
     });
   }
 

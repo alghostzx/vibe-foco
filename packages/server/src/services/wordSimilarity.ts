@@ -694,9 +694,14 @@ export function assessWordSimilarity(
  * Only compares non-blocked words where at least one word is still PENDING.
  */
 export function findSameTeamTriagePairs(
-  wordsA: SubmittedWord[],
-  wordsB: SubmittedWord[],
+  wordsAOrLists: SubmittedWord[] | SubmittedWord[][],
+  wordsB?: SubmittedWord[],
 ): TriagePair[] {
+  const teamLists: SubmittedWord[][] =
+    wordsB !== undefined
+      ? [wordsAOrLists as SubmittedWord[], wordsB]
+      : (wordsAOrLists as SubmittedWord[][]);
+
   const pairs: TriagePair[] = [];
 
   const scanTeam = (list: SubmittedWord[]) => {
@@ -725,39 +730,51 @@ export function findSameTeamTriagePairs(
     }
   };
 
-  scanTeam(wordsA);
-  scanTeam(wordsB);
+  for (const list of teamLists) {
+    scanTeam(list);
+  }
   return pairs;
 }
 
 /**
- * Stage 1B: Finds suspected equivalent pairs between Team A and Team B
- * across non-blocked, non-already-matched words.
+ * Stage 1B: Finds suspected equivalent pairs across any two distinct teams
+ * among non-blocked, non-already-matched words.
  */
 export function findCrossTeamTriagePairs(
-  wordsA: SubmittedWord[],
-  wordsB: SubmittedWord[],
+  wordsAOrLists: SubmittedWord[] | SubmittedWord[][],
+  wordsB?: SubmittedWord[],
 ): TriagePair[] {
+  const teamLists: SubmittedWord[][] =
+    wordsB !== undefined
+      ? [wordsAOrLists as SubmittedWord[], wordsB]
+      : (wordsAOrLists as SubmittedWord[][]);
+
   const pairs: TriagePair[] = [];
 
-  for (const a of wordsA) {
-    if (a.status === 'BLOCKED' || a.autoConfirmedMatch) continue;
-    for (const b of wordsB) {
-      if (b.status === 'BLOCKED' || b.autoConfirmedMatch) continue;
-      if (a.normalizedKey === b.normalizedKey) continue;
+  for (let ti = 0; ti < teamLists.length; ti++) {
+    const listA = teamLists[ti]!;
+    for (let tj = ti + 1; tj < teamLists.length; tj++) {
+      const listB = teamLists[tj]!;
+      for (const a of listA) {
+        if (a.status === 'BLOCKED' || a.autoConfirmedMatch) continue;
+        for (const b of listB) {
+          if (b.status === 'BLOCKED' || b.autoConfirmedMatch) continue;
+          if (a.normalizedKey === b.normalizedKey) continue;
 
-      const match = assessWordSimilarity(a.displayText, b.displayText);
-      if (match) {
-        pairs.push({
-          id: generateId('tr'),
-          kind: 'CROSS_TEAM',
-          wordAId: a.id,
-          wordBId: b.id,
-          teamA: 'A',
-          teamB: 'B',
-          reason: match.reason,
-          reasonLabel: match.reasonLabel,
-        });
+          const match = assessWordSimilarity(a.displayText, b.displayText);
+          if (match) {
+            pairs.push({
+              id: generateId('tr'),
+              kind: 'CROSS_TEAM',
+              wordAId: a.id,
+              wordBId: b.id,
+              teamA: a.teamId,
+              teamB: b.teamId,
+              reason: match.reason,
+              reasonLabel: match.reasonLabel,
+            });
+          }
+        }
       }
     }
   }

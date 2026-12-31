@@ -5,7 +5,32 @@
   'use strict';
 
   var TV_SESSION_KEY = 'vibe_foco_tv_session_v1';
-  var CLIENT_VERSION = '2.2.0';
+  var CLIENT_VERSION = '3.0.0';
+
+  function getActiveTeams(snap) {
+    if (snap && snap.activeTeamIds && snap.activeTeamIds.length >= 2) {
+      return snap.activeTeamIds;
+    }
+    return ['A', 'B'];
+  }
+
+  function getRoundTeamWords(r, tid) {
+    if (!r) return [];
+    if (r.wordsByTeam && r.wordsByTeam[tid]) return r.wordsByTeam[tid];
+    if (tid === 'A') return r.wordsA || [];
+    if (tid === 'B') return r.wordsB || [];
+    return [];
+  }
+
+  function getRoundTeamWordCount(r, tid) {
+    if (!r) return 0;
+    if (r.wordCountsByTeam && typeof r.wordCountsByTeam[tid] === 'number') {
+      return r.wordCountsByTeam[tid];
+    }
+    if (tid === 'A') return r.wordCountA || 0;
+    if (tid === 'B') return r.wordCountB || 0;
+    return 0;
+  }
 
   var TEAM_COLORS = {
     teal: { primary: '#0EA5B7', secondary: '#06B6D4', textOnPrimary: '#FFFFFF' },
@@ -943,16 +968,17 @@
 
   function renderLobby(snap) {
     clearTimers();
-    var colorA = getColor(snap.teams.A.colorId);
-    var colorB = getColor(snap.teams.B.colorId);
     var isRoundWins = snap.settings.scoringMode === 'round_wins';
     var joinHost = window.location.host || 'foco.zx.zone';
 
-    var peopleA = 0;
-    var peopleB = 0;
+    var activeTeams = getActiveTeams(snap);
+    var peopleByTeam = {};
+    for (var ti = 0; ti < activeTeams.length; ti++) {
+      peopleByTeam[activeTeams[ti]] = 0;
+    }
     for (var i = 0; i < snap.devices.length; i++) {
-      if (snap.devices[i].teamId === 'A') peopleA += snap.devices[i].playerNames.length;
-      else peopleB += snap.devices[i].playerNames.length;
+      var devTid = snap.devices[i].teamId;
+      peopleByTeam[devTid] = (peopleByTeam[devTid] || 0) + snap.devices[i].playerNames.length;
     }
 
     var rawRules =
@@ -966,6 +992,30 @@
       if (trimmedRule) cleanRules.push(escapeHtml(trimmedRule));
     }
 
+    var teamsHtml = '';
+    for (var tIdx = 0; tIdx < activeTeams.length; tIdx++) {
+      var tid = activeTeams[tIdx];
+      var tObj = snap.teams[tid];
+      if (!tObj) continue;
+      var tCol = getColor(tObj.colorId);
+      var pCount = peopleByTeam[tid] || 0;
+      teamsHtml +=
+        '<div class="team-card" style="border-color:' + tCol.primary + ';' + (activeTeams.length >= 3 ? 'padding:0.75rem;' : '') + '">' +
+        '<div class="team-header">' +
+        '<h2 class="title-md" style="' + (activeTeams.length >= 3 ? 'font-size:1.1rem;' : '') + '">' + escapeHtml(tObj.name) + '</h2>' +
+        '<span class="team-pill" style="background-color:' + tCol.primary + ';">' + pCount + (pCount === 1 ? ' jogador' : ' jogadores') + '</span>' +
+        '</div>' +
+        '<div class="device-list">' + renderTeamDevicesHtml(snap, tid) + '</div>' +
+        '</div>';
+    }
+
+    var teamsGridCls =
+      activeTeams.length === 4
+        ? 'lobby-teams-grid lobby-teams-4'
+        : activeTeams.length === 3
+          ? 'lobby-teams-grid lobby-teams-3'
+          : 'lobby-teams-grid lobby-teams-2';
+
     var html =
       '<div class="viewport-screen">' +
       '<div class="lobby-header">' +
@@ -977,7 +1027,7 @@
       '<span class="badge badge-teal">Modo Clássico</span>' +
       '</div>' +
       '</div>' +
-      '<div class="lobby-grid">' +
+      '<div class="lobby-grid-multi">' +
       '<div class="card qr-panel">' +
       '<div class="muted-text" style="margin:0;text-transform:uppercase;font-size:0.8rem;">Escaneie com o celular</div>' +
       '<div class="qr-frame"><img class="qr-img" src="/api/rooms/' + encodeURIComponent(snap.code) + '/qr.svg" alt="QR Code da sala" /></div>' +
@@ -985,20 +1035,7 @@
       '<div class="room-code-big" data-testid="ancient-room-code">' + escapeHtml(snap.code) + '</div>' +
       '<div class="join-url">' + escapeHtml(joinHost + '/join/' + snap.code) + '</div>' +
       '</div>' +
-      '<div class="team-card" style="border-color:' + colorA.primary + ';">' +
-      '<div class="team-header">' +
-      '<h2 class="title-md">' + escapeHtml(snap.teams.A.name) + '</h2>' +
-      '<span class="team-pill" style="background-color:' + colorA.primary + ';">' + peopleA + (peopleA === 1 ? ' jogador' : ' jogadores') + '</span>' +
-      '</div>' +
-      '<div class="device-list">' + renderTeamDevicesHtml(snap, 'A') + '</div>' +
-      '</div>' +
-      '<div class="team-card" style="border-color:' + colorB.primary + ';">' +
-      '<div class="team-header">' +
-      '<h2 class="title-md">' + escapeHtml(snap.teams.B.name) + '</h2>' +
-      '<span class="team-pill" style="background-color:' + colorB.primary + ';">' + peopleB + (peopleB === 1 ? ' jogador' : ' jogadores') + '</span>' +
-      '</div>' +
-      '<div class="device-list">' + renderTeamDevicesHtml(snap, 'B') + '</div>' +
-      '</div>' +
+      '<div class="' + teamsGridCls + '">' + teamsHtml + '</div>' +
       '</div>' +
       (snap.settings.showRulesReminder && cleanRules.length > 0
         ? '<div class="card rules-bar">📋 Combinado da Sala: ' + cleanRules.join(' • ') + '</div>'
@@ -1012,8 +1049,7 @@
     clearTimers();
     var r = snap.currentRound;
     if (!r) return;
-    var colorA = getColor(snap.teams.A.colorId);
-    var colorB = getColor(snap.teams.B.colorId);
+    var activeTeams = getActiveTeams(snap);
     var isRoundWins = snap.settings.scoringMode === 'round_wins';
     var imgAsset = null;
     for (var i = 0; i < snap.availableImages.length; i++) {
@@ -1027,23 +1063,28 @@
     var pct = st ? st.activePercent : 100;
     var ready = !st || st.activeReady;
 
+    var scoreTilesHtml = '';
+    for (var ti = 0; ti < activeTeams.length; ti++) {
+      var tid = activeTeams[ti];
+      var tObj = snap.teams[tid];
+      if (!tObj) continue;
+      var tCol = getColor(tObj.colorId);
+      scoreTilesHtml +=
+        '<div class="score-tile" style="border-color:' + tCol.primary + ';padding:0.55rem 0.85rem;min-width:0;">' +
+        '<div class="title-md" style="font-size:' + (activeTeams.length >= 3 ? '0.95rem' : '1.15rem') + ';">' + escapeHtml(tObj.name) + '</div>' +
+        '<div class="score-big" style="font-size:' + (activeTeams.length >= 3 ? '2rem' : '2.6rem') + ';">' + tObj.score + '</div>' +
+        (isRoundWins ? '<div class="muted-text" style="margin:0;font-size:0.72rem;">' + (tObj.score === 1 ? 'vitória' : 'vitórias') + '</div>' : '') +
+        '</div>';
+    }
+
     rootEl.innerHTML =
       '<div class="viewport-screen">' +
-      '<div class="scoreboard-row">' +
-      '<div class="score-tile" style="border-color:' + colorA.primary + ';">' +
-      '<div class="title-md">' + escapeHtml(snap.teams.A.name) + '</div>' +
-      '<div class="score-big">' + snap.teams.A.score + '</div>' +
-      (isRoundWins ? '<div class="muted-text">' + (snap.teams.A.score === 1 ? 'vitória' : 'vitórias') + '</div>' : '') +
+      '<div style="display:flex;align-items:center;justify-content:center;gap:0.75rem;flex-shrink:0;margin-bottom:0.5rem;">' +
+      scoreTilesHtml +
       '</div>' +
-      '<div style="text-align:center;">' +
+      '<div style="text-align:center;flex-shrink:0;margin-bottom:0.35rem;">' +
       '<span class="badge badge-gold">✨ Rodada ' + r.roundNumber + '</span>' +
-      '<div class="muted-text" style="font-size:0.82rem;">Aguardando anfitrião iniciar</div>' +
-      '</div>' +
-      '<div class="score-tile" style="border-color:' + colorB.primary + ';">' +
-      '<div class="title-md">' + escapeHtml(snap.teams.B.name) + '</div>' +
-      '<div class="score-big">' + snap.teams.B.score + '</div>' +
-      (isRoundWins ? '<div class="muted-text">' + (snap.teams.B.score === 1 ? 'vitória' : 'vitórias') + '</div>' : '') +
-      '</div>' +
+      '<span class="muted-text" style="font-size:0.82rem;margin-left:0.5rem;">Aguardando anfitrião iniciar</span>' +
       '</div>' +
       '<div class="prep-stage">' +
       '<div class="prep-box">' +
@@ -1097,59 +1138,71 @@
       return;
     }
 
+    var activeTeams = getActiveTeams(snap);
     var isGrace = snap.phase === 'GRACE_PERIOD';
     var isRoundWins = snap.settings.scoringMode === 'round_wins';
     var variant = resolveVariant(snap.settings.tvImageQuality);
     var imgSrc = !isGrace && r.imageUrl ? buildVariantUrl(r.imageUrl, variant) : null;
-    var playKey = snap.phase + ':' + r.roundNumber + ':' + (imgSrc || 'grace');
+    var playKey = snap.phase + ':' + r.roundNumber + ':' + activeTeams.join(',') + ':' + (imgSrc || 'grace');
 
     // Fast in-place update when only word counts changed so the 4K image never flickers!
     if (state.renderedPlayingKey === playKey && document.getElementById('ancient-wordcount-A')) {
-      var wcA = document.getElementById('ancient-wordcount-A');
-      var wcB = document.getElementById('ancient-wordcount-B');
-      if (wcA) wcA.textContent = '💬 ' + r.wordCountA + (r.wordCountA === 1 ? ' palavra' : ' palavras');
-      if (wcB) wcB.textContent = '💬 ' + r.wordCountB + (r.wordCountB === 1 ? ' palavra' : ' palavras');
+      for (var wci = 0; wci < activeTeams.length; wci++) {
+        var wcTid = activeTeams[wci];
+        var wcEl = document.getElementById('ancient-wordcount-' + wcTid);
+        var wcVal = getRoundTeamWordCount(r, wcTid);
+        if (wcEl) wcEl.textContent = '💬 ' + wcVal + (wcVal === 1 ? ' palavra' : ' palavras');
+      }
       startIsolatedTimer(r, isGrace, false);
       return;
     }
 
     clearTimers();
     state.renderedPlayingKey = playKey;
+    var compactRoster = activeTeams.length >= 3;
 
     function rosterHtml(teamId) {
       var team = snap.teams[teamId];
+      if (!team) return '';
       var col = getColor(team.colorId);
-      var count = teamId === 'A' ? r.wordCountA : r.wordCountB;
+      var count = getRoundTeamWordCount(r, teamId);
       var chips = '';
-      for (var i = 0; i < snap.devices.length; i++) {
-        var d = snap.devices[i];
-        if (d.teamId !== teamId) continue;
-        var hostMark = snap.hostDeviceId === d.id ? ' ⭐' : '';
-        for (var j = 0; j < d.playerNames.length; j++) {
-          chips +=
-            '<span class="player-chip">' +
-            getEmoji(d.iconId) +
-            ' ' +
-            escapeHtml(d.playerNames[j]) +
-            hostMark +
-            '</span>';
+      if (!compactRoster) {
+        for (var i = 0; i < snap.devices.length; i++) {
+          var d = snap.devices[i];
+          if (d.teamId !== teamId) continue;
+          var hostMark = snap.hostDeviceId === d.id ? ' ⭐' : '';
+          for (var j = 0; j < d.playerNames.length; j++) {
+            chips +=
+              '<span class="player-chip">' +
+              getEmoji(d.iconId) +
+              ' ' +
+              escapeHtml(d.playerNames[j]) +
+              hostMark +
+              '</span>';
+          }
         }
       }
       return (
-        '<div class="roster-card" style="border-color:' + col.primary + ';">' +
+        '<div class="roster-card" style="border-color:' + col.primary + ';' + (compactRoster ? 'padding:0.45rem 0.65rem;margin-bottom:0.45rem;' : '') + '">' +
         '<div class="roster-top">' +
-        '<div class="title-md" style="font-size:1.05rem;">' + escapeHtml(team.name) + '</div>' +
-        '<div class="roster-score" style="background-color:' + col.primary + ';">' +
+        '<div class="title-md" style="font-size:' + (compactRoster ? '0.92rem' : '1.05rem') + ';">' + escapeHtml(team.name) + '</div>' +
+        '<div class="roster-score" style="background-color:' + col.primary + ';' + (compactRoster ? 'font-size:1rem;padding:0.1rem 0.45rem;' : '') + '">' +
         (isRoundWins ? '🏆 ' + team.score : team.score) +
         '</div>' +
         '</div>' +
-        '<div id="ancient-wordcount-' + teamId + '" class="muted-text" style="margin:0 0 0.35rem 0;font-size:0.88rem;color:#fff7e6;">💬 ' +
+        '<div id="ancient-wordcount-' + teamId + '" class="muted-text" style="margin:0' + (compactRoster ? '' : ' 0 0.35rem 0') + ';font-size:' + (compactRoster ? '0.78rem' : '0.88rem') + ';color:#fff7e6;">💬 ' +
         count +
         (count === 1 ? ' palavra' : ' palavras') +
         '</div>' +
-        '<div>' + chips + '</div>' +
+        (chips ? '<div>' + chips + '</div>' : '') +
         '</div>'
       );
+    }
+
+    var allRostersHtml = '';
+    for (var ri2 = 0; ri2 < activeTeams.length; ri2++) {
+      allRostersHtml += rosterHtml(activeTeams[ri2]);
     }
 
     var leftPane = imgSrc
@@ -1171,7 +1224,7 @@
       '<div id="ancient-timer-val" class="timer-box">' + (isGrace ? '5s' : formatClock(Math.ceil(r.remainingMs / 1000))) + '</div>' +
       '</div>' +
       '</div>' +
-      '<div>' + rosterHtml('A') + rosterHtml('B') + '</div>' +
+      '<div>' + allRostersHtml + '</div>' +
       '</aside>' +
       '</div>';
 
@@ -1361,16 +1414,20 @@
       return;
     }
 
+    var activeTeams = getActiveTeams(snap);
     var isTriage = snap.phase === 'TRIAGE';
     var isFinal = snap.phase === 'FINAL_TOUCHES';
     var isVotingMode = Boolean(snap.settings && snap.settings.votingModeEnabled);
     var triagePair = isTriage ? r.triagePair : null;
     var cursor = r.reviewCursor;
     var activeTeam = cursor ? cursor.teamOrder[cursor.teamIndex] : null;
-    var activeList = activeTeam === 'A' ? r.wordsA : activeTeam === 'B' ? r.wordsB : [];
+    var activeList = activeTeam ? getRoundTeamWords(r, activeTeam) : [];
     var activeWord = cursor && activeList[cursor.wordIndex] ? activeList[cursor.wordIndex] : null;
 
-    var allWords = r.wordsA.concat(r.wordsB);
+    var allWords = [];
+    for (var at = 0; at < activeTeams.length; at++) {
+      allWords = allWords.concat(getRoundTeamWords(r, activeTeams[at]));
+    }
     var triageWordA = null;
     var triageWordB = null;
     if (triagePair) {
@@ -1403,9 +1460,11 @@
 
     function listHtml(teamId) {
       var team = snap.teams[teamId];
+      if (!team) return '';
       var col = getColor(team.colorId);
-      var words = teamId === 'A' ? r.wordsA : r.wordsB;
+      var words = getRoundTeamWords(r, teamId);
       var hasActiveTeam = Boolean(activeTeam) && !isFinal && !isTriage;
+      var dense = activeTeams.length >= 3;
       var stackCls = hasActiveTeam
         ? activeTeam === teamId
           ? ' team-stack-expanded'
@@ -1413,7 +1472,7 @@
         : ' team-stack-equal';
       var rows = '';
       if (words.length === 0) {
-        rows = '<p class="muted-text" style="text-align:center;margin-top:0.8rem;font-size:0.8rem;">Nenhuma palavra enviada.</p>';
+        rows = '<p class="muted-text" style="text-align:center;margin-top:0.5rem;font-size:0.75rem;">Nenhuma palavra enviada.</p>';
       } else {
         for (var j = 0; j < words.length; j++) {
           var w = words[j];
@@ -1427,10 +1486,10 @@
           else if (w.autoConfirmedMatch && w.status === 'APPROVED') rowCls += ' word-row-auto';
           var dev = devMap[w.deviceId];
           rows +=
-            '<div id="word-item-' + escapeHtml(w.id) + '" class="' + rowCls + '">' +
+            '<div id="word-item-' + escapeHtml(w.id) + '" class="' + rowCls + '"' + (dense ? ' style="padding:0.18rem 0.4rem;margin-bottom:0.2rem;"' : '') + '>' +
             '<div style="display:flex;align-items:center;min-width:0;">' +
-            (dev ? '<span style="font-size:0.9rem;margin-right:0.35rem;">' + getEmoji(dev.iconId) + '</span>' : '') +
-            '<span class="word-text' + (w.status === 'BLOCKED' ? ' word-blocked-text' : '') + '">' +
+            (dev ? '<span style="font-size:' + (dense ? '0.78rem' : '0.9rem') + ';margin-right:0.3rem;">' + getEmoji(dev.iconId) + '</span>' : '') +
+            '<span class="word-text' + (w.status === 'BLOCKED' ? ' word-blocked-text' : '') + '"' + (dense ? ' style="font-size:0.76rem;"' : '') + '>' +
             escapeHtml(w.displayText) +
             '</span>' +
             '</div>' +
@@ -1439,20 +1498,27 @@
         }
       }
       return (
-        '<div class="team-card' + stackCls + '" style="border-color:' + col.primary + ';padding:0.55rem 0.7rem;">' +
-        '<div class="team-header" style="margin-bottom:0.35rem;">' +
-        '<h3 class="title-md" style="font-size:1rem;">' + escapeHtml(team.name) + '</h3>' +
-        '<span class="team-pill" style="background-color:' + col.primary + ';font-size:0.75rem;padding:0.15rem 0.55rem;">' + words.length + '</span>' +
+        '<div class="team-card' + stackCls + '" style="border-color:' + col.primary + ';padding:' + (dense ? '0.35rem 0.5rem' : '0.55rem 0.7rem') + ';">' +
+        '<div class="team-header" style="margin-bottom:0.25rem;">' +
+        '<h3 class="title-md" style="font-size:' + (dense ? '0.88rem' : '1rem') + ';">' + escapeHtml(team.name) + '</h3>' +
+        '<span class="team-pill" style="background-color:' + col.primary + ';font-size:0.7rem;padding:0.12rem 0.45rem;">' + words.length + '</span>' +
         '</div>' +
         '<div class="word-list-scroll">' + rows + '</div>' +
         '</div>'
       );
     }
 
+    var allListsHtml = '';
+    for (var li = 0; li < activeTeams.length; li++) {
+      allListsHtml += listHtml(activeTeams[li]);
+    }
+
     var highlightBox = '';
     if (isTriage && triagePair && triageWordA && triageWordB) {
-      var colTA = isVotingMode ? '#4c1d95' : getColor(snap.teams[triagePair.teamA].colorId).primary;
-      var colTB = isVotingMode ? '#4c1d95' : getColor(snap.teams[triagePair.teamB].colorId).primary;
+      var tObjA = snap.teams[triagePair.teamA] || snap.teams.A;
+      var tObjB = snap.teams[triagePair.teamB] || snap.teams.B;
+      var colTA = isVotingMode ? '#4c1d95' : getColor(tObjA.colorId).primary;
+      var colTB = isVotingMode ? '#4c1d95' : getColor(tObjB.colorId).primary;
       var swapCross =
         isVotingMode &&
         triagePair.kind === 'CROSS_TEAM' &&
@@ -1495,7 +1561,7 @@
           '<h2 class="title-lg gold-text" style="margin-top:0.5rem;">Triagem antes da Votação Anônima</h2>' +
           '<p class="muted-text" style="max-width:28rem;">O Anfitrião está removendo duplicatas sem revelar as equipes. Em seguida começa a votação coletiva!</p>' +
           '</div>'
-        : '<div class="review-lists-stack">' + listHtml('A') + listHtml('B') + '</div>';
+        : '<div class="review-lists-stack">' + allListsHtml + '</div>';
 
     rootEl.innerHTML =
       '<div class="viewport-screen">' +
@@ -1532,22 +1598,38 @@
     var sc = r ? r.scoring : null;
     if (!sc) return;
 
-    var colorA = getColor(snap.teams.A.colorId);
-    var colorB = getColor(snap.teams.B.colorId);
+    var activeTeams = getActiveTeams(snap);
+    var groups =
+      sc.collisionGroups && sc.collisionGroups.length > 0
+        ? sc.collisionGroups
+        : [];
+    if (groups.length === 0 && sc.annihilatedPairs && sc.annihilatedPairs.length > 0) {
+      for (var pi = 0; pi < sc.annihilatedPairs.length; pi++) {
+        groups.push({
+          normalizedKey: sc.annihilatedPairs[pi].normalizedKey,
+          words: [sc.annihilatedPairs[pi].wordA, sc.annihilatedPairs[pi].wordB]
+        });
+      }
+    }
 
     var clashesHtml = '';
-    for (var i = 0; i < sc.annihilatedPairs.length; i++) {
-      var p = sc.annihilatedPairs[i];
-      var label =
-        p.wordA.displayText.toLowerCase() === p.wordB.displayText.toLowerCase()
-          ? p.wordA.displayText
-          : p.wordA.displayText + ' ↔ ' + p.wordB.displayText;
-      clashesHtml += '<span class="clash-pill">💥 ' + escapeHtml(label) + '</span>';
+    for (var i = 0; i < groups.length; i++) {
+      var g = groups[i];
+      var seen = {};
+      var texts = [];
+      for (var gi = 0; gi < g.words.length; gi++) {
+        var lw = g.words[gi].displayText.toLowerCase();
+        if (!seen[lw]) {
+          seen[lw] = true;
+          texts.push(g.words[gi].displayText);
+        }
+      }
+      clashesHtml += '<span class="clash-pill">💥 ' + escapeHtml(texts.join(' ↔ ')) + '</span>';
     }
 
     function uniqueList(words) {
-      if (!words.length) return '<p class="muted-text" style="text-align:center;">Nenhum ponto único.</p>';
-      var dense = words.length >= 20 ? 'font-size:0.75rem;padding:0.2rem 0.55rem;' : '';
+      if (!words || !words.length) return '<p class="muted-text" style="text-align:center;">Nenhum ponto único.</p>';
+      var dense = words.length >= 20 || activeTeams.length >= 3 ? 'font-size:0.75rem;padding:0.2rem 0.5rem;' : '';
       var out = '';
       for (var j = 0; j < words.length; j++) {
         out += '<span class="badge" style="' + dense + '">' + escapeHtml(words[j].displayText) + '</span>';
@@ -1563,8 +1645,47 @@
           : 0;
     var clashHeading =
       colPts > 0
-        ? 'Palavras em colisão (+' + colPts + ' pt cada • ' + sc.annihilatedPairs.length + ')'
-        : 'Palavras em colisão (0 pt • ' + sc.annihilatedPairs.length + ')';
+        ? 'Palavras em colisão (+' + colPts + ' pt cada • ' + groups.length + ')'
+        : 'Palavras em colisão (0 pt • ' + groups.length + ')';
+
+    var boxesHtml = '';
+    for (var ti = 0; ti < activeTeams.length; ti++) {
+      var tid = activeTeams[ti];
+      var tObj = snap.teams[tid];
+      if (!tObj) continue;
+      var tCol = getColor(tObj.colorId);
+      var pts =
+        sc.roundPointsByTeam && typeof sc.roundPointsByTeam[tid] === 'number'
+          ? sc.roundPointsByTeam[tid]
+          : tid === 'A'
+            ? sc.roundPointsA
+            : tid === 'B'
+              ? sc.roundPointsB
+              : 0;
+      var uWords =
+        sc.uniqueWordsByTeam && sc.uniqueWordsByTeam[tid]
+          ? sc.uniqueWordsByTeam[tid]
+          : tid === 'A'
+            ? sc.uniqueWordsA
+            : tid === 'B'
+              ? sc.uniqueWordsB
+              : [];
+      boxesHtml +=
+        '<div class="scoring-team-box" style="border-color:' + tCol.primary + ';">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">' +
+        '<div class="title-md" style="font-size:' + (activeTeams.length >= 3 ? '1rem' : '1.25rem') + ';">' + escapeHtml(tObj.name) + '</div>' +
+        '<div class="score-big" style="font-size:' + (activeTeams.length >= 3 ? '1.85rem' : '2.4rem') + ';">+' + pts + '</div>' +
+        '</div>' +
+        '<div class="scoring-words-box">' + uniqueList(uWords) + '</div>' +
+        '</div>';
+    }
+
+    var gridCls =
+      activeTeams.length === 4
+        ? 'scoring-grid scoring-grid-4'
+        : activeTeams.length === 3
+          ? 'scoring-grid scoring-grid-3'
+          : 'scoring-grid';
 
     rootEl.innerHTML =
       '<div class="viewport-screen" style="align-items:center;justify-content:space-between;">' +
@@ -1572,31 +1693,16 @@
       '<span class="badge badge-gold">✨ Contagem da Rodada ' + r.roundNumber + '</span>' +
       '<h1 class="title-lg" style="margin-top:0.25rem;">Resultado da Rodada</h1>' +
       '</div>' +
-      (sc.annihilatedPairs.length > 0
+      (groups.length > 0
         ? '<div class="card scoring-clashes-box" style="padding:0.5rem 0.9rem;">' +
           '<div class="muted-text" style="margin:0 0 0.2rem 0;font-size:0.8rem;">' + clashHeading + '</div>' +
           '<div>' + clashesHtml + '</div></div>'
         : '') +
-      '<div class="scoring-grid">' +
-      '<div class="scoring-team-box" style="border-color:' + colorA.primary + ';">' +
-      '<div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">' +
-      '<div class="title-md">' + escapeHtml(snap.teams.A.name) + '</div>' +
-      '<div class="score-big" style="font-size:2.4rem;">+' + sc.roundPointsA + '</div>' +
-      '</div>' +
-      '<div class="scoring-words-box">' + uniqueList(sc.uniqueWordsA) + '</div>' +
-      '</div>' +
-      '<div class="scoring-team-box" style="border-color:' + colorB.primary + ';">' +
-      '<div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">' +
-      '<div class="title-md">' + escapeHtml(snap.teams.B.name) + '</div>' +
-      '<div class="score-big" style="font-size:2.4rem;">+' + sc.roundPointsB + '</div>' +
-      '</div>' +
-      '<div class="scoring-words-box">' + uniqueList(sc.uniqueWordsB) + '</div>' +
-      '</div>' +
-      '</div>' +
+      '<div class="' + gridCls + '">' + boxesHtml + '</div>' +
       '</div>';
   }
 
-  function renderPaginatedAwards(containerId, awards, visibleSlots, heading) {
+  function renderPaginatedAwards(containerId, awards, visibleSlots, heading, teams) {
     var container = document.getElementById(containerId);
     if (!container || !awards || awards.length === 0) return;
 
@@ -1607,10 +1713,17 @@
     var cards = '';
     for (var i = 0; i < slice.length; i++) {
       var a = slice[i];
+      var isTeamGrouped = a.id === 'round_mvps';
+      var maxW = isTeamGrouped ? Math.min(4, a.winners.length) : Math.min(2, a.winners.length);
       var winnersHtml = '';
-      var maxW = Math.min(2, a.winners.length);
       for (var j = 0; j < maxW; j++) {
         var w = a.winners[j];
+        var tObj = teams && w.teamId ? teams[w.teamId] : null;
+        var tCol = tObj ? getColor(tObj.colorId) : null;
+        var rowStyle =
+          isTeamGrouped && tCol
+            ? ' style="border:1px solid ' + tCol.primary + ';display:flex;align-items:center;justify-content:space-between;"'
+            : '';
         if (w.partner) {
           winnersHtml +=
             '<div class="award-winner">' +
@@ -1620,15 +1733,18 @@
             '</div>';
         } else {
           winnersHtml +=
-            '<div class="award-winner">' +
-            getEmoji(w.iconId) + ' ' + escapeHtml(w.playerNames.join(' & ')) +
+            '<div class="award-winner"' + rowStyle + '>' +
+            '<span>' + getEmoji(w.iconId) + ' ' + escapeHtml(w.playerNames.join(' & ')) + '</span>' +
+            (w.metricLabel && tCol
+              ? '<span class="team-pill" style="background-color:' + tCol.primary + ';font-size:0.72rem;padding:0.1rem 0.45rem;">' + escapeHtml(w.metricLabel) + '</span>'
+              : '') +
             '</div>';
         }
       }
-      if (a.winners.length > 2) {
+      if (a.winners.length > maxW) {
         winnersHtml +=
           '<div class="muted-text" style="text-align:center;font-size:0.72rem;margin:0.2rem 0 0 0;">+' +
-          (a.winners.length - 2) + ' empatado(s)</div>';
+          (a.winners.length - maxW) + ' empatado(s)</div>';
       }
       cards +=
         '<div class="award-card">' +
@@ -1655,18 +1771,59 @@
   function renderInterRound(snap) {
     clearTimers();
     var sum = snap.lastRoundSummary;
+    var activeTeams = getActiveTeams(snap);
     var isRoundWins = snap.settings.scoringMode === 'round_wins';
-    var colorA = getColor(snap.teams.A.colorId);
-    var colorB = getColor(snap.teams.B.colorId);
-    var gA = sum ? sum.pointsA : 0;
-    var gB = sum ? sum.pointsB : 0;
 
-    function badgeText(gained, other) {
-      if (!isRoundWins) return '+' + gained + (gained === 1 ? ' ponto' : ' pontos') + ' nesta rodada';
-      if (gained > other) return '🏆 +1 vitória (' + gained + ' pts na rodada)';
-      if (gained === other) return 'Empate na rodada (' + gained + ' pts)';
-      return gained + ' pts na rodada';
+    function getGained(tid) {
+      if (!sum) return 0;
+      if (sum.pointsByTeam && typeof sum.pointsByTeam[tid] === 'number') {
+        return sum.pointsByTeam[tid];
+      }
+      if (tid === 'A') return sum.pointsA || 0;
+      if (tid === 'B') return sum.pointsB || 0;
+      return 0;
     }
+
+    var maxGained = 0;
+    for (var mi = 0; mi < activeTeams.length; mi++) {
+      var gVal = getGained(activeTeams[mi]);
+      if (gVal > maxGained) maxGained = gVal;
+    }
+    var leaders = [];
+    for (var li = 0; li < activeTeams.length; li++) {
+      if (getGained(activeTeams[li]) === maxGained) leaders.push(activeTeams[li]);
+    }
+    var isAllTied = leaders.length >= activeTeams.length;
+
+    var tilesHtml = '';
+    for (var ti = 0; ti < activeTeams.length; ti++) {
+      var tid = activeTeams[ti];
+      var tObj = snap.teams[tid];
+      if (!tObj) continue;
+      var tCol = getColor(tObj.colorId);
+      var gained = getGained(tid);
+      var won = isRoundWins && !isAllTied && leaders.indexOf(tid) >= 0;
+      var bText = !isRoundWins
+        ? '+' + gained + (gained === 1 ? ' pt' : ' pts') + ' na rodada'
+        : won
+          ? '🏆 +1 vitória (' + gained + ' pts)'
+          : isAllTied
+            ? 'Empate (' + gained + ' pts)'
+            : gained + ' pts na rodada';
+      tilesHtml +=
+        '<div class="score-tile" style="border-color:' + tCol.primary + ';padding:0.65rem 0.85rem;">' +
+        '<div class="title-md" style="font-size:' + (activeTeams.length >= 3 ? '1rem' : '1.25rem') + ';">' + escapeHtml(tObj.name) + '</div>' +
+        '<div class="score-big" style="font-size:' + (activeTeams.length >= 3 ? '2.35rem' : '3rem') + ';">' + tObj.score + '</div>' +
+        '<div style="margin-top:0.2rem;"><span class="badge" style="background-color:' + (isRoundWins && !won ? 'rgba(255,255,255,0.14)' : tCol.primary) + ';font-size:0.78rem;">' + bText + '</span></div>' +
+        '</div>';
+    }
+
+    var gridCls =
+      activeTeams.length === 4
+        ? 'multi-col-grid-4'
+        : activeTeams.length === 3
+          ? 'multi-col-grid-3'
+          : 'two-col-grid';
 
     rootEl.innerHTML =
       '<div class="viewport-screen" style="align-items:center;justify-content:space-between;">' +
@@ -1674,18 +1831,7 @@
       '<span class="badge badge-gold">🏆 Resumo da Rodada ' + (sum ? sum.roundNumber : '') + '</span>' +
       '<h1 class="title-lg" style="margin-top:0.2rem;">' + (isRoundWins ? 'Placar de Vitórias' : 'Placar Acumulado') + '</h1>' +
       '</div>' +
-      '<div class="two-col-grid" style="flex-shrink:0;">' +
-      '<div class="score-tile" style="border-color:' + colorA.primary + ';padding:0.75rem 1rem;">' +
-      '<div class="title-md">' + escapeHtml(snap.teams.A.name) + '</div>' +
-      '<div class="score-big" style="font-size:3rem;">' + snap.teams.A.score + '</div>' +
-      '<div style="margin-top:0.25rem;"><span class="badge" style="background-color:' + colorA.primary + ';">' + badgeText(gA, gB) + '</span></div>' +
-      '</div>' +
-      '<div class="score-tile" style="border-color:' + colorB.primary + ';padding:0.75rem 1rem;">' +
-      '<div class="title-md">' + escapeHtml(snap.teams.B.name) + '</div>' +
-      '<div class="score-big" style="font-size:3rem;">' + snap.teams.B.score + '</div>' +
-      '<div style="margin-top:0.25rem;"><span class="badge" style="background-color:' + colorB.primary + ';">' + badgeText(gB, gA) + '</span></div>' +
-      '</div>' +
-      '</div>' +
+      '<div class="' + gridCls + '" style="flex-shrink:0;">' + tilesHtml + '</div>' +
       '<div id="ancient-awards-slot" style="width:100%;flex-shrink:0;"></div>' +
       '<div class="card muted-text" style="padding:0.55rem 1rem;margin:0;flex-shrink:0;font-size:0.85rem;">Restam ' + snap.remainingImagesCount + ' cenas no pool • Aguardando o anfitrião avançar ou encerrar o jogo.</div>' +
       '</div>';
@@ -1696,11 +1842,11 @@
       state.awardsResetKey = resetKey;
       state.awardsPage = 0;
     }
-    renderPaginatedAwards('ancient-awards-slot', awards, 2, 'Destaques da Rodada');
+    renderPaginatedAwards('ancient-awards-slot', awards, 2, 'Destaques da Rodada', snap.teams);
     if (awards.length > 2) {
       state.awardsTimer = window.setInterval(function () {
         state.awardsPage += 1;
-        renderPaginatedAwards('ancient-awards-slot', awards, 2, 'Destaques da Rodada');
+        renderPaginatedAwards('ancient-awards-slot', awards, 2, 'Destaques da Rodada', snap.teams);
       }, 5500);
     }
   }
@@ -1708,35 +1854,66 @@
   function renderGameOver(snap) {
     clearTimers();
     audio.playSfx('victory-fanfare');
-    var sA = snap.teams.A.score;
-    var sB = snap.teams.B.score;
-    var isTie = sA === sB;
-    var winner = sA > sB ? snap.teams.A : snap.teams.B;
+    var activeTeams = getActiveTeams(snap);
+    var ranked = [];
+    for (var ri = 0; ri < activeTeams.length; ri++) {
+      var tObj = snap.teams[activeTeams[ri]];
+      if (tObj) ranked.push(tObj);
+    }
+    ranked.sort(function (a, b) { return b.score - a.score; });
+    var topScore = ranked.length > 0 ? ranked[0].score : 0;
+    var leaders = [];
+    for (var li = 0; li < ranked.length; li++) {
+      if (ranked[li].score === topScore) leaders.push(ranked[li]);
+    }
+    var isTie = leaders.length > 1;
+    var winner = leaders[0] || snap.teams.A;
     var winCol = getColor(winner.colorId);
     var isRoundWins = snap.settings.scoringMode === 'round_wins';
+
+    var headingHtml = '';
+    if (isTie) {
+      if (leaders.length >= ranked.length) {
+        headingHtml = 'EMPATE ÉPICO!';
+      } else {
+        var names = [];
+        for (var ni = 0; ni < leaders.length; ni++) names.push(escapeHtml(leaders[ni].name));
+        headingHtml = 'Empate no 1º lugar: <span class="gold-text">' + names.join(' & ') + '</span>!';
+      }
+    } else {
+      headingHtml = 'Vitória de <span style="color:' + winCol.secondary + ';">' + escapeHtml(winner.name) + '</span>!';
+    }
+
+    var podiumHtml = '';
+    for (var pi = 0; pi < ranked.length; pi++) {
+      var tm = ranked[pi];
+      var tmCol = getColor(tm.colorId);
+      var rankNum = pi + 1;
+      for (var prev = 0; prev < pi; prev++) {
+        if (ranked[prev].score === tm.score) {
+          rankNum = prev + 1;
+          break;
+        }
+      }
+      podiumHtml +=
+        '<div class="card" style="text-align:center;min-width:9.5rem;margin:0 0.4rem;padding:0.5rem 0.85rem;border:2px solid ' +
+        (tm.score === topScore ? tmCol.primary : 'rgba(255,255,255,0.16)') + ';">' +
+        '<div class="muted-text" style="margin:0;font-size:0.78rem;">' +
+        (ranked.length > 2 ? '<strong class="gold-text">' + rankNum + 'º</strong> ' : '') +
+        escapeHtml(tm.name) + '</div>' +
+        '<div class="score-big" style="font-size:2.2rem;">' + tm.score + '</div>' +
+        '<div class="muted-text" style="margin:0;font-size:0.7rem;">' +
+        (isRoundWins ? (tm.score === 1 ? 'vitória' : 'vitórias') : (tm.score === 1 ? 'ponto' : 'pontos')) +
+        '</div>' +
+        '</div>';
+    }
 
     rootEl.innerHTML =
       '<div class="viewport-screen" style="align-items:center;justify-content:space-between;">' +
       '<div style="text-align:center;flex-shrink:0;">' +
       '<span class="badge badge-gold">🏆 Fim de Jogo!</span>' +
-      '<h1 class="title-lg" style="margin:0.2rem 0 0.5rem 0;">' +
-      (isTie
-        ? 'EMPATE ÉPICO!'
-        : 'Vitória de <span style="color:' + winCol.secondary + ';">' + escapeHtml(winner.name) + '</span>!') +
-      '</h1>' +
-      '<div style="display:flex;align-items:center;justify-content:center;">' +
-      '<div class="card" style="text-align:center;min-width:11rem;margin-right:0.85rem;padding:0.55rem 1rem;">' +
-      '<div class="muted-text" style="margin:0;font-size:0.8rem;">' + escapeHtml(snap.teams.A.name) + '</div>' +
-      '<div class="score-big" style="font-size:2.4rem;">' + sA + '</div>' +
-      '<div class="muted-text" style="margin:0;font-size:0.72rem;">' + (isRoundWins ? (sA === 1 ? 'vitória' : 'vitórias') : (sA === 1 ? 'ponto' : 'pontos')) + '</div>' +
-      '</div>' +
-      '<div class="title-md muted-text" style="margin-right:0.85rem;">×</div>' +
-      '<div class="card" style="text-align:center;min-width:11rem;padding:0.55rem 1rem;">' +
-      '<div class="muted-text" style="margin:0;font-size:0.8rem;">' + escapeHtml(snap.teams.B.name) + '</div>' +
-      '<div class="score-big" style="font-size:2.4rem;">' + sB + '</div>' +
-      '<div class="muted-text" style="margin:0;font-size:0.72rem;">' + (isRoundWins ? (sB === 1 ? 'vitória' : 'vitórias') : (sB === 1 ? 'ponto' : 'pontos')) + '</div>' +
-      '</div>' +
-      '</div>' +
+      '<h1 class="title-lg" style="margin:0.2rem 0 0.5rem 0;">' + headingHtml + '</h1>' +
+      '<div style="display:flex;align-items:center;justify-content:center;flex-wrap:wrap;">' + podiumHtml + '</div>' +
       '</div>' +
       '<div id="ancient-awards-slot" style="width:100%;flex-shrink:0;"></div>' +
       '<div class="muted-text" style="margin:0;flex-shrink:0;font-size:0.85rem;">O anfitrião pode clicar em <strong>Reiniciar Sala</strong> no celular para jogar novamente!</div>' +
@@ -1747,11 +1924,11 @@
       state.awardsResetKey = 'gameover';
       state.awardsPage = 0;
     }
-    renderPaginatedAwards('ancient-awards-slot', awards, 3, 'Prêmios & MVPs da Partida');
+    renderPaginatedAwards('ancient-awards-slot', awards, 3, 'Prêmios & MVPs da Partida', snap.teams);
     if (awards.length > 3) {
       state.awardsTimer = window.setInterval(function () {
         state.awardsPage += 1;
-        renderPaginatedAwards('ancient-awards-slot', awards, 3, 'Prêmios & MVPs da Partida');
+        renderPaginatedAwards('ancient-awards-slot', awards, 3, 'Prêmios & MVPs da Partida', snap.teams);
       }, 6000);
     }
   }

@@ -24,8 +24,11 @@ export const MobileReviewPlayer: React.FC<MobileReviewPlayerProps> = ({
   if (!round) return null;
 
   const cursor = round.reviewCursor;
-  const activeTeamId = cursor ? cursor.teamOrder[cursor.teamIndex] : null;
-  const activeList = activeTeamId === 'A' ? round.wordsA : activeTeamId === 'B' ? round.wordsB : [];
+  const activeTeamId = cursor ? cursor.teamOrder[cursor.teamIndex] ?? null : null;
+  const activeList = activeTeamId
+    ? round.wordsByTeam?.[activeTeamId] ??
+      (activeTeamId === 'A' ? round.wordsA : activeTeamId === 'B' ? round.wordsB : [])
+    : [];
   const currentWord = cursor ? activeList[cursor.wordIndex] ?? null : null;
 
   const handleEmote = async (emoteId: string, emoji: string) => {
@@ -66,7 +69,7 @@ export const MobileReviewPlayer: React.FC<MobileReviewPlayerProps> = ({
         />
         {activeTeamId && (
           <div className="text-xs font-bold text-cream/70">
-            {snapshot.teams[activeTeamId].name}
+            {snapshot.teams[activeTeamId]?.name ?? activeTeamId}
           </div>
         )}
       </div>

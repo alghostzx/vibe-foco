@@ -1750,6 +1750,95 @@ describe('Mobile Host & Review Controls', () => {
     expect(screen.getByText(/1 sua\(s\) • 3 da equipe/)).toBeInTheDocument();
   });
 
+  it('supports 3-4 teams in HostLobbyControls (add/remove/move), TvLobby, TvReview stack, and unified Round MVPs card', () => {
+    const onAddTeam = vi.fn();
+    const onRemoveTeam = vi.fn();
+    const onMoveDevice = vi.fn();
+
+    const fourTeamSnap = baseSnapshot({
+      viewerRole: 'HOST',
+      selfDeviceId: 'dev_1',
+      activeTeamIds: ['A', 'B', 'C', 'D'],
+      teams: {
+        A: { id: 'A', name: 'Equipe A', colorId: 'teal', score: 10 },
+        B: { id: 'B', name: 'Equipe B', colorId: 'tangerine', score: 10 },
+        C: { id: 'C', name: 'Equipe C', colorId: 'magenta', score: 5 },
+        D: { id: 'D', name: 'Equipe D', colorId: 'emerald', score: 2 },
+      },
+      devices: [
+        { id: 'dev_1', iconId: 'fox', playerNames: ['Alice'], teamId: 'A', connected: true, joinedAt: 1, lastSeenAt: 1 },
+        { id: 'dev_2', iconId: 'robot', playerNames: ['Bruno'], teamId: 'B', connected: true, joinedAt: 2, lastSeenAt: 2 },
+        { id: 'dev_3', iconId: 'cat', playerNames: ['Carla'], teamId: 'C', connected: true, joinedAt: 3, lastSeenAt: 3 },
+        { id: 'dev_4', iconId: 'dog', playerNames: ['Davi'], teamId: 'D', connected: true, joinedAt: 4, lastSeenAt: 4 },
+      ],
+    });
+
+    const host = render(
+      <HostLobbyControls
+        snapshot={fourTeamSnap}
+        onUpdateTeam={vi.fn()}
+        onAddTeam={onAddTeam}
+        onRemoveTeam={onRemoveTeam}
+        onUpdateSettings={vi.fn()}
+        onMoveDevice={onMoveDevice}
+        onTransferHost={vi.fn()}
+        onStartMatch={vi.fn()}
+      />,
+    );
+    // At 4 teams: Add Team hidden, Remove D visible, and 1-tap move buttons for all 4 teams
+    expect(screen.queryByTestId('btn-add-team')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('btn-remove-team'));
+    expect(onRemoveTeam).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('move-dev_1-to-C'));
+    expect(onMoveDevice).toHaveBeenCalledWith('dev_1', 'C');
+    host.unmount();
+
+    // TvLobby renders all 4 team quadrants
+    const lobby = render(<TvLobby snapshot={fourTeamSnap} />);
+    expect(screen.getByTestId('tv-lobby-team-A')).toBeInTheDocument();
+    expect(screen.getByTestId('tv-lobby-team-B')).toBeInTheDocument();
+    expect(screen.getByTestId('tv-lobby-team-C')).toBeInTheDocument();
+    expect(screen.getByTestId('tv-lobby-team-D')).toBeInTheDocument();
+    lobby.unmount();
+
+    // TvInterRound renders unified MVPs da Rodada card with all 4 team MVPs
+    const inter = render(
+      <TvInterRound
+        snapshot={baseSnapshot({
+          ...fourTeamSnap,
+          phase: 'INTER_ROUND',
+          lastRoundSummary: {
+            roundNumber: 1,
+            letter: 'A',
+            pointsA: 10,
+            pointsB: 10,
+            pointsByTeam: { A: 10, B: 10, C: 5, D: 2 },
+            scoring: {
+              annihilatedPairs: [],
+              collisionGroups: [],
+              uniqueWordsA: [],
+              uniqueWordsB: [],
+              roundPointsA: 10,
+              roundPointsB: 10,
+              roundPointsByTeam: { A: 10, B: 10, C: 5, D: 2 },
+              roundMvpA: { deviceId: 'dev_1', scoredCount: 10 },
+              roundMvpB: { deviceId: 'dev_2', scoredCount: 10 },
+              roundMvpByTeam: {
+                A: { deviceId: 'dev_1', scoredCount: 10 },
+                B: { deviceId: 'dev_2', scoredCount: 10 },
+                C: { deviceId: 'dev_3', scoredCount: 5 },
+                D: { deviceId: 'dev_4', scoredCount: 2 },
+              },
+            },
+          },
+        })}
+      />,
+    );
+    expect(screen.getByTestId('award-card-round_mvps')).toBeInTheDocument();
+    expect(screen.getByText('MVPs da Rodada')).toBeInTheDocument();
+    inter.unmount();
+  });
+
   it('compensates for large client-server clock skew in TvVotingView & MobileVotingScreen, ignores redundant same-vote taps, and labels TRIAGE properly in MobileReviewPlayer', () => {
     // Simulate a TV/phone whose clock is 120 seconds ahead of the server!
     const skewedServerNow = Date.now() - 120_000;

@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { CheckCircle2, Dices, FolderOpen, Image as ImageIcon, Loader2, Sparkles } from 'lucide-react';
 import {
   DEFAULT_DRAW_ALPHABET,
+  getActiveTeamIds,
   getTeamColor,
   IMAGE_VARIANT_LABELS,
   sanitizeAllowedLetters,
@@ -56,8 +57,7 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({
 
   if (!round) return null;
 
-  const colorA = getTeamColor(snapshot.teams.A.colorId);
-  const colorB = getTeamColor(snapshot.teams.B.colorId);
+  const activeTeamIds = getActiveTeamIds(snapshot);
   const isRoundWins = (snapshot.settings.scoringMode ?? 'total_points') === 'round_wins';
   const selectedImg = snapshot.availableImages.find((img) => img.id === round.imageId);
   const isImageLoading =
@@ -72,42 +72,93 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({
       className="app-viewport overflow-hidden stage-spotlight p-5 xl:p-6 flex flex-col justify-between gap-4"
     >
       {/* Top Scoreboard */}
-      <div className="grid grid-cols-3 items-center max-w-5xl w-full mx-auto gap-4 shrink-0">
+      <div className="max-w-5xl w-full mx-auto space-y-2 shrink-0">
         <div
-          className="rounded-3xl p-3.5 text-center border-2"
-          style={{ backgroundColor: `${colorA.primary}24`, borderColor: colorA.primary }}
+          className={`grid items-center gap-3 ${
+            activeTeamIds.length === 4
+              ? 'grid-cols-4'
+              : activeTeamIds.length === 3
+                ? 'grid-cols-3'
+                : 'grid-cols-3'
+          }`}
         >
-          <div className="font-display text-lg xl:text-xl font-bold truncate">{snapshot.teams.A.name}</div>
-          <div className="font-display text-4xl xl:text-5xl font-bold leading-tight mt-0.5">{snapshot.teams.A.score}</div>
-          {isRoundWins && (
-            <div className="text-[0.6875rem] uppercase tracking-widest font-bold text-cream/70">
-              {snapshot.teams.A.score === 1 ? 'vitória' : 'vitórias'}
-            </div>
+          {activeTeamIds.length === 2 ? (
+            <>
+              {(['A', 'B'] as const).map((tid, idx) => {
+                const team = snapshot.teams[tid];
+                const col = getTeamColor(team.colorId);
+                return (
+                  <React.Fragment key={tid}>
+                    {idx === 1 && (
+                      <div className="text-center">
+                        <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-1 font-display text-base xl:text-lg font-bold text-brand-gold">
+                          <Sparkles className="w-4 h-4" />
+                          Rodada {round.roundNumber}
+                        </div>
+                        <p className="text-xs text-cream/65 mt-1.5 font-semibold">
+                          Aguardando o anfitrião confirmar e dar início
+                        </p>
+                      </div>
+                    )}
+                    <div
+                      className="rounded-3xl p-3.5 text-center border-2"
+                      style={{ backgroundColor: `${col.primary}24`, borderColor: col.primary }}
+                    >
+                      <div className="font-display text-lg xl:text-xl font-bold truncate">
+                        {team.name}
+                      </div>
+                      <div className="font-display text-4xl xl:text-5xl font-bold leading-tight mt-0.5">
+                        {team.score}
+                      </div>
+                      {isRoundWins && (
+                        <div className="text-[0.6875rem] uppercase tracking-widest font-bold text-cream/70">
+                          {team.score === 1 ? 'vitória' : 'vitórias'}
+                        </div>
+                      )}
+                    </div>
+                  </React.Fragment>
+                );
+              })}
+            </>
+          ) : (
+            activeTeamIds.map((tid) => {
+              const team = snapshot.teams[tid];
+              if (!team) return null;
+              const col = getTeamColor(team.colorId);
+              return (
+                <div
+                  key={tid}
+                  className="rounded-2xl px-3 py-2 text-center border-2 min-w-0"
+                  style={{ backgroundColor: `${col.primary}24`, borderColor: col.primary }}
+                >
+                  <div className="font-display text-sm xl:text-base font-bold truncate">
+                    {team.name}
+                  </div>
+                  <div className="font-display text-2xl xl:text-3xl font-bold leading-tight">
+                    {team.score}
+                  </div>
+                  {isRoundWins && (
+                    <div className="text-[10px] uppercase tracking-widest font-bold text-cream/70">
+                      {team.score === 1 ? 'vitória' : 'vitórias'}
+                    </div>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
 
-        <div className="text-center">
-          <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-1 font-display text-base xl:text-lg font-bold text-brand-gold">
-            <Sparkles className="w-4 h-4" />
-            Rodada {round.roundNumber}
+        {activeTeamIds.length >= 3 && (
+          <div className="text-center flex items-center justify-center gap-3">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3.5 py-0.5 font-display text-sm xl:text-base font-bold text-brand-gold">
+              <Sparkles className="w-3.5 h-3.5" />
+              Rodada {round.roundNumber}
+            </div>
+            <span className="text-xs text-cream/65 font-semibold">
+              Aguardando o anfitrião confirmar e dar início
+            </span>
           </div>
-          <p className="text-xs text-cream/65 mt-1.5 font-semibold">
-            Aguardando o anfitrião confirmar e dar início
-          </p>
-        </div>
-
-        <div
-          className="rounded-3xl p-3.5 text-center border-2"
-          style={{ backgroundColor: `${colorB.primary}24`, borderColor: colorB.primary }}
-        >
-          <div className="font-display text-lg xl:text-xl font-bold truncate">{snapshot.teams.B.name}</div>
-          <div className="font-display text-4xl xl:text-5xl font-bold leading-tight mt-0.5">{snapshot.teams.B.score}</div>
-          {isRoundWins && (
-            <div className="text-[0.6875rem] uppercase tracking-widest font-bold text-cream/70">
-              {snapshot.teams.B.score === 1 ? 'vitória' : 'vitórias'}
-            </div>
-          )}
-        </div>
+        )}
       </div>
 
       {/* Center Roulette Stage */}

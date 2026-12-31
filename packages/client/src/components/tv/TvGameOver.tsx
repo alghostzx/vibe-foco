@@ -2,6 +2,7 @@ import React, { useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Trophy } from 'lucide-react';
 import {
+  getActiveTeamIds,
   getTeamColor,
   type AwardItem,
   type ClientRoomSnapshot,
@@ -32,11 +33,16 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({
     soundManager.playSfx('victory-fanfare');
   }, []);
 
-  const scoreA = snapshot.teams.A.score;
-  const scoreB = snapshot.teams.B.score;
+  const activeTeamIds = getActiveTeamIds(snapshot);
+  const rankedTeams = activeTeamIds
+    .map((tid) => snapshot.teams[tid])
+    .filter((t): t is NonNullable<typeof t> => Boolean(t))
+    .sort((a, b) => b.score - a.score);
+  const topScore = rankedTeams[0]?.score ?? 0;
+  const leaders = rankedTeams.filter((t) => t.score === topScore);
   const isRoundWins = (snapshot.settings.scoringMode ?? 'total_points') === 'round_wins';
-  const isTie = scoreA === scoreB;
-  const winnerTeam = scoreA > scoreB ? snapshot.teams.A : snapshot.teams.B;
+  const isTie = leaders.length > 1;
+  const winnerTeam = leaders[0] ?? snapshot.teams.A;
   const winnerPalette = getTeamColor(winnerTeam.colorId);
   const mvps = snapshot.mvpStats;
 
@@ -115,7 +121,17 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({
         </div>
         <h1 className="font-display text-3xl xl:text-5xl font-bold text-cream leading-tight">
           {isTie ? (
-            'EMPATE ÉPICO!'
+            leaders.length >= rankedTeams.length ? (
+              'EMPATE ÉPICO!'
+            ) : (
+              <>
+                Empate no 1º lugar:{' '}
+                <span className="text-brand-gold">
+                  {leaders.map((t) => t.name).join(' & ')}
+                </span>
+                !
+              </>
+            )
           ) : (
             <>
               Vitória de{' '}
@@ -124,38 +140,44 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({
           )}
         </h1>
 
-        <div className="flex items-center justify-center gap-6 pt-1">
-          <div className="party-card rounded-2xl px-5 py-2">
-            <div className="text-[0.6875rem] font-bold uppercase text-cream/65">
-              {snapshot.teams.A.name}
-            </div>
-            <div className="font-display text-3xl font-bold leading-tight">{scoreA}</div>
-            <div className="text-[0.625rem] font-bold uppercase tracking-wider text-cream/60">
-              {isRoundWins
-                ? scoreA === 1
-                  ? 'vitória'
-                  : 'vitórias'
-                : scoreA === 1
-                  ? 'ponto'
-                  : 'pontos'}
-            </div>
-          </div>
-          <div className="font-display text-xl font-bold text-cream/50">×</div>
-          <div className="party-card rounded-2xl px-5 py-2">
-            <div className="text-[0.6875rem] font-bold uppercase text-cream/65">
-              {snapshot.teams.B.name}
-            </div>
-            <div className="font-display text-3xl font-bold leading-tight">{scoreB}</div>
-            <div className="text-[0.625rem] font-bold uppercase tracking-wider text-cream/60">
-              {isRoundWins
-                ? scoreB === 1
-                  ? 'vitória'
-                  : 'vitórias'
-                : scoreB === 1
-                  ? 'ponto'
-                  : 'pontos'}
-            </div>
-          </div>
+        <div className="flex flex-wrap items-center justify-center gap-3 xl:gap-5 pt-1">
+          {rankedTeams.map((team, idx) => {
+            const pal = getTeamColor(team.colorId);
+            const rank =
+              idx === 0
+                ? 1
+                : rankedTeams[idx - 1]!.score === team.score
+                  ? rankedTeams.findIndex((t) => t.score === team.score) + 1
+                  : idx + 1;
+            const isLeader = team.score === topScore;
+            return (
+              <div
+                key={team.id}
+                className="party-card rounded-2xl px-4 py-2 border-2 min-w-[8.5rem]"
+                style={{
+                  borderColor: isLeader ? pal.primary : 'rgba(255,255,255,0.14)',
+                  backgroundColor: isLeader ? `${pal.primary}22` : undefined,
+                }}
+              >
+                <div className="flex items-center justify-center gap-1 text-[0.6875rem] font-bold uppercase text-cream/75 truncate">
+                  {rankedTeams.length > 2 && (
+                    <span className="text-brand-gold font-display">{rank}º</span>
+                  )}
+                  <span className="truncate">{team.name}</span>
+                </div>
+                <div className="font-display text-3xl font-bold leading-tight">{team.score}</div>
+                <div className="text-[0.625rem] font-bold uppercase tracking-wider text-cream/60">
+                  {isRoundWins
+                    ? team.score === 1
+                      ? 'vitória'
+                      : 'vitórias'
+                    : team.score === 1
+                      ? 'ponto'
+                      : 'pontos'}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </motion.header>
 
@@ -164,6 +186,7 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({
         <AwardsAutoScroller
           awards={matchAwards}
           heading="Prêmios & MVPs da Partida"
+          teams={snapshot.teams}
           visibleSlots={3}
           initialPauseMs={6000}
           secondsPerCard={5}

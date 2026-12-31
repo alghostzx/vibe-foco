@@ -21,11 +21,14 @@ import {
   Save,
   Vote,
   AlertTriangle,
+  Plus,
+  Minus,
 } from 'lucide-react';
 import {
   buildImageVariantUrl,
   DEFAULT_HOUSE_RULES_TEXT,
   DEFAULT_WHERE_IS_THRESHOLD,
+  getActiveTeamIds,
   getDeviceIcon,
   getTeamColor,
   groupImagesByCollection,
@@ -33,9 +36,12 @@ import {
   MAX_HOUSE_RULES_LENGTH,
   MAX_ROUND_SECONDS,
   MAX_TEAM_NAME_LENGTH,
+  MAX_TEAMS,
   MAX_WHERE_IS_THRESHOLD,
   MIN_ROUND_SECONDS,
+  MIN_TEAMS,
   MIN_WHERE_IS_THRESHOLD,
+  pickAdditionalTeamConfig,
   pickTeamNamePair,
   ROUND_DURATION_PRESETS,
   TEAM_COLORS,
@@ -91,6 +97,8 @@ function clearSavedHouseRulesFromStorage(): void {
 interface HostLobbyControlsProps {
   snapshot: ClientRoomSnapshot;
   onUpdateTeam: (teamId: TeamId, name: string, colorId: string) => void;
+  onAddTeam?: () => void;
+  onRemoveTeam?: () => void;
   onUpdateSettings: (patch: {
     roundDurationSeconds?: number;
     selectedImageIds?: string[];
@@ -113,13 +121,20 @@ interface HostLobbyControlsProps {
 export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
   snapshot,
   onUpdateTeam,
+  onAddTeam,
+  onRemoveTeam,
   onUpdateSettings,
   onMoveDevice,
   onTransferHost,
   onStartMatch,
 }) => {
-  const [nameA, setNameA] = useState(snapshot.teams.A.name);
-  const [nameB, setNameB] = useState(snapshot.teams.B.name);
+  const activeTeamIds = getActiveTeamIds(snapshot);
+  const [teamNames, setTeamNames] = useState<Partial<Record<TeamId, string>>>(() => ({
+    A: snapshot.teams.A.name,
+    B: snapshot.teams.B.name,
+    ...(snapshot.teams.C ? { C: snapshot.teams.C.name } : {}),
+    ...(snapshot.teams.D ? { D: snapshot.teams.D.name } : {}),
+  }));
   const adminDefaultHouseRules = snapshot.defaultHouseRulesText ?? DEFAULT_HOUSE_RULES_TEXT;
   const serverHouseRules = snapshot.settings.houseRulesText ?? adminDefaultHouseRules;
   const [houseRulesDraft, setHouseRulesDraft] = useState(serverHouseRules);
@@ -130,14 +145,20 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
     hasSeenHostLobbyTour() ? null : 0,
   );
 
-  // Keep team name inputs synced if updated externally or via reroll
+  // Keep team name inputs synced if updated externally, via reroll, or when C/D are added
   useEffect(() => {
-    setNameA(snapshot.teams.A.name);
-  }, [snapshot.teams.A.name]);
-
-  useEffect(() => {
-    setNameB(snapshot.teams.B.name);
-  }, [snapshot.teams.B.name]);
+    setTeamNames({
+      A: snapshot.teams.A.name,
+      B: snapshot.teams.B.name,
+      ...(snapshot.teams.C ? { C: snapshot.teams.C.name } : {}),
+      ...(snapshot.teams.D ? { D: snapshot.teams.D.name } : {}),
+    });
+  }, [
+    snapshot.teams.A.name,
+    snapshot.teams.B.name,
+    snapshot.teams.C?.name,
+    snapshot.teams.D?.name,
+  ]);
 
   // Keep house rules textarea synced with room state
   useEffect(() => {
@@ -179,10 +200,27 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
 
   const handleRerollTeamNames = () => {
     const pair = pickTeamNamePair();
-    setNameA(pair.teamA);
-    setNameB(pair.teamB);
+    const nextNames: Partial<Record<TeamId, string>> = {
+      A: pair.teamA,
+      B: pair.teamB,
+    };
+    const usedNames = [pair.teamA, pair.teamB];
+    const usedColors = activeTeamIds
+      .map((tid) => snapshot.teams[tid]?.colorId)
+      .filter((c): c is string => Boolean(c));
+
     onUpdateTeam('A', pair.teamA, snapshot.teams.A.colorId);
     onUpdateTeam('B', pair.teamB, snapshot.teams.B.colorId);
+
+    for (const extraId of activeTeamIds.slice(2)) {
+      const team = snapshot.teams[extraId];
+      if (!team) continue;
+      const picked = pickAdditionalTeamConfig(pair.vibe, usedNames, usedColors);
+      usedNames.push(picked.name);
+      nextNames[extraId] = picked.name;
+      onUpdateTeam(extraId, picked.name, team.colorId);
+    }
+    setTeamNames(nextNames);
   };
 
   const isTourActive = tourStep !== null;
@@ -227,12 +265,12 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
   );
   const [expandedCollections, setExpandedCollections] = useState<Record<string, boolean>>({});
 
-  const peopleA = snapshot.devices
-    .filter((d) => d.teamId === 'A')
-    .reduce((sum, d) => sum + d.playerNames.length, 0);
-  const peopleB = snapshot.devices
-    .filter((d) => d.teamId === 'B')
-    .reduce((sum, d) => sum + d.playerNames.length, 0);
+  const hasEmptyActiveTeam = activeTeamIds.some(
+    (tid) =>
+      snapshot.devices
+        .filter((d) => d.teamId === tid)
+        .reduce((sum, d) => sum + d.playerNames.length, 0) < 1,
+  );
 
   const selectedImages = new Set(snapshot.settings.selectedImageIds);
   const votingModeEnabled = Boolean(snapshot.settings.votingModeEnabled);
@@ -241,8 +279,7 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
     [snapshot.devices],
   );
   const canStart =
-    peopleA >= 1 &&
-    peopleB >= 1 &&
+    !hasEmptyActiveTeam &&
     selectedImages.size >= 1 &&
     (!votingModeEnabled || votingEligibility.eligible);
   const effectivePerfMode =
@@ -359,48 +396,83 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
 
       {tab === 'teams' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center justify-between gap-2 px-1 flex-wrap">
             <span className="text-xs font-bold text-cream/75">
-              Nomes & Cores das Equipes
+              Equipes ({activeTeamIds.length}/{MAX_TEAMS})
             </span>
-            <button
-              type="button"
-              data-testid="btn-reroll-team-names"
-              onClick={handleRerollTeamNames}
-              className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-brand-magenta/25 hover:bg-brand-magenta/40 border border-brand-magenta/55 px-3 py-1.5 text-xs font-bold text-pink-100 transition"
-            >
-              <Dices className="w-3.5 h-3.5" />
-              Sortear nomes
-            </button>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {onAddTeam && activeTeamIds.length < MAX_TEAMS && (
+                <button
+                  type="button"
+                  data-testid="btn-add-team"
+                  onClick={onAddTeam}
+                  className="cursor-pointer inline-flex items-center gap-1 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/55 px-2.5 py-1.5 text-xs font-bold text-emerald-100 transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Adicionar Equipe
+                </button>
+              )}
+              {onRemoveTeam && activeTeamIds.length > MIN_TEAMS && (
+                <button
+                  type="button"
+                  data-testid="btn-remove-team"
+                  onClick={onRemoveTeam}
+                  title={`Remover ${snapshot.teams[activeTeamIds[activeTeamIds.length - 1]!]?.name ?? 'última equipe'} e redistribuir jogadores`}
+                  className="cursor-pointer inline-flex items-center gap-1 rounded-xl bg-red-500/20 hover:bg-red-500/35 border border-red-400/50 px-2.5 py-1.5 text-xs font-bold text-red-100 transition"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                  Remover {activeTeamIds[activeTeamIds.length - 1]}
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="btn-reroll-team-names"
+                onClick={handleRerollTeamNames}
+                className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-brand-magenta/25 hover:bg-brand-magenta/40 border border-brand-magenta/55 px-2.5 py-1.5 text-xs font-bold text-pink-100 transition"
+              >
+                <Dices className="w-3.5 h-3.5" />
+                Sortear nomes
+              </button>
+            </div>
           </div>
 
           {/* Edit Teams */}
-          {(['A', 'B'] as const).map((tid) => {
+          {activeTeamIds.map((tid) => {
             const team = snapshot.teams[tid];
-            const otherColor = snapshot.teams[tid === 'A' ? 'B' : 'A'].colorId;
-            const localName = tid === 'A' ? nameA : nameB;
-            const setLocalName = tid === 'A' ? setNameA : setNameB;
+            if (!team) return null;
+            const otherColors = new Set(
+              activeTeamIds
+                .filter((id) => id !== tid)
+                .map((id) => snapshot.teams[id]?.colorId)
+                .filter((c): c is string => Boolean(c)),
+            );
+            const localName = teamNames[tid] ?? team.name;
 
             return (
-              <div key={tid} className="party-card rounded-2xl p-4 space-y-3">
-                <div className="flex gap-2">
+              <div key={tid} data-testid={`host-team-card-${tid}`} className="party-card rounded-2xl p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-display font-bold uppercase tracking-wider text-cream/65 shrink-0">
+                    Eq. {tid}
+                  </span>
                   <input
                     type="text"
                     value={localName}
                     maxLength={MAX_TEAM_NAME_LENGTH}
-                    onChange={(e) => setLocalName(e.target.value)}
+                    onChange={(e) =>
+                      setTeamNames((prev) => ({ ...prev, [tid]: e.target.value }))
+                    }
                     onBlur={() => {
                       const trimmed = localName.trim();
                       if (trimmed && trimmed !== team.name) {
                         onUpdateTeam(tid, trimmed, team.colorId);
                       }
                     }}
-                    className="flex-1 rounded-xl bg-plum-950/80 border border-white/20 px-3 py-2 text-sm font-bold text-cream"
+                    className="flex-1 min-w-0 rounded-xl bg-plum-950/80 border border-white/20 px-3 py-2 text-sm font-bold text-cream"
                   />
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {TEAM_COLORS.map((col) => {
-                    const disabled = col.id === otherColor;
+                    const disabled = otherColors.has(col.id);
                     const active = col.id === team.colorId;
                     return (
                       <button
@@ -430,9 +502,13 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
             </h3>
             {snapshot.devices.map((dev) => {
               const icon = getDeviceIcon(dev.iconId);
-              const targetTeam: TeamId = dev.teamId === 'A' ? 'B' : 'A';
-              const palette = getTeamColor(snapshot.teams[dev.teamId].colorId);
+              const devTeam = snapshot.teams[dev.teamId] ?? snapshot.teams.A;
+              const palette = getTeamColor(devTeam.colorId);
               const isSelf = dev.id === snapshot.selfDeviceId;
+              const singleOtherTeam =
+                activeTeamIds.length === 2
+                  ? activeTeamIds.find((id) => id !== dev.teamId) ?? 'B'
+                  : null;
               return (
                 <div
                   key={dev.id}
@@ -444,21 +520,52 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
                       <div className="text-sm font-bold text-cream truncate">
                         {dev.playerNames.join(' & ')}
                       </div>
-                      <div className="text-[11px] font-bold" style={{ color: palette.secondary }}>
-                        {snapshot.teams[dev.teamId].name}
+                      <div className="text-[11px] font-bold truncate" style={{ color: palette.secondary }}>
+                        {devTeam.name}
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onMoveDevice(dev.id, targetTeam)}
-                      title={`Mover para ${snapshot.teams[targetTeam].name}`}
-                      className="cursor-pointer rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1.5 text-xs font-bold text-cream flex items-center gap-1"
-                    >
-                      <ArrowLeftRight className="w-3.5 h-3.5" />
-                      Mover
-                    </button>
+                    {singleOtherTeam ? (
+                      <button
+                        type="button"
+                        onClick={() => onMoveDevice(dev.id, singleOtherTeam)}
+                        title={`Mover para ${snapshot.teams[singleOtherTeam]?.name ?? singleOtherTeam}`}
+                        className="cursor-pointer rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1.5 text-xs font-bold text-cream flex items-center gap-1"
+                      >
+                        <ArrowLeftRight className="w-3.5 h-3.5" />
+                        Mover
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1">
+                        {activeTeamIds.map((targetId) => {
+                          const targetTeam = snapshot.teams[targetId];
+                          if (!targetTeam) return null;
+                          const targetPal = getTeamColor(targetTeam.colorId);
+                          const isCurrent = dev.teamId === targetId;
+                          return (
+                            <button
+                              key={targetId}
+                              type="button"
+                              disabled={isCurrent}
+                              data-testid={`move-${dev.id}-to-${targetId}`}
+                              onClick={() => onMoveDevice(dev.id, targetId)}
+                              title={`Mover para ${targetTeam.name}`}
+                              style={{
+                                backgroundColor: isCurrent ? targetPal.primary : `${targetPal.primary}28`,
+                                borderColor: targetPal.primary,
+                                color: isCurrent ? targetPal.textOnPrimary : '#fff',
+                              }}
+                              className={`w-6 h-6 rounded-md border text-[11px] font-display font-bold flex items-center justify-center transition ${
+                                isCurrent ? 'ring-1 ring-white cursor-default' : 'cursor-pointer hover:brightness-125'
+                              }`}
+                            >
+                              {targetId}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                     {!isSelf && dev.connected && (
                       <button
                         type="button"
@@ -1010,8 +1117,8 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
             data-testid="host-start-blocked-reason"
             className="rounded-xl bg-amber-500/20 border border-amber-400/40 px-3 py-2 text-xs font-bold text-amber-100 text-center"
           >
-            {peopleA < 1 || peopleB < 1
-              ? 'É preciso pelo menos 1 jogador em cada equipe para começar.'
+            {hasEmptyActiveTeam
+              ? 'É preciso pelo menos 1 jogador em cada equipe ativa para começar.'
               : selectedImages.size < 1
                 ? 'Selecione pelo menos 1 imagem no pool para começar.'
                 : votingEligibility.reason}

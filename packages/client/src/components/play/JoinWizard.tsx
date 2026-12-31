@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, RefreshCw, ShieldAlert, Users, UserCheck } from 'lucide-react';
 import {
   DEVICE_ICONS,
+  getActiveTeamIds,
   getDeviceIcon,
   getTeamColor,
   MAX_PLAYER_NAME_LENGTH,
@@ -63,6 +64,21 @@ export const JoinWizard: React.FC<JoinWizardProps> = ({
       setError('Falha ao consultar a sala. Verifique sua conexão.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const refreshPreviewQuietly = async () => {
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/preview`);
+      const data = (await res.json()) as RoomPreviewResponse;
+      if (res.ok && data.exists) {
+        setPreview(data);
+        if (!data.canJoinNew) {
+          setMode('adopt');
+        }
+      }
+    } catch {
+      // Keep existing preview on transient network hiccup
     }
   };
 
@@ -432,7 +448,10 @@ export const JoinWizard: React.FC<JoinWizardProps> = ({
                     type="button"
                     disabled={!namesValid}
                     data-testid="wizard-next-2"
-                    onClick={() => setStep(3)}
+                    onClick={() => {
+                      setStep(3);
+                      void refreshPreviewQuietly();
+                    }}
                     className="flex-1 cursor-pointer rounded-2xl bg-brand-tangerine hover:bg-orange-500 disabled:opacity-40 py-3.5 font-display text-lg font-bold text-white tile-shadow flex items-center justify-center gap-2"
                   >
                     Escolher Equipe
@@ -442,7 +461,9 @@ export const JoinWizard: React.FC<JoinWizardProps> = ({
               </div>
             )}
 
-            {step === 3 && preview.teams && (
+            {step === 3 && preview.teams && (() => {
+              const activeTeamIds = getActiveTeamIds(preview);
+              return (
               <div className="space-y-4">
                 <div>
                   <h1 className="font-display text-2xl font-bold text-cream">
@@ -453,10 +474,14 @@ export const JoinWizard: React.FC<JoinWizardProps> = ({
                   </p>
                 </div>
 
-                <div className="space-y-3">
-                  {(['A', 'B'] as const).map((tid) => {
+                <div className={activeTeamIds.length > 2 ? 'grid grid-cols-2 gap-2.5' : 'space-y-3'}>
+                  {activeTeamIds.map((tid) => {
                     const team = preview.teams![tid];
+                    if (!team) return null;
                     const palette = getTeamColor(team.colorId);
+                    const peopleInTeam = (preview.devices ?? [])
+                      .filter((d) => d.teamId === tid)
+                      .reduce((sum, d) => sum + d.playerNames.length, 0);
                     return (
                       <button
                         key={tid}
@@ -465,9 +490,18 @@ export const JoinWizard: React.FC<JoinWizardProps> = ({
                         data-testid={`wizard-pick-team-${tid}`}
                         onClick={() => void handleConfirmTeam(tid)}
                         style={{ backgroundColor: palette.primary, color: palette.textOnPrimary }}
-                        className="w-full cursor-pointer rounded-2xl p-5 font-display text-2xl font-bold tile-shadow hover:brightness-110 active:translate-y-0.5 transition disabled:opacity-50"
+                        className={`w-full cursor-pointer rounded-2xl font-display font-bold tile-shadow hover:brightness-110 active:translate-y-0.5 transition disabled:opacity-50 ${
+                          activeTeamIds.length > 2 ? 'p-4 text-lg' : 'p-5 text-2xl'
+                        }`}
                       >
-                        {team.name}
+                        <div className="truncate">{team.name}</div>
+                        <div className="text-[11px] font-sans font-bold opacity-85 mt-0.5">
+                          {peopleInTeam === 0
+                            ? 'Vazia'
+                            : peopleInTeam === 1
+                              ? '1 pessoa'
+                              : `${peopleInTeam} pessoas`}
+                        </div>
                       </button>
                     );
                   })}
@@ -481,7 +515,8 @@ export const JoinWizard: React.FC<JoinWizardProps> = ({
                   Voltar aos nomes
                 </button>
               </div>
-            )}
+              );
+            })()}
           </motion.div>
         )}
       </div>

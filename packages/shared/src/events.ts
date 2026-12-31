@@ -16,7 +16,7 @@ import {
 } from './constants.js';
 import type { ClientRoomSnapshot, EmoteBurstEvent, TeamId, TvPreloadStatus } from './types.js';
 
-const teamIdSchema = z.enum(['A', 'B']);
+const teamIdSchema = z.enum(['A', 'B', 'C', 'D']);
 const iconIdSchema = z.enum(
   DEVICE_ICONS.map((i) => i.id) as [string, ...string[]],
 );
@@ -205,6 +205,8 @@ export interface ClientToServerEvents {
     payload: UpdateTeamConfigPayload,
     ack: (res: AckResult) => void,
   ) => void;
+  'host:addTeam': (ack: (res: AckResult<{ teamId: TeamId }>) => void) => void;
+  'host:removeTeam': (ack: (res: AckResult<{ removedTeamId: TeamId }>) => void) => void;
   'host:updateSettings': (
     payload: UpdateSettingsPayload,
     ack: (res: AckResult) => void,

@@ -2,6 +2,7 @@ import React, { memo, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Loader2, PauseCircle, Timer, MessageSquareText } from 'lucide-react';
 import {
+  getActiveTeamIds,
   getDeviceIcon,
   getTeamColor,
   type ClientRoomSnapshot,
@@ -162,11 +163,16 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
   // Adaptive mirroring layout: stack cleanly if mirrored on portrait/narrow displays
   const isStacked = viewport.aspectRatio < 1.15 || viewport.width < 820;
   const isRoundWins = (snapshot.settings.scoringMode ?? 'total_points') === 'round_wins';
+  const activeTeamIds = getActiveTeamIds(snapshot);
+  const isCompactMultiTeam = activeTeamIds.length >= 3;
 
   const renderTeamRoster = (teamId: TeamId) => {
     const team = snapshot.teams[teamId];
+    if (!team) return null;
     const palette = getTeamColor(team.colorId);
-    const wordCount = teamId === 'A' ? round.wordCountA : round.wordCountB;
+    const wordCount =
+      round.wordCountsByTeam?.[teamId] ??
+      (teamId === 'A' ? round.wordCountA : teamId === 'B' ? round.wordCountB : 0);
     const players = snapshot.devices
       .filter((d) => d.teamId === teamId)
       .flatMap((d) => {
@@ -182,28 +188,39 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
 
     return (
       <div
-        className="rounded-2xl p-3 border-2 space-y-1.5 min-w-0"
+        key={teamId}
+        className={`rounded-2xl ${isCompactMultiTeam ? 'p-2 space-y-1' : 'p-3 space-y-1.5'} border-2 min-w-0`}
         style={{ backgroundColor: `${palette.primary}20`, borderColor: `${palette.primary}99` }}
       >
         <div className="flex items-center justify-between gap-2">
-          <div className="font-display text-base xl:text-lg font-bold truncate text-cream">
+          <div
+            className={`font-display ${
+              isCompactMultiTeam ? 'text-sm xl:text-base' : 'text-base xl:text-lg'
+            } font-bold truncate text-cream`}
+          >
             {team.name}
           </div>
           <div
             title={isRoundWins ? 'Vitórias de rodada' : 'Pontos acumulados'}
-            className="rounded-xl px-2.5 py-0.5 font-display text-lg xl:text-xl font-bold shrink-0"
+            className={`rounded-xl px-2 py-0.5 font-display ${
+              isCompactMultiTeam ? 'text-sm xl:text-base' : 'text-lg xl:text-xl'
+            } font-bold shrink-0`}
             style={{ backgroundColor: palette.primary, color: palette.textOnPrimary }}
           >
             {isRoundWins ? `🏆 ${team.score}` : team.score}
           </div>
         </div>
-        <div className="flex items-center gap-1.5 text-xs xl:text-sm font-bold text-cream/90">
-          <MessageSquareText className="w-4 h-4 shrink-0" />
+        <div
+          className={`flex items-center gap-1.5 ${
+            isCompactMultiTeam ? 'text-xs' : 'text-xs xl:text-sm'
+          } font-bold text-cream/90`}
+        >
+          <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
           <span data-testid={`tv-wordcount-${teamId}`}>
             {wordCount} {wordCount === 1 ? 'palavra' : 'palavras'}
           </span>
         </div>
-        {!viewport.isShortViewport && (
+        {!viewport.isShortViewport && !isCompactMultiTeam && (
           <div className="flex flex-wrap gap-1 pt-0.5 max-h-[4.2rem] overflow-hidden">
             {players.slice(0, 8).map((p) => (
               <span
@@ -320,12 +337,11 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
         <div
           className={
             isStacked
-              ? 'grid grid-cols-2 gap-3'
-              : 'space-y-3 flex-1 flex flex-col justify-center'
+              ? 'grid grid-cols-2 gap-2'
+              : `${isCompactMultiTeam ? 'space-y-2' : 'space-y-3'} flex-1 min-h-0 flex flex-col justify-center overflow-hidden`
           }
         >
-          {renderTeamRoster('A')}
-          {renderTeamRoster('B')}
+          {activeTeamIds.map((tid) => renderTeamRoster(tid))}
         </div>
       </aside>
     </div>

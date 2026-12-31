@@ -9,6 +9,7 @@ import {
   EASY_DRAW_ALPHABET,
   FACTORY_DEFAULT_ROOM_SETTINGS,
   FULL_ALPHABET,
+  getActiveTeamIds,
   getDeviceIcon,
   getReviewEmote,
   getTeamColor,
@@ -24,6 +25,7 @@ import {
   MIN_ROUND_SECONDS,
   MIN_WHERE_IS_THRESHOLD,
   parseHouseRulesLines,
+  pickAdditionalTeamConfig,
   pickInitialTeamsConfig,
   pickTeamNamePair,
   PlaceVotePinPayloadSchema,
@@ -178,6 +180,21 @@ describe('@vibe-foco/shared — Collections, Constants & Event Schemas', () => {
       'classic_5_1',
     );
     expect(FACTORY_DEFAULT_ROOM_SETTINGS.wordScoringMode).toBe('standard_1_0');
+
+    // Multi-team helpers: getActiveTeamIds & pickAdditionalTeamConfig
+    expect(getActiveTeamIds(undefined)).toEqual(['A', 'B']);
+    expect(getActiveTeamIds({ activeTeamIds: ['A', 'B', 'C', 'D'] })).toEqual(['A', 'B', 'C', 'D']);
+    const init = pickInitialTeamsConfig();
+    const extraC = pickAdditionalTeamConfig(
+      init.vibe,
+      [init.teamA.name, init.teamB.name],
+      [init.teamA.colorId, init.teamB.colorId],
+    );
+    expect(extraC.colorId).not.toBe(init.teamA.colorId);
+    expect(extraC.colorId).not.toBe(init.teamB.colorId);
+    expect(extraC.name).not.toBe(init.teamA.name);
+    expect(extraC.name).not.toBe(init.teamB.name);
+    expect(extraC.name.length).toBeLessThanOrEqual(MAX_TEAM_NAME_LENGTH);
     expect(UpdateSettingsPayloadSchema.safeParse({ houseRulesText: 'Vale gíria\nSem diminutivo' }).success).toBe(true);
     expect(
       UpdateSettingsPayloadSchema.safeParse({

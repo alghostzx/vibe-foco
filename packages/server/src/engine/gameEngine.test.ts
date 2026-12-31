@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ImageAsset } from '@vibe-foco/shared';
 import {
+  addRoomTeam,
   adoptExistingDevice,
   beginPlaying,
   computeMatchMvpStats,
@@ -21,6 +22,7 @@ import {
   pickRoundLetter,
   prepareNextRound,
   projectRoomSnapshot,
+  removeRoomTeam,
   restartRoomToLobby,
   resumeRound,
   reviewCurrentWord,
@@ -96,7 +98,7 @@ describe('gameEngine — Lobby, Teams, Host & Session Adoption', () => {
         name: 'Time A',
         colorId: room.teams.B.colorId,
       }),
-    ).toThrowError(/cores temáticas diferentes/i);
+    ).toThrowError(/cor(es)? temática(s)? diferente(s)?/i);
 
     // Zero images selected rejected
     updateRoomSettings(room, host.id, { selectedImageIds: [] }, VALID_IMG_IDS);
@@ -608,5 +610,83 @@ describe('gameEngine — Review, Corrections, Final Touches, Antimatter Scoring 
     expect(mvp.mostScored[0]?.totalScored).toBe(6);
     const brunoStats = mvp.allDevices.find((d) => d.deviceId === pB.id);
     expect(brunoStats?.totalScored).toBe(1);
+  });
+
+  it('supports 3 and 4 teams: add/remove with auto-redistribution, round-robin review, subset collisions in 5x1, and round_wins co-winners', () => {
+    const room = createInitialRoomState('TEAM34', MOCK_IMAGES, 1000);
+    const { device: host } = joinNewDevice(room, { iconId: 'fox', playerNames: ['Alice'], teamId: 'A' }, 12, 1001);
+    const { device: pB } = joinNewDevice(room, { iconId: 'robot', playerNames: ['Bruno'], teamId: 'B' }, 12, 1002);
+
+    // Add Team C & Team D -> unique colors & names
+    const addedC = addRoomTeam(room, host.id, 1003);
+    const addedD = addRoomTeam(room, host.id, 1004);
+    expect(addedC).toBe('C');
+    expect(addedD).toBe('D');
+    expect(room.activeTeamIds).toEqual(['A', 'B', 'C', 'D']);
+    const colorSet = new Set([
+      room.teams.A.colorId,
+      room.teams.B.colorId,
+      room.teams.C!.colorId,
+      room.teams.D!.colorId,
+    ]);
+    expect(colorSet.size).toBe(4);
+    expect(() => addRoomTeam(room, host.id, 1005)).toThrow(/limite máximo/i);
+
+    // Join players onto C and D, then remove D -> player on D moves to team with fewest people!
+    const { device: pC } = joinNewDevice(room, { iconId: 'cat', playerNames: ['Carla', 'Caio'], teamId: 'C' }, 12, 1006);
+    const { device: pD } = joinNewDevice(room, { iconId: 'dog', playerNames: ['Diego'], teamId: 'D' }, 12, 1007);
+    const removed = removeRoomTeam(room, host.id, 1008);
+    expect(removed).toBe('D');
+    expect(room.activeTeamIds).toEqual(['A', 'B', 'C']);
+    expect(room.teams.D).toBeUndefined();
+    // A has 1 person, B has 1, C has 2 -> Diego moves to A (first min-people tie)
+    expect(pD.teamId).toBe('A');
+
+    // Empty team blocks startMatch
+    moveDeviceTeam(room, host.id, pC.id, 'B', 1009);
+    expect(() => startMatch(room, host.id, VALID_IMG_IDS, 1010)).toThrow(/cada equipe ativa/i);
+    moveDeviceTeam(room, host.id, pC.id, 'C', 1011);
+
+    // Enable Focus Classic 5x1 + round_wins to test co-winners & subset collision
+    updateRoomSettings(
+      room,
+      host.id,
+      { wordScoringMode: 'classic_5_1', scoringMode: 'round_wins' },
+      VALID_IMG_IDS,
+      1012,
+    );
+    startMatch(room, host.id, VALID_IMG_IDS, 2000);
+    pickRoundLetter(room, host.id, 'manual', 'B', 2001);
+    startCountdown(room, host.id, 3000, 2002);
+    beginPlaying(room, 5000);
+
+    // A & B both write 'bola' (subset collision of 2 of 3 teams -> +1 pt each, C unaffected)
+    // A writes unique 'bicicleta' (+5), B writes unique 'barco' (+5), C writes nothing (0)
+    submitWord(room, host.id, 'bola', 600, 6000);
+    submitWord(room, host.id, 'bicicleta', 700, 6100);
+    submitWord(room, pB.id, 'bola', 600, 6200);
+    submitWord(room, pB.id, 'barco', 700, 6300);
+
+    enterGracePeriod(room, 5000, 8000);
+    endGracePeriod(room, 13_000);
+
+    // Round 1 review order: A -> B -> C
+    expect(room.phase).toBe('REVIEW');
+    expect(room.currentRound!.reviewCursor!.teamOrder).toEqual(['A', 'B', 'C']);
+
+    while (room.phase === 'REVIEW' && room.currentRound?.reviewCursor) {
+      const cur = room.currentRound.reviewCursor;
+      const tid = cur.teamOrder[cur.teamIndex]!;
+      const list = room.currentRound.wordsByTeam![tid]!;
+      reviewCurrentWord(room, host.id, { wordId: list[cur.wordIndex]!.id, action: 'approve' });
+    }
+
+    const scoring = startScoring(room, host.id, 20_000);
+    expect(scoring.collisionGroups).toHaveLength(1);
+    expect(scoring.roundPointsByTeam).toEqual({ A: 6, B: 6, C: 0 });
+    // Co-winners A and B tie at 6 (> C=0) -> both earn +1 win!
+    expect(room.teams.A.score).toBe(1);
+    expect(room.teams.B.score).toBe(1);
+    expect(room.teams.C!.score).toBe(0);
   });
 });

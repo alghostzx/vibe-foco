@@ -27,7 +27,7 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
   onPause,
 }) => {
   const round = snapshot.currentRound;
-  const team = snapshot.teams[teamId];
+  const team = snapshot.teams[teamId] ?? snapshot.teams.A;
   const palette = getTeamColor(team.colorId);
   const viewport = useViewportMetrics();
 
@@ -62,7 +62,9 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
 
   const hideTeammateWords =
     Boolean(snapshot.settings.votingModeEnabled) && !snapshot.settings.showTeamWordsInVotingMode;
-  const rawTeamWords = teamId === 'A' ? round.wordsA : round.wordsB;
+  const rawTeamWords =
+    round.wordsByTeam?.[teamId] ??
+    (teamId === 'A' ? round.wordsA : teamId === 'B' ? round.wordsB : []);
   const myWords =
     hideTeammateWords && snapshot.selfDeviceId
       ? rawTeamWords.filter((w) => w.deviceId === snapshot.selfDeviceId)
@@ -128,7 +130,9 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
     }
   };
 
-  const totalTeamWordsCount = teamId === 'A' ? round.wordCountA : round.wordCountB;
+  const totalTeamWordsCount =
+    round.wordCountsByTeam?.[teamId] ??
+    (teamId === 'A' ? round.wordCountA : teamId === 'B' ? round.wordCountB : 0);
 
   return (
     <div

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, X, Sparkles, SlidersHorizontal, Link2, Clock, Scale } from 'lucide-react';
 import {
+  getActiveTeamIds,
   getDeviceIcon,
   getTeamColor,
   type ClientRoomSnapshot,
@@ -36,12 +37,18 @@ export const TvReview: React.FC<TvReviewProps> = ({
   const round = snapshot.currentRound;
   const viewport = useViewportMetrics();
   const wordRefs = useRef<Map<string, HTMLDivElement>>(new Map());
-  const listScrollRefs = useRef<Record<TeamId, HTMLDivElement | null>>({ A: null, B: null });
+  const listScrollRefs = useRef<Partial<Record<TeamId, HTMLDivElement | null>>>({});
   const [imageAspect, setImageAspect] = useState(4 / 3);
 
   useEffect(() => {
     setImageAspect(4 / 3);
   }, [round?.imageUrl]);
+
+  const activeTeamIds = getActiveTeamIds(snapshot);
+  const getTeamWords = (tid: TeamId): SubmittedWord[] => {
+    if (!round) return [];
+    return round.wordsByTeam?.[tid] ?? (tid === 'A' ? round.wordsA : tid === 'B' ? round.wordsB : []);
+  };
 
   const isTriage = snapshot.phase === 'TRIAGE';
   const isFinalTouches = snapshot.phase === 'FINAL_TOUCHES';
@@ -49,16 +56,11 @@ export const TvReview: React.FC<TvReviewProps> = ({
   const votingView = snapshot.phase === 'REVIEW' ? round?.voting ?? null : null;
   const triagePair = isTriage ? round?.triagePair ?? null : null;
   const cursor = round?.reviewCursor ?? null;
-  const activeTeamId = cursor ? cursor.teamOrder[cursor.teamIndex] : null;
-  const activeWordList =
-    round && activeTeamId === 'A'
-      ? round.wordsA
-      : round && activeTeamId === 'B'
-        ? round.wordsB
-        : [];
+  const activeTeamId = cursor ? cursor.teamOrder[cursor.teamIndex] ?? null : null;
+  const activeWordList = activeTeamId ? getTeamWords(activeTeamId) : [];
   const activeWord = cursor ? activeWordList[cursor.wordIndex] ?? null : null;
 
-  const allRoundWords = round ? [...round.wordsA, ...round.wordsB] : [];
+  const allRoundWords = round ? activeTeamIds.flatMap((tid) => getTeamWords(tid)) : [];
   const triageWordA = triagePair
     ? allRoundWords.find((w) => w.id === triagePair.wordAId) ?? null
     : null;
@@ -87,22 +89,26 @@ export const TvReview: React.FC<TvReviewProps> = ({
     }
   }, [scrollTargetId, performanceMode]);
 
-  // In FINAL_TOUCHES, lists split 50/50 vertically -> gently auto-scroll any overflowing list
+  // In FINAL_TOUCHES, lists split equally vertically -> gently auto-scroll any overflowing list
   useEffect(() => {
     if (!isFinalTouches) return;
-    const dirs: Record<TeamId, 1 | -1> = { A: 1, B: 1 };
-    const pauseTicks: Record<TeamId, number> = { A: 12, B: 12 };
+    const dirs: Partial<Record<TeamId, 1 | -1>> = {};
+    const pauseTicks: Partial<Record<TeamId, number>> = {};
+    for (const tid of activeTeamIds) {
+      dirs[tid] = 1;
+      pauseTicks[tid] = 12;
+    }
     const interval = window.setInterval(() => {
-      for (const tid of ['A', 'B'] as const) {
+      for (const tid of activeTeamIds) {
         const el = listScrollRefs.current[tid];
         if (!el) continue;
         const maxScroll = el.scrollHeight - el.clientHeight;
         if (maxScroll <= 4) continue;
-        if (pauseTicks[tid] > 0) {
-          pauseTicks[tid] -= 1;
+        if ((pauseTicks[tid] ?? 0) > 0) {
+          pauseTicks[tid] = (pauseTicks[tid] ?? 0) - 1;
           continue;
         }
-        const next = el.scrollTop + dirs[tid] * 2;
+        const next = el.scrollTop + (dirs[tid] ?? 1) * 2;
         if (next >= maxScroll) {
           el.scrollTop = maxScroll;
           dirs[tid] = -1;
@@ -117,7 +123,7 @@ export const TvReview: React.FC<TvReviewProps> = ({
       }
     }, 55);
     return () => window.clearInterval(interval);
-  }, [isFinalTouches]);
+  }, [isFinalTouches, activeTeamIds.join(',')]);
 
   if (!round) return null;
 
@@ -190,33 +196,45 @@ export const TvReview: React.FC<TvReviewProps> = ({
     );
   };
 
+  const isDenseStack = activeTeamIds.length >= 3;
+
   const renderTeamList = (teamId: TeamId) => {
     const team = snapshot.teams[teamId];
+    if (!team) return null;
     const palette = getTeamColor(team.colorId);
-    const words = teamId === 'A' ? round.wordsA : round.wordsB;
+    const words = getTeamWords(teamId);
     const isActiveTeam = activeTeamId === teamId;
     const hasActiveTeam = activeTeamId !== null && !isFinalTouches && !isTriage;
     const flexRatioClass = hasActiveTeam
       ? isActiveTeam
-        ? 'flex-[7]'
-        : 'flex-[3]'
+        ? isDenseStack
+          ? 'flex-[5]'
+          : 'flex-[7]'
+        : isDenseStack
+          ? 'flex-[2]'
+          : 'flex-[3]'
       : 'flex-1';
 
     return (
       <div
+        key={teamId}
         data-testid={`tv-review-team-${teamId}`}
         data-team-expanded={hasActiveTeam ? (isActiveTeam ? 'true' : 'false') : 'equal'}
-        className={`${flexRatioClass} rounded-2xl p-2.5 border-2 flex flex-col gap-1.5 min-h-0 min-w-0 overflow-hidden transition-all duration-300 ${
+        className={`${flexRatioClass} rounded-2xl ${isDenseStack ? 'p-1.5 gap-1' : 'p-2.5 gap-1.5'} border-2 flex flex-col min-h-0 min-w-0 overflow-hidden transition-all duration-300 ${
           hasActiveTeam && isActiveTeam ? 'ring-1 ring-brand-gold/50' : ''
         }`}
         style={{ backgroundColor: `${palette.primary}18`, borderColor: `${palette.primary}88` }}
       >
         <div className="flex items-center justify-between gap-2 shrink-0 px-0.5">
-          <h3 className="font-display text-sm xl:text-base font-bold text-cream truncate">
+          <h3
+            className={`font-display ${
+              isDenseStack ? 'text-xs xl:text-sm' : 'text-sm xl:text-base'
+            } font-bold text-cream truncate`}
+          >
             {team.name}
           </h3>
           <span
-            className="rounded-full px-2.5 py-0.5 text-[11px] font-bold shrink-0"
+            className="rounded-full px-2 py-0.5 text-[10px] xl:text-[11px] font-bold shrink-0"
             style={{ backgroundColor: palette.primary, color: palette.textOnPrimary }}
           >
             {words.length}
@@ -227,12 +245,12 @@ export const TvReview: React.FC<TvReviewProps> = ({
           ref={(node) => {
             listScrollRefs.current[teamId] = node;
           }}
-          className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden space-y-1 px-0.5 py-0.5 ${
-            performanceMode ? '' : 'scroll-smooth'
-          }`}
+          className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden ${
+            isDenseStack ? 'space-y-0.5' : 'space-y-1'
+          } px-0.5 py-0.5 ${performanceMode ? '' : 'scroll-smooth'}`}
         >
           {words.length === 0 ? (
-            <div className="text-center text-cream/50 text-xs py-3 font-semibold">
+            <div className="text-center text-cream/50 text-xs py-2 font-semibold">
               Nenhuma palavra enviada.
             </div>
           ) : (
@@ -243,7 +261,9 @@ export const TvReview: React.FC<TvReviewProps> = ({
                 triageWordB?.id === w.id;
               const dev = deviceMap.get(w.deviceId);
               const icon = dev ? getDeviceIcon(dev.iconId) : null;
-              const rowClass = `rounded-xl px-2.5 py-1 flex items-center justify-between gap-2 border transition ${
+              const rowClass = `rounded-xl ${
+                isDenseStack ? 'px-2 py-0.5' : 'px-2.5 py-1'
+              } flex items-center justify-between gap-1.5 border transition ${
                 isCurrent
                   ? performanceMode
                     ? 'bg-brand-gold/25 border-brand-gold'
@@ -257,10 +277,16 @@ export const TvReview: React.FC<TvReviewProps> = ({
               const rowInner = (
                 <>
                   <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                    {icon && <span className="text-sm leading-none shrink-0">{icon.emoji}</span>}
+                    {icon && (
+                      <span className={`${isDenseStack ? 'text-xs' : 'text-sm'} leading-none shrink-0`}>
+                        {icon.emoji}
+                      </span>
+                    )}
                     <AutoFitWord
                       text={w.displayText}
-                      className={`font-display text-xs xl:text-sm font-bold leading-tight ${
+                      className={`font-display ${
+                        isDenseStack ? 'text-[11px] xl:text-xs' : 'text-xs xl:text-sm'
+                      } font-bold leading-tight ${
                         w.status === 'BLOCKED' ? 'line-through text-red-200/80' : 'text-cream'
                       }`}
                     />
@@ -364,7 +390,7 @@ export const TvReview: React.FC<TvReviewProps> = ({
                 {triagePair.kind === 'SAME_TEAM'
                   ? isVotingMode
                     ? 'Mesma Equipe (Anônimo)'
-                    : `Mesma Equipe (${snapshot.teams[triagePair.teamA].name})`
+                    : `Mesma Equipe (${snapshot.teams[triagePair.teamA]?.name ?? triagePair.teamA})`
                   : 'Entre Equipes'}
               </span>
               <span className="rounded-full bg-white/10 px-2 py-0.5 text-cyan-200 normal-case tracking-normal">
@@ -382,7 +408,7 @@ export const TvReview: React.FC<TvReviewProps> = ({
                 style={{
                   backgroundColor: isVotingMode
                     ? '#4C1D95'
-                    : getTeamColor(snapshot.teams[triagePair.teamA].colorId).primary,
+                    : getTeamColor((snapshot.teams[triagePair.teamA] ?? snapshot.teams.A).colorId).primary,
                 }}
               >
                 {displayTriageFirst.displayText}
@@ -393,7 +419,7 @@ export const TvReview: React.FC<TvReviewProps> = ({
                 style={{
                   backgroundColor: isVotingMode
                     ? '#4C1D95'
-                    : getTeamColor(snapshot.teams[triagePair.teamB].colorId).primary,
+                    : getTeamColor((snapshot.teams[triagePair.teamB] ?? snapshot.teams.B).colorId).primary,
                 }}
               >
                 {displayTriageSecond.displayText}
@@ -467,10 +493,9 @@ export const TvReview: React.FC<TvReviewProps> = ({
         ) : (
           <div
             data-testid="tv-review-lists-stack"
-            className="flex-1 flex flex-col gap-2 min-h-0 min-w-0 overflow-hidden"
+            className="flex-1 flex flex-col gap-1.5 min-h-0 min-w-0 overflow-hidden"
           >
-            {renderTeamList('A')}
-            {renderTeamList('B')}
+            {activeTeamIds.map((tid) => renderTeamList(tid))}
           </div>
         )}
       </div>

@@ -237,6 +237,61 @@ input:focus {
   align-items: stretch;
 }
 
+.lobby-grid-multi {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 18.5rem 1fr;
+  grid-gap: 1rem;
+  align-items: stretch;
+}
+
+.lobby-teams-grid {
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-gap: 0.85rem;
+  align-items: stretch;
+}
+
+.lobby-teams-2 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.lobby-teams-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.lobby-teams-4 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
+.scoring-grid-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.scoring-grid-4 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
+.multi-col-grid-3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-gap: 0.85rem;
+  width: 100%;
+  max-width: 60rem;
+}
+
+.multi-col-grid-4 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+  grid-gap: 0.75rem;
+  width: 100%;
+  max-width: 66rem;
+}
+
 .qr-panel {
   display: flex;
   flex-direction: column;

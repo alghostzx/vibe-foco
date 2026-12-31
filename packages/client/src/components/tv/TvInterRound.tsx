@@ -2,8 +2,10 @@ import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Trophy } from 'lucide-react';
 import {
+  getActiveTeamIds,
   getTeamColor,
   type AwardItem,
+  type AwardWinnerEntry,
   type ClientRoomSnapshot,
   type TeamId,
 } from '@vibe-foco/shared';
@@ -20,6 +22,8 @@ export const TvInterRound: React.FC<TvInterRoundProps> = ({
 }) => {
   const summary = snapshot.lastRoundSummary;
   const isRoundWins = (snapshot.settings.scoringMode ?? 'total_points') === 'round_wins';
+  const activeTeamIds = getActiveTeamIds(snapshot);
+  const isMultiTeam = activeTeamIds.length >= 3;
 
   const roundAwards = useMemo<AwardItem[]>(() => {
     if (summary?.awards && summary.awards.length > 0) {
@@ -27,70 +31,98 @@ export const TvInterRound: React.FC<TvInterRoundProps> = ({
     }
     if (!summary) return [];
     const deviceMap = new Map(snapshot.devices.map((d) => [d.id, d]));
-    const fallback: AwardItem[] = [];
-    for (const [tid, mvp] of [
-      ['A', summary.scoring.roundMvpA],
-      ['B', summary.scoring.roundMvpB],
-    ] as const) {
+    const winners: AwardWinnerEntry[] = [];
+    for (const tid of activeTeamIds) {
+      const mvp =
+        summary.scoring.roundMvpByTeam?.[tid] ??
+        (tid === 'A' ? summary.scoring.roundMvpA : tid === 'B' ? summary.scoring.roundMvpB : null);
       if (!mvp) continue;
       const dev = deviceMap.get(mvp.deviceId);
       if (!dev) continue;
-      fallback.push({
-        id: `round_mvp_${tid.toLowerCase()}`,
-        emoji: '🏆',
-        title: `MVP • ${snapshot.teams[tid].name}`,
-        subtitle: 'Maior pontuador da equipe na rodada',
-        tone: 'gold',
+      winners.push({
+        deviceId: dev.id,
+        iconId: dev.iconId,
+        playerNames: dev.playerNames,
+        teamId: tid,
         metricLabel: `${mvp.scoredCount} ${mvp.scoredCount === 1 ? 'pt' : 'pts'}`,
-        winners: [
-          {
-            deviceId: dev.id,
-            iconId: dev.iconId,
-            playerNames: dev.playerNames,
-            teamId: dev.teamId,
-          },
-        ],
       });
     }
-    return fallback;
-  }, [summary, snapshot.devices, snapshot.teams]);
+    if (winners.length === 0) return [];
+    return [
+      {
+        id: 'round_mvps',
+        emoji: '🏆',
+        title: 'MVPs da Rodada',
+        subtitle: 'Maior pontuador de cada equipe',
+        tone: 'gold',
+        metricLabel: `${winners.length} ${winners.length === 1 ? 'equipe' : 'equipes'}`,
+        winners,
+      },
+    ];
+  }, [summary, snapshot.devices, activeTeamIds.join(',')]);
+
+  const getGained = (tid: TeamId): number => {
+    if (!summary) return 0;
+    return (
+      summary.pointsByTeam?.[tid] ??
+      (tid === 'A' ? summary.pointsA : tid === 'B' ? summary.pointsB : 0)
+    );
+  };
+  const maxGained = Math.max(0, ...activeTeamIds.map(getGained));
+  const roundLeaders = activeTeamIds.filter((tid) => getGained(tid) === maxGained);
+  const isAllTied = roundLeaders.length >= activeTeamIds.length;
 
   const renderTeamCard = (teamId: TeamId) => {
     const team = snapshot.teams[teamId];
+    if (!team) return null;
     const palette = getTeamColor(team.colorId);
-    const gained = summary ? (teamId === 'A' ? summary.pointsA : summary.pointsB) : 0;
-    const otherGained = summary ? (teamId === 'A' ? summary.pointsB : summary.pointsA) : 0;
-    const wonRound = isRoundWins && gained > otherGained;
-    const tiedRound = isRoundWins && gained === otherGained;
+    const gained = getGained(teamId);
+    const wonRound = isRoundWins && !isAllTied && roundLeaders.includes(teamId);
+    const tiedRound = isRoundWins && isAllTied;
 
     const roundBadgeText = isRoundWins
       ? wonRound
-        ? `🏆 +1 vitória (${gained} ${gained === 1 ? 'pt' : 'pts'} na rodada)`
+        ? isMultiTeam
+          ? `🏆 +1 vitória (${gained} ${gained === 1 ? 'pt' : 'pts'})`
+          : `🏆 +1 vitória (${gained} ${gained === 1 ? 'pt' : 'pts'} na rodada)`
         : tiedRound
-          ? `Empate na rodada (${gained} ${gained === 1 ? 'pt' : 'pts'})`
+          ? `Empate (${gained} ${gained === 1 ? 'pt' : 'pts'})`
           : `${gained} ${gained === 1 ? 'pt' : 'pts'} na rodada`
-      : `+${gained} ${gained === 1 ? 'ponto' : 'pontos'} nesta rodada`;
+      : `+${gained} ${gained === 1 ? 'pt' : 'pts'} na rodada`;
 
     return (
       <motion.div
+        key={teamId}
         initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
-        className="rounded-3xl px-5 py-3.5 xl:py-4 border-2 flex flex-col items-center gap-1.5 text-center min-w-0"
+        className={`rounded-3xl ${
+          isMultiTeam ? 'px-3 py-2.5 gap-1' : 'px-5 py-3.5 xl:py-4 gap-1.5'
+        } border-2 flex flex-col items-center text-center min-w-0`}
         style={{ backgroundColor: `${palette.primary}22`, borderColor: palette.primary }}
       >
-        <h2 className="font-display text-xl xl:text-2xl font-bold text-cream truncate max-w-full">
+        <h2
+          className={`font-display ${
+            isMultiTeam ? 'text-base xl:text-xl' : 'text-xl xl:text-2xl'
+          } font-bold text-cream truncate max-w-full`}
+        >
           {team.name}
         </h2>
-        <div className="font-display text-5xl xl:text-6xl font-bold text-cream leading-none">
+        <div
+          className={`font-display ${
+            isMultiTeam ? 'text-4xl xl:text-5xl' : 'text-5xl xl:text-6xl'
+          } font-bold text-cream leading-none`}
+        >
           {team.score}
         </div>
         {isRoundWins && (
-          <div className="text-xs uppercase tracking-widest font-bold text-cream/70">
+          <div className="text-[11px] uppercase tracking-widest font-bold text-cream/70">
             {team.score === 1 ? 'vitória' : 'vitórias'}
           </div>
         )}
         <span
-          className="rounded-full px-3.5 py-1 font-display text-sm xl:text-base font-bold mt-0.5"
+          className={`rounded-full ${
+            isMultiTeam ? 'px-2.5 py-0.5 text-xs xl:text-sm' : 'px-3.5 py-1 text-sm xl:text-base'
+          } font-display font-bold mt-0.5 truncate max-w-full`}
           style={{
             backgroundColor: isRoundWins && !wonRound ? 'rgba(255,255,255,0.12)' : palette.primary,
             color: isRoundWins && !wonRound ? '#FFF9F0' : palette.textOnPrimary,
@@ -117,15 +149,23 @@ export const TvInterRound: React.FC<TvInterRoundProps> = ({
         </h1>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full max-w-4xl shrink-0">
-        {renderTeamCard('A')}
-        {renderTeamCard('B')}
+      <div
+        className={`grid gap-3 w-full shrink-0 ${
+          activeTeamIds.length === 4
+            ? 'grid-cols-2 lg:grid-cols-4 max-w-6xl'
+            : activeTeamIds.length === 3
+              ? 'grid-cols-1 md:grid-cols-3 max-w-5xl'
+              : 'grid-cols-1 md:grid-cols-2 max-w-4xl'
+        }`}
+      >
+        {activeTeamIds.map((tid) => renderTeamCard(tid))}
       </div>
 
       {roundAwards.length > 0 && (
         <AwardsAutoScroller
           awards={roundAwards}
           heading="Destaques da Rodada"
+          teams={snapshot.teams}
           visibleSlots={2}
           initialPauseMs={5500}
           secondsPerCard={5}
