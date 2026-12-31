@@ -5,7 +5,7 @@
   'use strict';
 
   var TV_SESSION_KEY = 'vibe_foco_tv_session_v1';
-  var CLIENT_VERSION = '3.0.0';
+  var CLIENT_VERSION = '3.0.1';
 
   function getActiveTeams(snap) {
     if (snap && snap.activeTeamIds && snap.activeTeamIds.length >= 2) {

@@ -155,6 +155,7 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
               {activeGroup.words.map((w, idx) => {
                 const teamCfg = snapshot.teams[w.teamId] ?? snapshot.teams.A;
                 const col = getTeamColor(teamCfg.colorId);
+                const compactClash = activeGroup.words.length >= 3;
                 return (
                   <React.Fragment key={w.id}>
                     {idx > 0 && (
@@ -162,7 +163,7 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
                         initial={{ scale: 0, rotate: -90 }}
                         animate={{ scale: [0, 1.4, 1], rotate: 0 }}
                         transition={{ delay: 0.25, duration: 0.35 }}
-                        className="text-4xl xl:text-5xl z-10 shrink-0"
+                        className={`${compactClash ? 'text-3xl xl:text-4xl' : 'text-4xl xl:text-5xl'} z-10 shrink-0`}
                       >
                         💥
                       </motion.div>
@@ -171,7 +172,11 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
                       initial={{ scale: 0.7, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
                       transition={{ duration: 0.35 }}
-                      className="rounded-3xl px-5 py-3.5 max-w-[42%] font-display text-2xl xl:text-3xl font-bold text-white shadow-2xl text-center"
+                      className={`rounded-3xl ${
+                        compactClash
+                          ? 'px-3.5 py-2 text-lg xl:text-2xl'
+                          : 'px-5 py-3.5 text-2xl xl:text-3xl'
+                      } max-w-[42%] font-display font-bold text-white shadow-2xl text-center`}
                       style={{ backgroundColor: col.primary }}
                     >
                       <div className="text-[11px] uppercase tracking-wider opacity-85 truncate">

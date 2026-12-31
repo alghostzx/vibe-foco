@@ -654,14 +654,72 @@ export function correctCurrentVotingWord(
     return { removedAsDuplicate: true, movedToFinalTouches };
   }
 
-  // Keep primary queue slot pointing to a surviving linked word
-  if (survivingIds[0] !== currentWordId) {
-    voting.queueWordIds[voting.currentIndex] = survivingIds[0]!;
+  // Check if any OTHER active team already has a PENDING word with this newly corrected normalizedKey:
+  // merge it into this single voting slot, drop its duplicate future queue entry, and exclude its authors!
+  const survivingSet = new Set(survivingIds);
+  const absorbedOtherIds = new Set<string>();
+  for (const tid of getActiveTeamIds(room)) {
+    for (const other of getRoundTeamList(round, tid)) {
+      if (
+        !survivingSet.has(other.id) &&
+        other.status === 'PENDING' &&
+        other.normalizedKey === validation.normalizedKey
+      ) {
+        survivingSet.add(other.id);
+        survivingIds.push(other.id);
+        absorbedOtherIds.add(other.id);
+      }
+    }
   }
+
+  // Keep primary queue slot pointing to a surviving linked word
+  const nextPrimaryId = survivingIds[0]!;
+  if (nextPrimaryId !== currentWordId) {
+    voting.queueWordIds[voting.currentIndex] = nextPrimaryId;
+  }
+
+  // Remove any future duplicate queue entries that were absorbed into this slot
+  if (absorbedOtherIds.size > 0) {
+    voting.queueWordIds = voting.queueWordIds.filter(
+      (qid, qIdx) => qIdx <= voting.currentIndex || !absorbedOtherIds.has(qid),
+    );
+    if (voting.linkedWordIdsByPrimary) {
+      for (const absorbedId of absorbedOtherIds) {
+        const subLinked = voting.linkedWordIdsByPrimary[absorbedId];
+        if (subLinked) {
+          for (const subId of subLinked) {
+            if (!survivingSet.has(subId)) {
+              survivingSet.add(subId);
+              survivingIds.push(subId);
+            }
+          }
+          delete voting.linkedWordIdsByPrimary[absorbedId];
+        }
+      }
+    }
+  }
+
   if (voting.linkedWordIdsByPrimary) {
     delete voting.linkedWordIdsByPrimary[currentWordId];
-    if (survivingIds.length > 1) {
-      voting.linkedWordIdsByPrimary[survivingIds[0]!] = survivingIds;
+  }
+  if (survivingIds.length > 1) {
+    if (!voting.linkedWordIdsByPrimary) voting.linkedWordIdsByPrimary = {};
+    voting.linkedWordIdsByPrimary[nextPrimaryId] = survivingIds;
+  }
+
+  // If new cross-team authors were absorbed, exclude them from eligibleVoterIds and scrub any prior vote
+  if (absorbedOtherIds.size > 0) {
+    const updatedAuthors = new Set(getVotingSlotAuthorDeviceIds(round, voting, nextPrimaryId));
+    voting.eligibleVoterIds = voting.eligibleVoterIds.filter((devId) => !updatedAuthors.has(devId));
+    for (const authorId of updatedAuthors) {
+      delete voting.votes[authorId];
+    }
+    if (voting.eligibleVoterIds.length === 0) {
+      for (const entry of getLinkedWordsForSlot(round, voting, nextPrimaryId)) {
+        entry.word.status = entry.word.wasCorrectedText ? 'CORRECTED' : 'APPROVED';
+      }
+      const { movedToFinalTouches } = advanceVotingWord(room, now);
+      return { removedAsDuplicate: false, movedToFinalTouches };
     }
   }
 

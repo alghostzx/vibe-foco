@@ -236,7 +236,7 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
                   ? isVotingMode
                     ? 'Mesma equipe (Anônimo)'
                     : `Mesma equipe • ${snapshot.teams[triagePair.teamA]?.name ?? triagePair.teamA}`
-                  : 'Equipes opostas'}
+                  : 'Equipes diferentes'}
               </span>
               <span className="rounded-full bg-white/10 px-2 py-0.5 text-cyan-200">
                 {triagePair.reasonLabel}

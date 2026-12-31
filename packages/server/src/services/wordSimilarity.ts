@@ -750,6 +750,7 @@ export function findCrossTeamTriagePairs(
       : (wordsAOrLists as SubmittedWord[][]);
 
   const pairs: TriagePair[] = [];
+  const seenKeyPairs = new Set<string>();
 
   for (let ti = 0; ti < teamLists.length; ti++) {
     const listA = teamLists[ti]!;
@@ -761,8 +762,17 @@ export function findCrossTeamTriagePairs(
           if (b.status === 'BLOCKED' || b.autoConfirmedMatch) continue;
           if (a.normalizedKey === b.normalizedKey) continue;
 
+          // Deduplicate by unordered normalizedKey pair so 3-4 team rooms never ask the Host twice
+          // about the same pair of normalized words (resolveTriagePair unifies transitively by key).
+          const pairKey =
+            a.normalizedKey < b.normalizedKey
+              ? `${a.normalizedKey}::${b.normalizedKey}`
+              : `${b.normalizedKey}::${a.normalizedKey}`;
+          if (seenKeyPairs.has(pairKey)) continue;
+
           const match = assessWordSimilarity(a.displayText, b.displayText);
           if (match) {
+            seenKeyPairs.add(pairKey);
             pairs.push({
               id: generateId('tr'),
               kind: 'CROSS_TEAM',

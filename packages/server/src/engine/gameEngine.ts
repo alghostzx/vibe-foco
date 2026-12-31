@@ -1077,16 +1077,44 @@ export function resolveTriagePair(
     ) {
       throw new EngineError('INVALID_ACTION', 'Ação inválida para triagem da mesma equipe.');
     }
+    let discardedWord: SubmittedWord | null = null;
     if (params.action === 'keep_first') {
       mergeWordAuthors(wordA, wordB);
-      wordB.status = 'BLOCKED';
-      wordB.autoConfirmedMatch = false;
-      wordB.removedInSameTeamTriage = true;
+      discardedWord = wordB;
     } else if (params.action === 'keep_second') {
       mergeWordAuthors(wordB, wordA);
-      wordA.status = 'BLOCKED';
-      wordA.autoConfirmedMatch = false;
-      wordA.removedInSameTeamTriage = true;
+      discardedWord = wordA;
+    }
+    if (discardedWord) {
+      const wasAutoConfirmed = Boolean(discardedWord.autoConfirmedMatch);
+      const discardedKey = discardedWord.normalizedKey;
+      discardedWord.status = 'BLOCKED';
+      discardedWord.autoConfirmedMatch = false;
+      discardedWord.removedInSameTeamTriage = true;
+
+      // If the discarded word had participated in an all-team auto-confirm, revert the other teams'
+      // words back to PENDING whenever all active teams no longer hold that normalizedKey.
+      if (wasAutoConfirmed) {
+        const activeTeamIds = getActiveTeamIds(room);
+        const teamsStillHoldingKey = new Set<TeamId>();
+        for (const tid of activeTeamIds) {
+          for (const w of getTeamWordList(round, tid)) {
+            if (w.status !== 'BLOCKED' && w.normalizedKey === discardedKey) {
+              teamsStillHoldingKey.add(tid);
+            }
+          }
+        }
+        if (teamsStillHoldingKey.size < activeTeamIds.length) {
+          for (const tid of activeTeamIds) {
+            for (const w of getTeamWordList(round, tid)) {
+              if (w.autoConfirmedMatch && w.normalizedKey === discardedKey) {
+                w.status = 'PENDING';
+                w.autoConfirmedMatch = false;
+              }
+            }
+          }
+        }
+      }
     }
   } else {
     if (params.action !== 'same' && params.action !== 'different') {

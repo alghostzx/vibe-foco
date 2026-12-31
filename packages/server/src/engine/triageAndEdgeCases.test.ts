@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ImageAsset } from '@vibe-foco/shared';
 import {
+  addRoomTeam,
   beginPlaying,
   createInitialRoomState,
   endGracePeriod,
@@ -243,5 +244,50 @@ describe('gameEngine — Lobby Admin Actions & Final Touch Edge Cases', () => {
     });
     expect(res.removedAsDuplicate).toBe(true);
     expect(room.currentRound?.wordsA).toHaveLength(1);
+  });
+
+  it('reverts stale autoConfirmedMatch on other teams if SAME_TEAM triage discards an auto-confirmed word, and deduplicates 3-team CROSS_TEAM pairs', () => {
+    const { room, host, p2 } = createActiveRoundWithLetter('R');
+    // Both teams submit 'roda' (auto-confirmed), AND Team A also submits 'rodas' (PENDING)
+    submitWord(room, host.id, 'roda', 500, 2300);
+    submitWord(room, host.id, 'rodas', 500, 2350);
+    const wB = submitWord(room, p2.id, 'roda', 500, 2400);
+
+    enterGracePeriod(room, 5000, 2500);
+    endGracePeriod(room, 7500);
+
+    // Stage 1A: SAME_TEAM ('roda', 'rodas') -> Host picks keep_second ('rodas'), discarding 'roda' on Team A!
+    expect(room.phase).toBe('TRIAGE');
+    const pair1A = room.currentRound!.triagePairs![0]!;
+    expect(pair1A.kind).toBe('SAME_TEAM');
+    resolveTriagePair(room, host.id, { pairId: pair1A.id, action: 'keep_second' }, 7600);
+
+    // Team B's 'roda' MUST have been reverted from autoConfirmedMatch=true back to PENDING
+    // so Stage 1B can compare Team A's 'rodas' vs Team B's 'roda'!
+    expect(wB.autoConfirmedMatch).toBe(false);
+    expect(wB.status).toBe('PENDING');
+    expect(room.phase).toBe('TRIAGE');
+    expect(room.currentRound!.triagePairs![0]!.kind).toBe('CROSS_TEAM');
+
+    // Now test 3-team CROSS_TEAM deduplication: A & C have 'roda', B has 'rodas' -> ONLY 1 cross-team pair!
+    const room3 = createInitialRoomState('TR3DED', IMAGES, 1000);
+    const h3 = joinNewDevice(room3, { iconId: 'fox', playerNames: ['Alice'], teamId: 'A' }, 12, 1000).device;
+    const b3 = joinNewDevice(room3, { iconId: 'robot', playerNames: ['Bruno'], teamId: 'B' }, 12, 1001).device;
+    addRoomTeam(room3, h3.id, 1002);
+    const c3 = joinNewDevice(room3, { iconId: 'cat', playerNames: ['Carla'], teamId: 'C' }, 12, 1003).device;
+
+    startMatch(room3, h3.id, VALID_IDS, 2000);
+    pickRoundLetter(room3, h3.id, 'manual', 'R', 2001);
+    startCountdown(room3, h3.id, 3000, 2002);
+    beginPlaying(room3, 5000);
+    submitWord(room3, h3.id, 'roda', 500, 5100);
+    submitWord(room3, c3.id, 'roda', 500, 5200);
+    submitWord(room3, b3.id, 'rodas', 500, 5300);
+    enterGracePeriod(room3, 5000, 6000);
+    endGracePeriod(room3, 11_000);
+
+    expect(room3.phase).toBe('TRIAGE');
+    expect(room3.currentRound!.triagePairs).toHaveLength(1);
+    expect(room3.currentRound!.triagePairs![0]!.kind).toBe('CROSS_TEAM');
   });
 });

@@ -672,4 +672,38 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
     expect(wordA.status).toBe('BLOCKED');
     expect(wordB.status).toBe('BLOCKED');
   });
+
+  it('merges cross-team pending slot & scrubs newly-excluded author vote when Host live-corrects into another team word', () => {
+    const room = createInitialRoomState('VOTEMR', IMAGES, 1000);
+    const host = joinNewDevice(room, { iconId: 'fox', playerNames: ['Alice'], teamId: 'A' }, 12, 1000).device;
+    const pB = joinNewDevice(room, { iconId: 'robot', playerNames: ['Bruno'], teamId: 'B' }, 12, 1001).device;
+    addRoomTeam(room, host.id, 1002);
+    const pC = joinNewDevice(room, { iconId: 'cat', playerNames: ['Carla'], teamId: 'C' }, 12, 1003).device;
+
+    room.settings.votingModeEnabled = true;
+    advanceToPlaying(room, host.id, 'E');
+
+    // Use two non-similar words so Stage 1B doesn't merge them first, then Host live-corrects one into the other
+    submitWord(room, host.id, 'esfinge', 700, 6000);
+    submitWord(room, pB.id, 'escada', 700, 6100);
+    enterGracePeriod(room, 5000, 10_000);
+    endGracePeriod(room, 15_000);
+
+    const voting = room.currentRound!.voting!;
+    expect(voting.queueWordIds).toHaveLength(2);
+    const firstId = voting.queueWordIds[0]!;
+    const firstIsA = room.currentRound!.wordsByTeam!.A![0]!.id === firstId;
+    const otherVoter = firstIsA ? pB : host;
+    const targetText = firstIsA ? 'escada' : 'esfinge';
+
+    // Other team's author initially votes on the first word before correction
+    castWordVote(room, otherVoter.id, { wordId: firstId, choice: 'reject' }, 16_000, TIMING);
+    expect(voting.votes[otherVoter.id]).toBe('reject');
+
+    // Host live-corrects first word into the other team's pending word -> merges slots & scrubs otherVoter's vote!
+    correctCurrentVotingWord(room, host.id, { wordId: firstId, correctedText: targetText }, 16_500);
+    expect(voting.queueWordIds).toHaveLength(1);
+    expect(voting.eligibleVoterIds).toEqual([pC.id]);
+    expect(voting.votes[otherVoter.id]).toBeUndefined();
+  });
 });
