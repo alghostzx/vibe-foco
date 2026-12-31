@@ -138,7 +138,7 @@ test.describe('Vibe-Foco End-to-End Party Flow', () => {
       await host.getByTestId('btn-start-scoring').click();
 
       await expect(tv.getByTestId('tv-scoring-screen')).toBeVisible();
-      await expect(tv.getByText(/Anuladas por antimatéria/i)).toBeVisible();
+      await expect(tv.getByText(/Palavras em colisão \(0 pt\)/i)).toBeVisible();
 
       // 10. Advance to Inter-round -> End Match -> Game Over MVPs -> Restart to Lobby
       await host.getByTestId('btn-finish-scoring').click();

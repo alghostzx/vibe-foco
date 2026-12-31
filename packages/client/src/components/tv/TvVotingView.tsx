@@ -88,13 +88,16 @@ export const TvVotingView: React.FC<TvVotingViewProps> = ({
         </div>
       </header>
 
-      {/* Main Split: Large Image with Pin Overlay + Anonymous Voting Panel */}
-      <div className={`flex-1 min-h-0 flex gap-4 ${isStacked ? 'flex-col' : 'flex-row'}`}>
-        {/* Left: Proof Image + Anonymous Pins Overlay */}
+      {/* Main Split: Full-Height 4:3 Image with Pin Overlay + Anonymous Voting Column */}
+      <div className={`flex-1 min-h-0 flex gap-3.5 ${isStacked ? 'flex-col' : 'flex-row'}`}>
+        {/* Left: Proof Image + Anonymous Pins Overlay (matches full-height TvReview geometry) */}
         <div
-          style={{ containerType: 'size' }}
+          style={{
+            containerType: 'size',
+            ...(isStacked ? {} : { aspectRatio: String(imageAspect) }),
+          }}
           className={`flex items-center justify-center min-h-0 min-w-0 ${
-            isStacked ? 'h-[42%] w-full shrink-0' : 'w-[56%] xl:w-[58%] h-full shrink-0'
+            isStacked ? 'h-[42%] w-full shrink-0' : 'h-full max-w-[68%] shrink-0'
           }`}
         >
           <div
@@ -323,28 +326,28 @@ export const TvVotingView: React.FC<TvVotingViewProps> = ({
           </motion.div>
 
           {/* Anonymous Already-Decided Queue */}
-          <div className="flex-1 min-h-0 rounded-3xl bg-plum-950/55 border border-white/10 p-3.5 flex flex-col gap-2 overflow-hidden">
-            <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-cream/65 shrink-0">
+          <div className="flex-1 min-h-0 rounded-2xl bg-plum-950/55 border border-white/10 p-2.5 flex flex-col gap-1.5 overflow-hidden">
+            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-cream/65 shrink-0 px-0.5">
               <span>Já julgadas nesta rodada</span>
               <span>{voting.decidedWords.length}</span>
             </div>
-            <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
+            <div className="flex-1 overflow-y-auto space-y-1 pr-0.5">
               {voting.decidedWords.length === 0 ? (
-                <div className="text-center text-cream/45 text-xs xl:text-sm font-semibold py-6">
+                <div className="text-center text-cream/45 text-xs font-semibold py-4">
                   As palavras julgadas aparecerão aqui (equipes só serão reveladas no placar!).
                 </div>
               ) : (
                 [...voting.decidedWords].reverse().map((item) => (
                   <div
                     key={item.id}
-                    className={`rounded-xl px-3 py-2 flex items-center justify-between gap-2 border ${
+                    className={`rounded-xl px-2.5 py-1 flex items-center justify-between gap-2 border ${
                       item.status === 'BLOCKED'
                         ? 'bg-red-950/35 border-red-400/30 opacity-70'
                         : 'bg-plum-900/60 border-white/10'
                     }`}
                   >
                     <span
-                      className={`font-display font-bold text-sm xl:text-base truncate ${
+                      className={`font-display font-bold text-xs xl:text-sm truncate ${
                         item.status === 'BLOCKED' ? 'line-through text-red-200/80' : 'text-cream'
                       }`}
                     >
@@ -353,23 +356,23 @@ export const TvVotingView: React.FC<TvVotingViewProps> = ({
                     {item.status === 'BLOCKED' ? (
                       <span
                         aria-label="Reprovada"
-                        className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-red-500/25 border border-red-400 text-red-200 shrink-0"
+                        className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-red-500/25 border border-red-400 text-red-200 shrink-0"
                       >
-                        <X className="w-3.5 h-3.5 stroke-[3]" />
+                        <X className="w-3 h-3 stroke-[3]" />
                       </span>
                     ) : item.status === 'CORRECTED' ? (
                       <span
                         aria-label="Corrigida e Aprovada"
-                        className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-cyan-500/25 border border-cyan-300 text-cyan-100 shrink-0"
+                        className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-cyan-500/25 border border-cyan-300 text-cyan-100 shrink-0"
                       >
-                        <Sparkles className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <Sparkles className="w-3 h-3 stroke-[2.5]" />
                       </span>
                     ) : (
                       <span
                         aria-label="Aprovada"
-                        className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-500/25 border border-emerald-400 text-emerald-200 shrink-0"
+                        className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500/25 border border-emerald-400 text-emerald-200 shrink-0"
                       >
-                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                        <Check className="w-3 h-3 stroke-[3]" />
                       </span>
                     )}
                   </div>

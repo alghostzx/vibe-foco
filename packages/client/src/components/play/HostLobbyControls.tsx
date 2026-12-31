@@ -41,10 +41,12 @@ import {
   TEAM_COLORS,
   TV_IMAGE_QUALITY_OPTIONS,
   validateVotingModeEligibility,
+  WORD_SCORING_MODE_OPTIONS,
   type ClientRoomSnapshot,
   type MatchScoringMode,
   type TeamId,
   type TvImageQuality,
+  type WordScoringMode,
 } from '@vibe-foco/shared';
 import { SheriffBadge } from '../common/BrandLogo.js';
 import { LetterPoolPicker } from '../common/LetterPoolPicker.js';
@@ -96,6 +98,7 @@ interface HostLobbyControlsProps {
     houseRulesText?: string;
     tvImageQuality?: TvImageQuality;
     scoringMode?: MatchScoringMode;
+    wordScoringMode?: WordScoringMode;
     tvPerformanceMode?: boolean;
     votingModeEnabled?: boolean;
     whereIsThreshold?: number;
@@ -545,6 +548,44 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
               {
                 MATCH_SCORING_MODE_OPTIONS.find(
                   (o) => o.id === (snapshot.settings.scoringMode ?? 'total_points'),
+                )?.hint
+              }
+            </p>
+          </div>
+
+          {/* Per-word scoring rule (1x0 standard vs 5x1 Focus Classic) */}
+          <div className="space-y-2 pt-1 border-t border-white/10">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-cream">
+              <Trophy className="w-4 h-4 text-brand-teal shrink-0" />
+              Pontuação por palavra
+            </div>
+            <div
+              data-testid="word-scoring-mode-selector"
+              className="grid grid-cols-2 gap-2"
+            >
+              {WORD_SCORING_MODE_OPTIONS.map((opt) => {
+                const active = (snapshot.settings.wordScoringMode ?? 'standard_1_0') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`btn-word-scoring-mode-${opt.id}`}
+                    onClick={() => onUpdateSettings({ wordScoringMode: opt.id })}
+                    className={`cursor-pointer rounded-xl py-2.5 px-2 font-display font-bold text-xs transition ${
+                      active
+                        ? 'bg-brand-teal text-white'
+                        : 'bg-plum-950/70 text-cream/75 border border-white/10 hover:border-white/25'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] font-semibold text-cream/65">
+              {
+                WORD_SCORING_MODE_OPTIONS.find(
+                  (o) => o.id === (snapshot.settings.wordScoringMode ?? 'standard_1_0'),
                 )?.hint
               }
             </p>

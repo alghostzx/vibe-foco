@@ -280,14 +280,16 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     const existingRoom = mgr1.createRoom();
     expect(existingRoom.settings.roundDurationSeconds).toBe(120);
     expect(existingRoom.settings.scoringMode).toBe('total_points');
+    expect(existingRoom.settings.wordScoringMode).toBe('standard_1_0');
     expect(existingRoom.settings.showRulesReminder).toBe(true);
 
-    // Update global defaults (including Collective Voting Mode defaults)
+    // Update global defaults (including Focus Classic 5x1 and Collective Voting Mode defaults)
     const updated = mgr1.updateDefaultRoomSettings({
       houseRulesText: 'Regra da casa 1\nRegra da casa 2',
       showRulesReminder: false,
       roundDurationSeconds: 90,
       scoringMode: 'round_wins',
+      wordScoringMode: 'classic_5_1',
       votingModeEnabled: true,
       whereIsThreshold: 3,
       showTeamWordsInVotingMode: true,
@@ -295,6 +297,7 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     });
     expect(updated.roundDurationSeconds).toBe(90);
     expect(updated.scoringMode).toBe('round_wins');
+    expect(updated.wordScoringMode).toBe('classic_5_1');
     expect(updated.showRulesReminder).toBe(false);
     expect(updated.votingModeEnabled).toBe(true);
     expect(updated.whereIsThreshold).toBe(3);
@@ -304,6 +307,7 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     // Existing room is NOT modified
     expect(existingRoom.settings.roundDurationSeconds).toBe(120);
     expect(existingRoom.settings.scoringMode).toBe('total_points');
+    expect(existingRoom.settings.wordScoringMode).toBe('standard_1_0');
     expect(existingRoom.settings.showRulesReminder).toBe(true);
     expect(existingRoom.settings.votingModeEnabled).toBe(false);
     expect(existingRoom.settings.allowedLetters).toHaveLength(23);
@@ -315,6 +319,7 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     expect(newRoom.settings.showRulesReminder).toBe(false);
     expect(newRoom.settings.roundDurationSeconds).toBe(90);
     expect(newRoom.settings.scoringMode).toBe('round_wins');
+    expect(newRoom.settings.wordScoringMode).toBe('classic_5_1');
     expect(newRoom.settings.votingModeEnabled).toBe(true);
     expect(newRoom.settings.whereIsThreshold).toBe(3);
     expect(newRoom.settings.showTeamWordsInVotingMode).toBe(true);
@@ -333,6 +338,7 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     expect(postRestartRoom.settings.houseRulesText).toBe('Regra da casa 1\nRegra da casa 2');
     expect(postRestartRoom.settings.roundDurationSeconds).toBe(90);
     expect(postRestartRoom.settings.scoringMode).toBe('round_wins');
+    expect(postRestartRoom.settings.wordScoringMode).toBe('classic_5_1');
     expect(postRestartRoom.settings.votingModeEnabled).toBe(true);
     expect(postRestartRoom.settings.whereIsThreshold).toBe(3);
     expect(postRestartRoom.settings.showTeamWordsInVotingMode).toBe(true);
@@ -342,6 +348,7 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     const reset = mgr2.resetDefaultRoomSettings();
     expect(reset.roundDurationSeconds).toBe(120);
     expect(reset.scoringMode).toBe('total_points');
+    expect(reset.wordScoringMode).toBe('standard_1_0');
     expect(reset.showRulesReminder).toBe(true);
     expect(reset.votingModeEnabled).toBe(false);
     expect(reset.whereIsThreshold).toBe(2);

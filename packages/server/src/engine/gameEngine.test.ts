@@ -559,4 +559,54 @@ describe('gameEngine — Review, Corrections, Final Touches, Antimatter Scoring 
     );
     expect(room.settings.houseRulesText).toBe('Vale gíria regional\nSem plural');
   });
+
+  it('scores Focus Classic 5x1 mode (+5 unique, +1 collision) across round points, round MVPs, and match MVPs', () => {
+    const room = createInitialRoomState('CLS510', MOCK_IMAGES, 1000);
+    const { device: host } = joinNewDevice(room, { iconId: 'fox', playerNames: ['Alice'], teamId: 'A' }, 12, 1001);
+    const { device: pB } = joinNewDevice(room, { iconId: 'robot', playerNames: ['Bruno'], teamId: 'B' }, 12, 1002);
+
+    updateRoomSettings(room, host.id, { wordScoringMode: 'classic_5_1' }, VALID_IMG_IDS, 1003);
+    expect(room.settings.wordScoringMode).toBe('classic_5_1');
+
+    startMatch(room, host.id, VALID_IMG_IDS, 2000);
+    pickRoundLetter(room, host.id, 'manual', 'B', 2001);
+    startCountdown(room, host.id, 3000, 2002);
+    beginPlaying(room, 5000);
+
+    // Team A: 1 unique ('bicicleta') + 1 collided ('bola') -> 5 + 1 = 6 pts
+    submitWord(room, host.id, 'bicicleta', 800, 6000);
+    submitWord(room, host.id, 'bola', 600, 6500);
+    // Team B: 1 collided ('bola') -> 1 pt
+    submitWord(room, pB.id, 'bola', 700, 7000);
+
+    enterGracePeriod(room, 5000, 8000);
+    endGracePeriod(room, 13_000);
+
+    // 'bola' is auto-confirmed by exact cross-team collision; only 'bicicleta' needs manual approval
+    expect(room.phase).toBe('REVIEW');
+    reviewCurrentWord(room, host.id, { wordId: room.currentRound!.wordsA[0]!.id, action: 'approve' });
+    expect(room.phase).toBe('FINAL_TOUCHES');
+
+    const scoring = startScoring(room, host.id, 20_000);
+    expect(scoring.wordScoringMode).toBe('classic_5_1');
+    expect(scoring.uniqueWordPoints).toBe(5);
+    expect(scoring.collisionWordPoints).toBe(1);
+    expect(scoring.annihilatedPairs).toHaveLength(1);
+    expect(scoring.uniqueWordsA).toHaveLength(1);
+    expect(scoring.uniqueWordsB).toHaveLength(0);
+    expect(scoring.roundPointsA).toBe(6);
+    expect(scoring.roundPointsB).toBe(1);
+    expect(scoring.roundMvpA?.scoredCount).toBe(6);
+    expect(scoring.roundMvpB?.scoredCount).toBe(1);
+
+    finishScoring(room, 25_000);
+    expect(room.teams.A.score).toBe(6);
+    expect(room.teams.B.score).toBe(1);
+
+    const mvp = endMatch(room, host.id, 30_000);
+    expect(mvp.mostScored[0]?.deviceId).toBe(host.id);
+    expect(mvp.mostScored[0]?.totalScored).toBe(6);
+    const brunoStats = mvp.allDevices.find((d) => d.deviceId === pB.id);
+    expect(brunoStats?.totalScored).toBe(1);
+  });
 });

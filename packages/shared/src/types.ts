@@ -52,6 +52,7 @@ export type ImageVariant = 'thumb' | 'eco' | 'hd' | 'uhd' | 'original';
 export type TvImageQuality = 'auto' | 'eco' | 'hd' | 'uhd' | 'original';
 
 export type MatchScoringMode = 'total_points' | 'round_wins';
+export type WordScoringMode = 'standard_1_0' | 'classic_5_1';
 
 export interface ImageAsset {
   id: string;
@@ -295,6 +296,9 @@ export interface ScoringBreakdown {
   roundPointsB: number;
   roundMvpA: { deviceId: string; scoredCount: number } | null;
   roundMvpB: { deviceId: string; scoredCount: number } | null;
+  wordScoringMode?: WordScoringMode;
+  uniqueWordPoints?: number;
+  collisionWordPoints?: number;
 }
 
 export interface RoundHistoryEntry {
@@ -338,6 +342,8 @@ export interface RoomSettings {
   houseRulesText?: string;
   tvImageQuality?: TvImageQuality;
   scoringMode?: MatchScoringMode;
+  /** Per-word scoring rule: standard 1x0 (unique=1, collision=0) or classic Focus 5x1 (unique=5, collision=1) */
+  wordScoringMode?: WordScoringMode;
   /** Explicit host override for TV Performance Mode (undefined = auto-detect Smart TV) */
   tvPerformanceMode?: boolean;
   /** Opt-in collective voting mode replacing single-host REVIEW approval */
@@ -356,6 +362,7 @@ export interface DefaultRoomSettings {
   showRulesReminder: boolean;
   roundDurationSeconds: number;
   scoringMode: MatchScoringMode;
+  wordScoringMode: WordScoringMode;
   votingModeEnabled: boolean;
   whereIsThreshold: number;
   showTeamWordsInVotingMode: boolean;

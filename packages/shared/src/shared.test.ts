@@ -12,6 +12,7 @@ import {
   getDeviceIcon,
   getReviewEmote,
   getTeamColor,
+  getWordScoringWeights,
   groupImagesByCollection,
   JoinRoomPayloadSchema,
   LOOSE_IMAGES_COLLECTION_ID,
@@ -167,6 +168,16 @@ describe('@vibe-foco/shared — Collections, Constants & Event Schemas', () => {
     expect(UpdateSettingsPayloadSchema.safeParse({ scoringMode: 'total_points' }).success).toBe(true);
     expect(UpdateSettingsPayloadSchema.safeParse({ scoringMode: 'round_wins' }).success).toBe(true);
     expect(UpdateSettingsPayloadSchema.safeParse({ scoringMode: 'invalid_mode' }).success).toBe(false);
+    expect(UpdateSettingsPayloadSchema.safeParse({ wordScoringMode: 'standard_1_0' }).success).toBe(true);
+    expect(UpdateSettingsPayloadSchema.safeParse({ wordScoringMode: 'classic_5_1' }).success).toBe(true);
+    expect(UpdateSettingsPayloadSchema.safeParse({ wordScoringMode: 'invalid_word_mode' }).success).toBe(false);
+    expect(getWordScoringWeights('standard_1_0')).toEqual({ uniquePoints: 1, collisionPoints: 0 });
+    expect(getWordScoringWeights('classic_5_1')).toEqual({ uniquePoints: 5, collisionPoints: 1 });
+    expect(getWordScoringWeights(undefined)).toEqual({ uniquePoints: 1, collisionPoints: 0 });
+    expect(sanitizeDefaultRoomSettings({ wordScoringMode: 'classic_5_1' }).wordScoringMode).toBe(
+      'classic_5_1',
+    );
+    expect(FACTORY_DEFAULT_ROOM_SETTINGS.wordScoringMode).toBe('standard_1_0');
     expect(UpdateSettingsPayloadSchema.safeParse({ houseRulesText: 'Vale gíria\nSem diminutivo' }).success).toBe(true);
     expect(
       UpdateSettingsPayloadSchema.safeParse({

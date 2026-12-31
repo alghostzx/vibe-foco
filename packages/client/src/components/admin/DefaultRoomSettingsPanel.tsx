@@ -22,6 +22,7 @@ import {
   parseHouseRulesLines,
   ROUND_DURATION_PRESETS,
   sanitizeAllowedLetters,
+  WORD_SCORING_MODE_OPTIONS,
   type DefaultRoomSettings,
 } from '@vibe-foco/shared';
 import { LetterPoolPicker } from '../common/LetterPoolPicker.js';
@@ -60,6 +61,7 @@ export const DefaultRoomSettingsPanel: React.FC<DefaultRoomSettingsPanelProps> =
       draft.showRulesReminder !== defaults.showRulesReminder ||
       draft.roundDurationSeconds !== defaults.roundDurationSeconds ||
       draft.scoringMode !== defaults.scoringMode ||
+      (draft.wordScoringMode ?? 'standard_1_0') !== (defaults.wordScoringMode ?? 'standard_1_0') ||
       draft.votingModeEnabled !== defaults.votingModeEnabled ||
       draft.whereIsThreshold !== defaults.whereIsThreshold ||
       draft.showTeamWordsInVotingMode !== defaults.showTeamWordsInVotingMode ||
@@ -73,6 +75,8 @@ export const DefaultRoomSettingsPanel: React.FC<DefaultRoomSettingsPanelProps> =
       draft.showRulesReminder === factoryDefaults.showRulesReminder &&
       draft.roundDurationSeconds === factoryDefaults.roundDurationSeconds &&
       draft.scoringMode === factoryDefaults.scoringMode &&
+      (draft.wordScoringMode ?? 'standard_1_0') ===
+        (factoryDefaults.wordScoringMode ?? 'standard_1_0') &&
       draft.votingModeEnabled === factoryDefaults.votingModeEnabled &&
       draft.whereIsThreshold === factoryDefaults.whereIsThreshold &&
       draft.showTeamWordsInVotingMode === factoryDefaults.showTeamWordsInVotingMode &&
@@ -311,6 +315,40 @@ export const DefaultRoomSettingsPanel: React.FC<DefaultRoomSettingsPanelProps> =
               </div>
               <p className="text-[11px] font-semibold text-cream/65">
                 {MATCH_SCORING_MODE_OPTIONS.find((o) => o.id === draft.scoringMode)?.hint}
+              </p>
+            </div>
+
+            <div className="space-y-2 pt-3 border-t border-white/10">
+              <div className="flex items-center gap-2 text-xs font-bold text-cream">
+                <Trophy className="w-4 h-4 text-brand-teal" />
+                Pontuação por palavra padrão
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {WORD_SCORING_MODE_OPTIONS.map((opt) => {
+                  const active = (draft.wordScoringMode ?? 'standard_1_0') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`admin-default-word-scoring-${opt.id}`}
+                      onClick={() => setDraft((prev) => ({ ...prev, wordScoringMode: opt.id }))}
+                      className={`cursor-pointer rounded-xl py-2.5 px-3 font-display font-bold text-xs transition ${
+                        active
+                          ? 'bg-brand-teal text-white'
+                          : 'bg-plum-950/80 text-cream/75 border border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] font-semibold text-cream/65">
+                {
+                  WORD_SCORING_MODE_OPTIONS.find(
+                    (o) => o.id === (draft.wordScoringMode ?? 'standard_1_0'),
+                  )?.hint
+                }
               </p>
             </div>
 

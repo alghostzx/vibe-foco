@@ -73,6 +73,7 @@ export const UpdateSettingsPayloadSchema = z.object({
   houseRulesText: z.string().max(MAX_HOUSE_RULES_LENGTH).optional(),
   tvImageQuality: z.enum(['auto', 'eco', 'hd', 'uhd', 'original']).optional(),
   scoringMode: z.enum(['total_points', 'round_wins']).optional(),
+  wordScoringMode: z.enum(['standard_1_0', 'classic_5_1']).optional(),
   tvPerformanceMode: z.boolean().optional(),
   votingModeEnabled: z.boolean().optional(),
   whereIsThreshold: z

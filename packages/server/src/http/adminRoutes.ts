@@ -79,6 +79,7 @@ const DefaultRoomSettingsSchema = z.object({
     .max(MAX_ROUND_SECONDS)
     .optional(),
   scoringMode: z.enum(['total_points', 'round_wins']).optional(),
+  wordScoringMode: z.enum(['standard_1_0', 'classic_5_1']).optional(),
   votingModeEnabled: z.boolean().optional(),
   whereIsThreshold: z.coerce
     .number()

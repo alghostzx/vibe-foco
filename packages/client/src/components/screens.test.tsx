@@ -148,7 +148,7 @@ describe('TV Screens', () => {
     expect(screen.getByTestId('tv-grace-banner')).toBeInTheDocument();
   });
 
-  it('renders TvScoring antimatter pairs and TvGameOver MVP cards', () => {
+  it('renders TvScoring collision pairs (1x0 and 5x1), TvReview vertical stack expand/contract, and TvGameOver MVP cards', () => {
     const wordA = {
       id: 'w1',
       teamId: 'A' as const,
@@ -163,8 +163,16 @@ describe('TV Screens', () => {
       annihilated: true,
     };
     const wordB = { ...wordA, id: 'w2', teamId: 'B' as const, deviceId: 'dev_2' };
+    const uniqueA = {
+      ...wordA,
+      id: 'w3',
+      originalText: 'bicicleta',
+      displayText: 'bicicleta',
+      normalizedKey: 'bicicleta',
+      annihilated: false,
+    };
 
-    render(
+    const { rerender: rerenderScoring } = render(
       <TvScoring
         snapshot={baseSnapshot({
           phase: 'SCORING',
@@ -200,7 +208,89 @@ describe('TV Screens', () => {
       />,
     );
     expect(screen.getByTestId('tv-scoring-screen')).toBeInTheDocument();
-    expect(screen.getByText(/Anuladas por antimatéria: bola/i)).toBeInTheDocument();
+    expect(screen.getByText(/Palavras em colisão \(0 pt\): bola/i)).toBeInTheDocument();
+
+    // Focus Classic 5x1 scoring shows (+1 pt cada) for collisions and +5 pills for uniques
+    rerenderScoring(
+      <TvScoring
+        snapshot={baseSnapshot({
+          phase: 'SCORING',
+          currentRound: {
+            roundNumber: 1,
+            letter: 'B',
+            imageId: 'img-1',
+            imageUrl: '/api/images/img-1',
+            durationMs: 60_000,
+            remainingMs: 0,
+            phaseEndsAt: null,
+            wordCountA: 2,
+            wordCountB: 1,
+            wordsA: [wordA, uniqueA],
+            wordsB: [wordB],
+            graceSubmittedDeviceIds: [],
+            triagePair: null,
+            triageRemainingCount: 0,
+            reviewCursor: null,
+            scoring: {
+              annihilatedPairs: [{ normalizedKey: 'bola', wordA, wordB }],
+              uniqueWordsA: [uniqueA],
+              uniqueWordsB: [],
+              roundPointsA: 6,
+              roundPointsB: 1,
+              roundMvpA: null,
+              roundMvpB: null,
+              wordScoringMode: 'classic_5_1',
+              uniqueWordPoints: 5,
+              collisionWordPoints: 1,
+            },
+            letterRollNonce: 1,
+            imageRollNonce: 1,
+          },
+        })}
+      />,
+    );
+    expect(screen.getByText(/Palavras em colisão \(\+1 pt cada\): bola/i)).toBeInTheDocument();
+
+    // TvReview vertical stack: active team expands and inactive contracts in REVIEW; equal in FINAL_TOUCHES
+    const reviewRound = {
+      roundNumber: 1,
+      letter: 'B',
+      imageId: 'img-1',
+      imageUrl: '/api/images/img-1',
+      durationMs: 60_000,
+      remainingMs: 0,
+      phaseEndsAt: null,
+      wordCountA: 1,
+      wordCountB: 1,
+      wordsA: [{ ...uniqueA, status: 'PENDING' as const }],
+      wordsB: [{ ...wordB, status: 'PENDING' as const }],
+      graceSubmittedDeviceIds: [],
+      triagePair: null,
+      triageRemainingCount: 0,
+      reviewCursor: { teamOrder: ['A', 'B'] as ['A', 'B'], teamIndex: 0 as const, wordIndex: 0 },
+      scoring: null,
+      letterRollNonce: 1,
+      imageRollNonce: 1,
+    };
+    const { rerender: rerenderReview, unmount: unmountReview } = render(
+      <TvReview snapshot={baseSnapshot({ phase: 'REVIEW', currentRound: reviewRound })} emotes={[]} />,
+    );
+    expect(screen.getByTestId('tv-review-lists-stack')).toBeInTheDocument();
+    expect(screen.getByTestId('tv-review-team-A')).toHaveAttribute('data-team-expanded', 'true');
+    expect(screen.getByTestId('tv-review-team-B')).toHaveAttribute('data-team-expanded', 'false');
+
+    rerenderReview(
+      <TvReview
+        snapshot={baseSnapshot({
+          phase: 'FINAL_TOUCHES',
+          currentRound: { ...reviewRound, reviewCursor: null },
+        })}
+        emotes={[]}
+      />,
+    );
+    expect(screen.getByTestId('tv-review-team-A')).toHaveAttribute('data-team-expanded', 'equal');
+    expect(screen.getByTestId('tv-review-team-B')).toHaveAttribute('data-team-expanded', 'equal');
+    unmountReview();
 
     render(
       <TvGameOver
@@ -1044,6 +1134,7 @@ describe('Mobile Host & Review Controls', () => {
               showRulesReminder: true,
               roundDurationSeconds: 120,
               scoringMode: 'total_points',
+              wordScoringMode: 'standard_1_0',
               votingModeEnabled: false,
               whereIsThreshold: 2,
               showTeamWordsInVotingMode: false,
@@ -1066,6 +1157,7 @@ describe('Mobile Host & Review Controls', () => {
             showRulesReminder: true,
             roundDurationSeconds: 120,
             scoringMode: 'total_points',
+            wordScoringMode: 'standard_1_0',
             votingModeEnabled: false,
             whereIsThreshold: 2,
             showTeamWordsInVotingMode: false,
@@ -1076,6 +1168,7 @@ describe('Mobile Host & Review Controls', () => {
             showRulesReminder: true,
             roundDurationSeconds: 120,
             scoringMode: 'total_points',
+            wordScoringMode: 'standard_1_0',
             votingModeEnabled: false,
             whereIsThreshold: 2,
             showTeamWordsInVotingMode: false,
@@ -1094,6 +1187,7 @@ describe('Mobile Host & Review Controls', () => {
 
       fireEvent.click(screen.getByTestId('admin-default-duration-90'));
       fireEvent.click(screen.getByTestId('admin-default-scoring-round_wins'));
+      fireEvent.click(screen.getByTestId('admin-default-word-scoring-classic_5_1'));
       fireEvent.click(screen.getByTestId('admin-default-voting-mode'));
       fireEvent.click(screen.getByTestId('admin-default-where-is-3'));
       // Exclude disliked letters Z and V in Admin defaults
@@ -1109,6 +1203,7 @@ describe('Mobile Host & Review Controls', () => {
           showRulesReminder: true,
           roundDurationSeconds: 90,
           scoringMode: 'round_wins',
+          wordScoringMode: 'classic_5_1',
           votingModeEnabled: true,
           whereIsThreshold: 3,
           showTeamWordsInVotingMode: false,
@@ -1123,6 +1218,7 @@ describe('Mobile Host & Review Controls', () => {
           showRulesReminder: true,
           roundDurationSeconds: 120,
           scoringMode: 'total_points',
+          wordScoringMode: 'standard_1_0',
           votingModeEnabled: false,
           whereIsThreshold: 2,
           showTeamWordsInVotingMode: false,
@@ -1155,6 +1251,8 @@ describe('Mobile Host & Review Controls', () => {
       />,
     );
     fireEvent.click(screen.getByTestId('host-tab-options'));
+    fireEvent.click(screen.getByTestId('btn-word-scoring-mode-classic_5_1'));
+    expect(onHostUpdateSettings).toHaveBeenCalledWith({ wordScoringMode: 'classic_5_1' });
     fireEvent.click(screen.getByTestId('host-letter-Z'));
     expect(onHostUpdateSettings).toHaveBeenCalledWith({ allowedLetters: ['A'] });
     fireEvent.click(screen.getByTestId('host-preset-easy'));

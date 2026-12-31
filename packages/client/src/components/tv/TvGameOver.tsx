@@ -52,8 +52,8 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({
       fallback.push({
         id: 'match_most_scored',
         emoji: '⭐',
-        title: 'MVP • Mais Pontuadas',
-        subtitle: 'Únicas válidas pós-aniquilação',
+        title: 'MVP • Maior Pontuador',
+        subtitle: 'Pontos válidos somados na partida',
         tone: 'gold',
         metricLabel: `${pts} ${pts === 1 ? 'pt' : 'pts'}`,
         winners: toWinners(mvps.mostScored),

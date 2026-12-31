@@ -200,4 +200,50 @@ describe('Round & Match Awards Engine', () => {
     void pA2;
     void pB1;
   });
+
+  it('keeps Sniper Cirúrgico accuracy <= 100% in Focus Classic 5x1 mode and uses Colisões award copy', () => {
+    const room = createInitialRoomState('AWD510', MOCK_IMAGES, 1000);
+    const host = joinNewDevice(room, { iconId: 'fox', playerNames: ['Alice'], teamId: 'A' }, 10, 1000).device;
+    const pB1 = joinNewDevice(room, { iconId: 'robot', playerNames: ['Bruno'], teamId: 'B' }, 10, 1100).device;
+    const pB2 = joinNewDevice(room, { iconId: 'cat', playerNames: ['Caio'], teamId: 'B' }, 10, 1200).device;
+    room.settings.wordScoringMode = 'classic_5_1';
+
+    startMatch(room, host.id, VALID_IMG_IDS, 2000);
+    pickRoundLetter(room, host.id, 'manual', 'E', 2000);
+    startCountdown(room, host.id, 3000, 2000);
+    beginPlaying(room, 5000);
+
+    // Alice: 3 unique + 2 collided (5 typed) -> 100% valid words, 17 pts in 5x1
+    submitWord(room, host.id, 'elefante', 800, 6000);
+    submitWord(room, host.id, 'escada', 800, 7000);
+    submitWord(room, host.id, 'estrela', 800, 8000);
+    submitWord(room, host.id, 'espelho', 800, 9000);
+    submitWord(room, host.id, 'espada', 800, 10_000);
+
+    // Two distinct rivals collide with Alice so there's no single partner -> triggers Ímã de Colisões!
+    submitWord(room, pB1.id, 'espelho', 800, 11_000);
+    submitWord(room, pB2.id, 'espada', 800, 12_000);
+
+    enterGracePeriod(room, 5000, 13_000);
+    endGracePeriod(room, 18_000);
+
+    while (room.phase === 'REVIEW' && room.currentRound?.reviewCursor) {
+      const cur = room.currentRound.reviewCursor;
+      const list = cur.teamOrder[cur.teamIndex] === 'A' ? room.currentRound.wordsA : room.currentRound.wordsB;
+      reviewCurrentWord(room, host.id, { wordId: list[cur.wordIndex]!.id, action: 'approve' });
+    }
+
+    startScoring(room, host.id, 20_000);
+    finishScoring(room, 25_000);
+
+    const matchStats = endMatch(room, host.id, 30_000);
+    const magnet = (matchStats.awards ?? []).find((a) => a.id === 'match_antimatter_magnet');
+    expect(magnet?.title).toBe('Ímã de Colisões');
+    expect(magnet?.metricLabel).toBe('2 colisões');
+
+    const sniper = (matchStats.awards ?? []).find((a) => a.id === 'match_sniper');
+    expect(sniper).toBeDefined();
+    // 3 unique valid words out of 5 typed => 60% acerto (never inflated by 5x1 points!)
+    expect(sniper?.metricLabel).toBe('60% acerto');
+  });
 });

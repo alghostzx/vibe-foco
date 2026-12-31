@@ -53,7 +53,7 @@ export const MAX_HOUSE_RULES_LENGTH = 400;
 export const DEFAULT_HOUSE_RULES_LINES: readonly string[] = [
   'Plural, diminutivo/aumentativo e gírias são combinados entre vocês',
   'Acentos e hífens são normalizados automaticamente',
-  'Palavras iguais nas duas equipes se aniquilam (0 pt)!',
+  'Palavras iguais entre equipes entram em colisão!',
 ] as const;
 
 export const DEFAULT_HOUSE_RULES_TEXT = DEFAULT_HOUSE_RULES_LINES.join('\n');
@@ -89,6 +89,7 @@ export const FACTORY_DEFAULT_ROOM_SETTINGS = {
   showRulesReminder: true,
   roundDurationSeconds: DEFAULT_ROUND_SECONDS,
   scoringMode: 'total_points' as const,
+  wordScoringMode: 'standard_1_0' as const,
   votingModeEnabled: false,
   whereIsThreshold: DEFAULT_WHERE_IS_THRESHOLD,
   showTeamWordsInVotingMode: false,
@@ -101,6 +102,7 @@ export function sanitizeDefaultRoomSettings(
     showRulesReminder?: unknown;
     roundDurationSeconds?: unknown;
     scoringMode?: unknown;
+    wordScoringMode?: unknown;
     votingModeEnabled?: unknown;
     whereIsThreshold?: unknown;
     showTeamWordsInVotingMode?: unknown;
@@ -111,6 +113,7 @@ export function sanitizeDefaultRoomSettings(
   showRulesReminder: boolean;
   roundDurationSeconds: number;
   scoringMode: 'total_points' | 'round_wins';
+  wordScoringMode: 'standard_1_0' | 'classic_5_1';
   votingModeEnabled: boolean;
   whereIsThreshold: number;
   showTeamWordsInVotingMode: boolean;
@@ -138,6 +141,9 @@ export function sanitizeDefaultRoomSettings(
   const scoringMode: 'total_points' | 'round_wins' =
     input?.scoringMode === 'round_wins' ? 'round_wins' : 'total_points';
 
+  const wordScoringMode: 'standard_1_0' | 'classic_5_1' =
+    input?.wordScoringMode === 'classic_5_1' ? 'classic_5_1' : 'standard_1_0';
+
   const votingModeEnabled =
     typeof input?.votingModeEnabled === 'boolean'
       ? input.votingModeEnabled
@@ -164,6 +170,7 @@ export function sanitizeDefaultRoomSettings(
     showRulesReminder,
     roundDurationSeconds,
     scoringMode,
+    wordScoringMode,
     votingModeEnabled,
     whereIsThreshold,
     showTeamWordsInVotingMode,
@@ -816,7 +823,7 @@ export const MATCH_SCORING_MODE_OPTIONS: readonly MatchScoringModeOption[] = [
     id: 'total_points',
     label: 'Pontos Acumulados',
     shortLabel: 'Pontos',
-    hint: 'O placar soma todos os pontos únicos feitos em cada rodada',
+    hint: 'O placar soma todos os pontos feitos em cada rodada',
   },
   {
     id: 'round_wins',
@@ -825,6 +832,38 @@ export const MATCH_SCORING_MODE_OPTIONS: readonly MatchScoringModeOption[] = [
     hint: 'Quem fizer mais pontos na rodada ganha +1 vitória (empate = 0)',
   },
 ] as const;
+
+export interface WordScoringModeOption {
+  id: 'standard_1_0' | 'classic_5_1';
+  label: string;
+  shortLabel: string;
+  hint: string;
+}
+
+export const WORD_SCORING_MODE_OPTIONS: readonly WordScoringModeOption[] = [
+  {
+    id: 'standard_1_0',
+    label: 'Padrão (1 × 0)',
+    shortLabel: '1×0',
+    hint: 'Palavra única vale +1 pt; palavras em colisão valem 0 pt',
+  },
+  {
+    id: 'classic_5_1',
+    label: 'Focus Clássico (5 × 1)',
+    shortLabel: '5×1',
+    hint: 'Palavra única vale +5 pts; palavras em colisão valem +1 pt para cada equipe participante',
+  },
+] as const;
+
+export function getWordScoringWeights(mode?: 'standard_1_0' | 'classic_5_1'): {
+  uniquePoints: number;
+  collisionPoints: number;
+} {
+  if (mode === 'classic_5_1') {
+    return { uniquePoints: 5, collisionPoints: 1 };
+  }
+  return { uniquePoints: 1, collisionPoints: 0 };
+}
 
 export function buildImageVariantUrl(
   baseUrl: string,

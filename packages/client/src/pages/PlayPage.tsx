@@ -654,7 +654,7 @@ export const PlayPage: React.FC = () => {
               Contagem Animada na TV!
             </h1>
             <p className="text-sm text-cream/75 font-semibold">
-              Acompanhe a aniquilação de antimatéria e a soma dos pontos na tela principal.
+              Acompanhe as colisões de palavras e a soma dos pontos na tela principal.
             </p>
             {isHost && (
               <button

@@ -406,7 +406,7 @@ export function computeRoundAwards(
     });
   }
 
-  // 7. Mentes Conectadas (pair) or Ímã de Antimatéria
+  // 7. Mentes Conectadas (pair) or Ímã de Colisões
   const connected = buildConnectedMindsAward(room, [round], 'round');
   if (connected) {
     awards.push(connected);
@@ -416,10 +416,10 @@ export function computeRoundAwards(
       awards.push({
         id: 'round_antimatter_magnet',
         emoji: '💥',
-        title: 'Ímã de Antimatéria',
-        subtitle: 'Mais palavras anuladas com o rival',
+        title: 'Ímã de Colisões',
+        subtitle: 'Mais palavras em colisão com outras equipes',
         tone: 'magenta',
-        metricLabel: `${topAnnihilated.value} ${topAnnihilated.value === 1 ? 'anulada' : 'anuladas'}`,
+        metricLabel: `${topAnnihilated.value} ${topAnnihilated.value === 1 ? 'colisão' : 'colisões'}`,
         winners: topAnnihilated.keys.map((id) => resolveWinner(room, id)),
       });
     }
@@ -473,8 +473,8 @@ export function computeMatchAwards(
     awards.push({
       id: 'match_most_scored',
       emoji: '⭐',
-      title: 'MVP • Mais Pontuadas',
-      subtitle: 'Únicas válidas pós-aniquilação',
+      title: 'MVP • Maior Pontuador',
+      subtitle: 'Pontos válidos somados na partida',
       tone: 'gold',
       metricLabel: `${pts} ${pts === 1 ? 'pt' : 'pts'}`,
       winners: statSummariesToWinners(classic.mostScored),
@@ -589,12 +589,19 @@ export function computeMatchAwards(
     }
   }
 
-  // Sniper Cirúrgico (highest scored/typed %, min 3 typed, >= 60%)
+  // Sniper Cirúrgico (highest unique-scored-words/typed %, min 3 typed, >= 60%)
+  const uniqueScoredWordCounts = new Map<string, number>();
+  for (const w of allWords) {
+    if (isScoredWord(w)) {
+      uniqueScoredWordCounts.set(w.deviceId, (uniqueScoredWordCounts.get(w.deviceId) ?? 0) + 1);
+    }
+  }
   let bestAccuracy = 59;
   let sniperDevices: DeviceStatSummary[] = [];
   for (const dev of classic.allDevices) {
     if (dev.totalTyped < 3) continue;
-    const pct = Math.round((dev.totalScored / dev.totalTyped) * 100);
+    const uniqueCount = uniqueScoredWordCounts.get(dev.deviceId) ?? 0;
+    const pct = Math.min(100, Math.round((uniqueCount / dev.totalTyped) * 100));
     if (pct > bestAccuracy) {
       bestAccuracy = pct;
       sniperDevices = [dev];
@@ -642,16 +649,16 @@ export function computeMatchAwards(
     });
   }
 
-  // Ímã de Antimatéria
+  // Ímã de Colisões
   const topAnnihilated = pickTopMapKeys(annihilatedCounts, 1);
   if (topAnnihilated) {
     awards.push({
       id: 'match_antimatter_magnet',
       emoji: '💥',
-      title: 'Ímã de Antimatéria',
-      subtitle: 'Mais palavras anuladas com o rival',
+      title: 'Ímã de Colisões',
+      subtitle: 'Mais palavras em colisão com outras equipes',
       tone: 'magenta',
-      metricLabel: `${topAnnihilated.value} ${topAnnihilated.value === 1 ? 'anulada' : 'anuladas'}`,
+      metricLabel: `${topAnnihilated.value} ${topAnnihilated.value === 1 ? 'colisão' : 'colisões'}`,
       winners: topAnnihilated.keys.map((id) => resolveWinner(room, id)),
     });
   }

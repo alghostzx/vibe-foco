@@ -5,7 +5,7 @@
   'use strict';
 
   var TV_SESSION_KEY = 'vibe_foco_tv_session_v1';
-  var CLIENT_VERSION = '2.1.0';
+  var CLIENT_VERSION = '2.2.0';
 
   var TEAM_COLORS = {
     teal: { primary: '#0EA5B7', secondary: '#06B6D4', textOnPrimary: '#FFFFFF' },
@@ -957,7 +957,7 @@
 
     var rawRules =
       snap.settings.houseRulesText === undefined
-        ? 'Plural, diminutivo/aumentativo e gírias são combinados entre vocês\nAcentos e hífens são normalizados automaticamente\nPalavras iguais nas duas equipes se aniquilam (0 pt)!'
+        ? 'Plural, diminutivo/aumentativo e gírias são combinados entre vocês\nAcentos e hífens são normalizados automaticamente\nPalavras iguais entre equipes entram em colisão!'
         : String(snap.settings.houseRulesText);
     var ruleParts = rawRules.replace(/\r\n/g, '\n').split('\n');
     var cleanRules = [];
@@ -1405,9 +1405,15 @@
       var team = snap.teams[teamId];
       var col = getColor(team.colorId);
       var words = teamId === 'A' ? r.wordsA : r.wordsB;
+      var hasActiveTeam = Boolean(activeTeam) && !isFinal && !isTriage;
+      var stackCls = hasActiveTeam
+        ? activeTeam === teamId
+          ? ' team-stack-expanded'
+          : ' team-stack-collapsed'
+        : ' team-stack-equal';
       var rows = '';
       if (words.length === 0) {
-        rows = '<p class="muted-text" style="text-align:center;margin-top:2rem;">Nenhuma palavra enviada.</p>';
+        rows = '<p class="muted-text" style="text-align:center;margin-top:0.8rem;font-size:0.8rem;">Nenhuma palavra enviada.</p>';
       } else {
         for (var j = 0; j < words.length; j++) {
           var w = words[j];
@@ -1423,7 +1429,7 @@
           rows +=
             '<div id="word-item-' + escapeHtml(w.id) + '" class="' + rowCls + '">' +
             '<div style="display:flex;align-items:center;min-width:0;">' +
-            (dev ? '<span style="font-size:1.2rem;margin-right:0.45rem;">' + getEmoji(dev.iconId) + '</span>' : '') +
+            (dev ? '<span style="font-size:0.9rem;margin-right:0.35rem;">' + getEmoji(dev.iconId) + '</span>' : '') +
             '<span class="word-text' + (w.status === 'BLOCKED' ? ' word-blocked-text' : '') + '">' +
             escapeHtml(w.displayText) +
             '</span>' +
@@ -1433,10 +1439,10 @@
         }
       }
       return (
-        '<div class="team-card" style="border-color:' + col.primary + ';padding:0.9rem 1rem;">' +
-        '<div class="team-header">' +
-        '<h3 class="title-md">' + escapeHtml(team.name) + '</h3>' +
-        '<span class="team-pill" style="background-color:' + col.primary + ';">' + words.length + '</span>' +
+        '<div class="team-card' + stackCls + '" style="border-color:' + col.primary + ';padding:0.55rem 0.7rem;">' +
+        '<div class="team-header" style="margin-bottom:0.35rem;">' +
+        '<h3 class="title-md" style="font-size:1rem;">' + escapeHtml(team.name) + '</h3>' +
+        '<span class="team-pill" style="background-color:' + col.primary + ';font-size:0.75rem;padding:0.15rem 0.55rem;">' + words.length + '</span>' +
         '</div>' +
         '<div class="word-list-scroll">' + rows + '</div>' +
         '</div>'
@@ -1489,7 +1495,7 @@
           '<h2 class="title-lg gold-text" style="margin-top:0.5rem;">Triagem antes da Votação Anônima</h2>' +
           '<p class="muted-text" style="max-width:28rem;">O Anfitrião está removendo duplicatas sem revelar as equipes. Em seguida começa a votação coletiva!</p>' +
           '</div>'
-        : '<div class="review-lists-grid">' + listHtml('A') + listHtml('B') + '</div>';
+        : '<div class="review-lists-stack">' + listHtml('A') + listHtml('B') + '</div>';
 
     rootEl.innerHTML =
       '<div class="viewport-screen">' +
@@ -1549,6 +1555,17 @@
       return out;
     }
 
+    var colPts =
+      typeof sc.collisionWordPoints === 'number'
+        ? sc.collisionWordPoints
+        : snap.settings && snap.settings.wordScoringMode === 'classic_5_1'
+          ? 1
+          : 0;
+    var clashHeading =
+      colPts > 0
+        ? 'Palavras em colisão (+' + colPts + ' pt cada • ' + sc.annihilatedPairs.length + ')'
+        : 'Palavras em colisão (0 pt • ' + sc.annihilatedPairs.length + ')';
+
     rootEl.innerHTML =
       '<div class="viewport-screen" style="align-items:center;justify-content:space-between;">' +
       '<div style="text-align:center;flex-shrink:0;margin-bottom:0.5rem;">' +
@@ -1557,7 +1574,7 @@
       '</div>' +
       (sc.annihilatedPairs.length > 0
         ? '<div class="card scoring-clashes-box" style="padding:0.5rem 0.9rem;">' +
-          '<div class="muted-text" style="margin:0 0 0.2rem 0;font-size:0.8rem;">Anuladas por antimatéria (' + sc.annihilatedPairs.length + ')</div>' +
+          '<div class="muted-text" style="margin:0 0 0.2rem 0;font-size:0.8rem;">' + clashHeading + '</div>' +
           '<div>' + clashesHtml + '</div></div>'
         : '') +
       '<div class="scoring-grid">' +

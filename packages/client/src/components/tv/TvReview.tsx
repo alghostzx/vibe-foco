@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, X, Sparkles, SlidersHorizontal, Link2, Clock, Scale } from 'lucide-react';
 import {
@@ -36,6 +36,12 @@ export const TvReview: React.FC<TvReviewProps> = ({
   const round = snapshot.currentRound;
   const viewport = useViewportMetrics();
   const wordRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const listScrollRefs = useRef<Record<TeamId, HTMLDivElement | null>>({ A: null, B: null });
+  const [imageAspect, setImageAspect] = useState(4 / 3);
+
+  useEffect(() => {
+    setImageAspect(4 / 3);
+  }, [round?.imageUrl]);
 
   const isTriage = snapshot.phase === 'TRIAGE';
   const isFinalTouches = snapshot.phase === 'FINAL_TOUCHES';
@@ -81,6 +87,38 @@ export const TvReview: React.FC<TvReviewProps> = ({
     }
   }, [scrollTargetId, performanceMode]);
 
+  // In FINAL_TOUCHES, lists split 50/50 vertically -> gently auto-scroll any overflowing list
+  useEffect(() => {
+    if (!isFinalTouches) return;
+    const dirs: Record<TeamId, 1 | -1> = { A: 1, B: 1 };
+    const pauseTicks: Record<TeamId, number> = { A: 12, B: 12 };
+    const interval = window.setInterval(() => {
+      for (const tid of ['A', 'B'] as const) {
+        const el = listScrollRefs.current[tid];
+        if (!el) continue;
+        const maxScroll = el.scrollHeight - el.clientHeight;
+        if (maxScroll <= 4) continue;
+        if (pauseTicks[tid] > 0) {
+          pauseTicks[tid] -= 1;
+          continue;
+        }
+        const next = el.scrollTop + dirs[tid] * 2;
+        if (next >= maxScroll) {
+          el.scrollTop = maxScroll;
+          dirs[tid] = -1;
+          pauseTicks[tid] = 16;
+        } else if (next <= 0) {
+          el.scrollTop = 0;
+          dirs[tid] = 1;
+          pauseTicks[tid] = 16;
+        } else {
+          el.scrollTop = next;
+        }
+      }
+    }, 55);
+    return () => window.clearInterval(interval);
+  }, [isFinalTouches]);
+
   if (!round) return null;
 
   const isStacked = viewport.aspectRatio < 1.15 || viewport.width < 880;
@@ -94,9 +132,9 @@ export const TvReview: React.FC<TvReviewProps> = ({
           aria-label="Auto-confirmada"
           title="Auto-confirmada"
           data-testid={`auto-confirmed-${word.id}`}
-          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-teal-500/25 border border-teal-300 text-teal-100"
+          className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-teal-500/25 border border-teal-300 text-teal-100"
         >
-          <Link2 className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+          <Link2 className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
         </span>
       );
     }
@@ -107,9 +145,9 @@ export const TvReview: React.FC<TvReviewProps> = ({
           aria-label="Aprovada"
           title="Aprovada"
           data-testid={`status-approved-${word.id}`}
-          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-emerald-500/25 border border-emerald-400 text-emerald-200"
+          className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-500/25 border border-emerald-400 text-emerald-200"
         >
-          <Check className="w-4 h-4 stroke-[3]" aria-hidden="true" />
+          <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
         </span>
       );
     }
@@ -120,9 +158,9 @@ export const TvReview: React.FC<TvReviewProps> = ({
           aria-label="Bloqueada"
           title="Bloqueada"
           data-testid={`status-blocked-${word.id}`}
-          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-red-500/25 border border-red-400 text-red-200"
+          className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-red-500/25 border border-red-400 text-red-200"
         >
-          <X className="w-4 h-4 stroke-[3]" aria-hidden="true" />
+          <X className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
         </span>
       );
     }
@@ -133,9 +171,9 @@ export const TvReview: React.FC<TvReviewProps> = ({
           aria-label="Corrigida e Aprovada"
           title="Corrigida e Aprovada"
           data-testid={`status-corrected-${word.id}`}
-          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-cyan-500/25 border border-cyan-300 text-cyan-100"
+          className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-cyan-500/25 border border-cyan-300 text-cyan-100"
         >
-          <Sparkles className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+          <Sparkles className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
         </span>
       );
     }
@@ -145,9 +183,9 @@ export const TvReview: React.FC<TvReviewProps> = ({
         aria-label="Aguardando"
         title="Aguardando"
         data-testid={`status-pending-${word.id}`}
-        className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/10 border border-white/15 text-cream/55"
+        className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white/10 border border-white/15 text-cream/55"
       >
-        <Clock className="w-4 h-4" aria-hidden="true" />
+        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
       </span>
     );
   };
@@ -156,31 +194,45 @@ export const TvReview: React.FC<TvReviewProps> = ({
     const team = snapshot.teams[teamId];
     const palette = getTeamColor(team.colorId);
     const words = teamId === 'A' ? round.wordsA : round.wordsB;
+    const isActiveTeam = activeTeamId === teamId;
+    const hasActiveTeam = activeTeamId !== null && !isFinalTouches && !isTriage;
+    const flexRatioClass = hasActiveTeam
+      ? isActiveTeam
+        ? 'flex-[7]'
+        : 'flex-[3]'
+      : 'flex-1';
 
     return (
       <div
-        className="rounded-3xl p-3.5 border-2 flex flex-col gap-2.5 min-h-0 min-w-0 overflow-hidden"
+        data-testid={`tv-review-team-${teamId}`}
+        data-team-expanded={hasActiveTeam ? (isActiveTeam ? 'true' : 'false') : 'equal'}
+        className={`${flexRatioClass} rounded-2xl p-2.5 border-2 flex flex-col gap-1.5 min-h-0 min-w-0 overflow-hidden transition-all duration-300 ${
+          hasActiveTeam && isActiveTeam ? 'ring-1 ring-brand-gold/50' : ''
+        }`}
         style={{ backgroundColor: `${palette.primary}18`, borderColor: `${palette.primary}88` }}
       >
-        <div className="flex items-center justify-between gap-2 shrink-0">
-          <h3 className="font-display text-lg xl:text-xl font-bold text-cream truncate">
+        <div className="flex items-center justify-between gap-2 shrink-0 px-0.5">
+          <h3 className="font-display text-sm xl:text-base font-bold text-cream truncate">
             {team.name}
           </h3>
           <span
-            className="rounded-full px-3 py-0.5 text-xs font-bold shrink-0"
+            className="rounded-full px-2.5 py-0.5 text-[11px] font-bold shrink-0"
             style={{ backgroundColor: palette.primary, color: palette.textOnPrimary }}
           >
-            {words.length} {words.length === 1 ? 'palavra' : 'palavras'}
+            {words.length}
           </span>
         </div>
 
         <div
-          className={`flex-1 overflow-y-auto overflow-x-hidden space-y-2 px-1.5 py-1.5 ${
+          ref={(node) => {
+            listScrollRefs.current[teamId] = node;
+          }}
+          className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden space-y-1 px-0.5 py-0.5 ${
             performanceMode ? '' : 'scroll-smooth'
           }`}
         >
           {words.length === 0 ? (
-            <div className="text-center text-cream/50 text-sm py-8 font-semibold">
+            <div className="text-center text-cream/50 text-xs py-3 font-semibold">
               Nenhuma palavra enviada.
             </div>
           ) : (
@@ -191,11 +243,11 @@ export const TvReview: React.FC<TvReviewProps> = ({
                 triageWordB?.id === w.id;
               const dev = deviceMap.get(w.deviceId);
               const icon = dev ? getDeviceIcon(dev.iconId) : null;
-              const rowClass = `rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 border-2 transition ${
+              const rowClass = `rounded-xl px-2.5 py-1 flex items-center justify-between gap-2 border transition ${
                 isCurrent
                   ? performanceMode
                     ? 'bg-brand-gold/25 border-brand-gold'
-                    : 'bg-brand-gold/25 border-brand-gold ring-2 ring-brand-gold/35 shadow-[0_0_16px_rgba(255,209,102,0.22)]'
+                    : 'bg-brand-gold/25 border-brand-gold ring-1 ring-brand-gold/40 shadow-[0_0_12px_rgba(255,209,102,0.22)]'
                   : w.status === 'BLOCKED'
                     ? 'bg-plum-950/40 border-red-500/30 opacity-65'
                     : w.autoConfirmedMatch && w.status === 'APPROVED'
@@ -204,11 +256,11 @@ export const TvReview: React.FC<TvReviewProps> = ({
               }`;
               const rowInner = (
                 <>
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    {icon && <span className="text-lg shrink-0">{icon.emoji}</span>}
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    {icon && <span className="text-sm leading-none shrink-0">{icon.emoji}</span>}
                     <AutoFitWord
                       text={w.displayText}
-                      className={`font-display text-base xl:text-lg font-bold ${
+                      className={`font-display text-xs xl:text-sm font-bold leading-tight ${
                         w.status === 'BLOCKED' ? 'line-through text-red-200/80' : 'text-cream'
                       }`}
                     />
@@ -371,20 +423,29 @@ export const TvReview: React.FC<TvReviewProps> = ({
         )}
       </header>
 
-      {/* Main Split: Static Proof Image + Public Dual Lists (adapts for TV mirroring) */}
+      {/* Main Split: Full-Height 4:3 Proof Image + Vertically Stacked Team Lists */}
       <div
-        className={`flex-1 min-h-0 flex gap-4 ${isStacked ? 'flex-col' : 'flex-row'}`}
+        className={`flex-1 min-h-0 flex gap-3.5 ${isStacked ? 'flex-col' : 'flex-row'}`}
       >
         <div
           className={`flex items-center justify-center min-h-0 min-w-0 ${
-            isStacked ? 'h-[34%] shrink-0' : 'w-[38%] xl:w-[40%] shrink-0'
+            isStacked ? 'h-[40%] w-full shrink-0' : 'h-full max-w-[68%] shrink-0'
           }`}
         >
-          <div className="max-w-full max-h-full aspect-[4/3] h-full rounded-3xl overflow-hidden border-4 border-white/15 bg-plum-950/90 flex items-center justify-center shadow-xl">
+          <div
+            style={{ aspectRatio: String(imageAspect) }}
+            className="h-full max-h-full max-w-full rounded-3xl overflow-hidden border-4 border-white/15 bg-plum-950/90 flex items-center justify-center shadow-xl"
+          >
             {round.imageUrl && (
               <img
                 src={resolvedImageSrc ?? round.imageUrl}
                 alt="Imagem de conferência"
+                onLoad={(e) => {
+                  const { naturalWidth, naturalHeight } = e.currentTarget;
+                  if (naturalWidth > 0 && naturalHeight > 0) {
+                    setImageAspect(naturalWidth / naturalHeight);
+                  }
+                }}
                 className="w-full h-full object-contain"
                 draggable={false}
               />
@@ -393,18 +454,21 @@ export const TvReview: React.FC<TvReviewProps> = ({
         </div>
 
         {isTriage && isVotingMode ? (
-          <div className="flex-1 rounded-3xl party-card p-8 flex flex-col items-center justify-center text-center gap-3">
+          <div className="flex-1 rounded-3xl party-card p-6 flex flex-col items-center justify-center text-center gap-3 min-w-0">
             <div className="text-5xl">🗳️</div>
-            <h2 className="font-display text-2xl xl:text-3xl font-bold text-brand-gold">
+            <h2 className="font-display text-xl xl:text-2xl font-bold text-brand-gold">
               Triagem antes da Votação Anônima
             </h2>
-            <p className="text-sm xl:text-base text-cream/80 font-semibold max-w-md">
+            <p className="text-xs xl:text-sm text-cream/80 font-semibold max-w-sm">
               O Anfitrião está resolvendo possíveis duplicatas sem revelar de qual equipe é cada
               palavra. Logo em seguida começa a votação coletiva!
             </p>
           </div>
         ) : (
-          <div className="flex-1 grid grid-cols-2 gap-3.5 min-h-0 min-w-0">
+          <div
+            data-testid="tv-review-lists-stack"
+            className="flex-1 flex flex-col gap-2 min-h-0 min-w-0 overflow-hidden"
+          >
             {renderTeamList('A')}
             {renderTeamList('B')}
           </div>

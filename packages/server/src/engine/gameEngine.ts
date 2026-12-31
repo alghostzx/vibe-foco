@@ -2,6 +2,7 @@ import {
   DEFAULT_DRAW_ALPHABET,
   DEFAULT_HOUSE_RULES_TEXT,
   FULL_ALPHABET,
+  getWordScoringWeights,
   groupImagesByCollection,
   MAX_HOUSE_RULES_LENGTH,
   MAX_ROUND_SECONDS,
@@ -34,6 +35,7 @@ import {
   type TriagePair,
   type TvImageQuality,
   type ViewerRole,
+  type WordScoringMode,
 } from '@vibe-foco/shared';
 import {
   findCrossTeamTriagePairs,
@@ -106,6 +108,7 @@ export function createInitialRoomState(
       houseRulesText: resolvedDefaults.houseRulesText,
       tvImageQuality: 'auto',
       scoringMode: resolvedDefaults.scoringMode,
+      wordScoringMode: resolvedDefaults.wordScoringMode,
       votingModeEnabled: resolvedDefaults.votingModeEnabled,
       whereIsThreshold: resolvedDefaults.whereIsThreshold,
       showTeamWordsInVotingMode: resolvedDefaults.showTeamWordsInVotingMode,
@@ -253,6 +256,7 @@ export function updateRoomSettings(
     houseRulesText?: string;
     tvImageQuality?: TvImageQuality;
     scoringMode?: MatchScoringMode;
+    wordScoringMode?: WordScoringMode;
     tvPerformanceMode?: boolean;
     votingModeEnabled?: boolean;
     whereIsThreshold?: number;
@@ -297,6 +301,9 @@ export function updateRoomSettings(
   }
   if (patch.scoringMode !== undefined) {
     room.settings.scoringMode = patch.scoringMode;
+  }
+  if (patch.wordScoringMode !== undefined) {
+    room.settings.wordScoringMode = patch.wordScoringMode;
   }
   if (patch.tvPerformanceMode !== undefined) {
     room.settings.tvPerformanceMode = patch.tvPerformanceMode;
@@ -1108,14 +1115,22 @@ export function finalTouchWord(
 
 function computeRoundTeamMvp(
   uniqueWords: SubmittedWord[],
+  collidedWords: SubmittedWord[],
+  uniquePoints: number,
+  collisionPoints: number,
 ): { deviceId: string; scoredCount: number } | null {
   const counts = new Map<string, number>();
   for (const w of uniqueWords) {
-    counts.set(w.deviceId, (counts.get(w.deviceId) ?? 0) + 1);
+    counts.set(w.deviceId, (counts.get(w.deviceId) ?? 0) + uniquePoints);
+  }
+  if (collisionPoints > 0) {
+    for (const w of collidedWords) {
+      counts.set(w.deviceId, (counts.get(w.deviceId) ?? 0) + collisionPoints);
+    }
   }
   let best: { deviceId: string; scoredCount: number } | null = null;
   for (const [deviceId, scoredCount] of counts.entries()) {
-    if (!best || scoredCount > best.scoredCount) {
+    if (scoredCount > 0 && (!best || scoredCount > best.scoredCount)) {
       best = { deviceId, scoredCount };
     }
   }
@@ -1125,6 +1140,7 @@ function computeRoundTeamMvp(
 export function computeScoringBreakdown(
   wordsA: SubmittedWord[],
   wordsB: SubmittedWord[],
+  wordScoringMode: WordScoringMode = 'standard_1_0',
 ): ScoringBreakdown {
   const isValid = (w: SubmittedWord) => w.status === 'APPROVED' || w.status === 'CORRECTED';
   const validA = wordsA.filter(isValid);
@@ -1160,14 +1176,21 @@ export function computeScoringBreakdown(
   for (const w of uniqueWordsA) w.annihilated = false;
   for (const w of uniqueWordsB) w.annihilated = false;
 
+  const { uniquePoints, collisionPoints } = getWordScoringWeights(wordScoringMode);
+  const collidedA = annihilatedPairs.map((p) => p.wordA);
+  const collidedB = annihilatedPairs.map((p) => p.wordB);
+
   return {
     annihilatedPairs,
     uniqueWordsA,
     uniqueWordsB,
-    roundPointsA: uniqueWordsA.length,
-    roundPointsB: uniqueWordsB.length,
-    roundMvpA: computeRoundTeamMvp(uniqueWordsA),
-    roundMvpB: computeRoundTeamMvp(uniqueWordsB),
+    roundPointsA: uniqueWordsA.length * uniquePoints + annihilatedPairs.length * collisionPoints,
+    roundPointsB: uniqueWordsB.length * uniquePoints + annihilatedPairs.length * collisionPoints,
+    roundMvpA: computeRoundTeamMvp(uniqueWordsA, collidedA, uniquePoints, collisionPoints),
+    roundMvpB: computeRoundTeamMvp(uniqueWordsB, collidedB, uniquePoints, collisionPoints),
+    wordScoringMode,
+    uniqueWordPoints: uniquePoints,
+    collisionWordPoints: collisionPoints,
   };
 }
 
@@ -1182,7 +1205,8 @@ export function startScoring(
   }
 
   const round = room.currentRound;
-  const breakdown = computeScoringBreakdown(round.wordsA, round.wordsB);
+  const wordScoringMode = room.settings.wordScoringMode ?? 'standard_1_0';
+  const breakdown = computeScoringBreakdown(round.wordsA, round.wordsB, wordScoringMode);
   round.scoring = breakdown;
 
   const scoringMode = room.settings.scoringMode ?? 'total_points';
@@ -1325,6 +1349,9 @@ export function computeMatchMvpStats(room: ServerRoomState): MatchMvpStats {
   }
 
   for (const round of room.history) {
+    const { uniquePoints, collisionPoints } = getWordScoringWeights(
+      round.scoring.wordScoringMode ?? room.settings.wordScoringMode,
+    );
     for (const word of round.words) {
       let acc = accMap.get(word.deviceId);
       if (!acc) {
@@ -1340,10 +1367,9 @@ export function computeMatchMvpStats(room: ServerRoomState): MatchMvpStats {
         accMap.set(word.deviceId, acc);
       }
       acc.totalTyped += 1;
-      const isValidScored =
-        (word.status === 'APPROVED' || word.status === 'CORRECTED') && !word.annihilated;
-      if (isValidScored) {
-        acc.totalScored += 1;
+      const isValidWord = word.status === 'APPROVED' || word.status === 'CORRECTED';
+      if (isValidWord) {
+        acc.totalScored += word.annihilated ? collisionPoints : uniquePoints;
       }
       const durationSec = Math.max(0.15, word.typingDurationMs / 1000);
       acc.cpsSamples.push(word.charCount / durationSec);
