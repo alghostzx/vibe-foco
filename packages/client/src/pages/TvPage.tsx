@@ -313,7 +313,7 @@ export const TvPage: React.FC = () => {
     <MotionConfig reducedMotion={performanceMode ? 'always' : 'user'}>
       <div
         data-tv-perf-mode={performanceMode ? 'true' : 'false'}
-        className="relative w-full app-min-viewport overflow-x-hidden"
+        className="relative w-full app-viewport overflow-hidden"
       >
         {renderPhase()}
         {autoplayBlocked && (

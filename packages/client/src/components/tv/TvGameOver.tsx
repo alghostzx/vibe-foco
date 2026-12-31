@@ -101,19 +101,19 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({
   return (
     <div
       data-testid="tv-game-over"
-      className="min-h-screen stage-spotlight p-6 xl:p-8 flex flex-col justify-between gap-6"
+      className="app-viewport overflow-hidden stage-spotlight px-5 py-4 xl:px-7 xl:py-5 flex flex-col justify-between gap-3"
     >
       {/* Winner / Tie Banner */}
       <motion.header
         initial={{ scale: 0.85, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        className="text-center space-y-3"
+        className="text-center space-y-1.5 shrink-0"
       >
-        <div className="inline-flex items-center gap-2 rounded-full bg-brand-gold/25 border border-brand-gold px-5 py-1.5 font-display text-lg font-bold text-brand-gold">
-          <Trophy className="w-5 h-5" />
+        <div className="inline-flex items-center gap-2 rounded-full bg-brand-gold/25 border border-brand-gold px-4 py-1 font-display text-sm xl:text-base font-bold text-brand-gold">
+          <Trophy className="w-4 h-4" />
           Fim de Jogo!
         </div>
-        <h1 className="font-display text-5xl xl:text-6xl font-bold text-cream">
+        <h1 className="font-display text-3xl xl:text-5xl font-bold text-cream leading-tight">
           {isTie ? (
             'EMPATE ÉPICO!'
           ) : (
@@ -124,11 +124,13 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({
           )}
         </h1>
 
-        <div className="flex items-center justify-center gap-8 pt-2">
-          <div className="party-card rounded-2xl px-6 py-3">
-            <div className="text-xs font-bold uppercase text-cream/65">{snapshot.teams.A.name}</div>
-            <div className="font-display text-4xl font-bold">{scoreA}</div>
-            <div className="text-[0.6875rem] font-bold uppercase tracking-wider text-cream/60">
+        <div className="flex items-center justify-center gap-6 pt-1">
+          <div className="party-card rounded-2xl px-5 py-2">
+            <div className="text-[0.6875rem] font-bold uppercase text-cream/65">
+              {snapshot.teams.A.name}
+            </div>
+            <div className="font-display text-3xl font-bold leading-tight">{scoreA}</div>
+            <div className="text-[0.625rem] font-bold uppercase tracking-wider text-cream/60">
               {isRoundWins
                 ? scoreA === 1
                   ? 'vitória'
@@ -138,11 +140,13 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({
                   : 'pontos'}
             </div>
           </div>
-          <div className="font-display text-2xl font-bold text-cream/50">×</div>
-          <div className="party-card rounded-2xl px-6 py-3">
-            <div className="text-xs font-bold uppercase text-cream/65">{snapshot.teams.B.name}</div>
-            <div className="font-display text-4xl font-bold">{scoreB}</div>
-            <div className="text-[0.6875rem] font-bold uppercase tracking-wider text-cream/60">
+          <div className="font-display text-xl font-bold text-cream/50">×</div>
+          <div className="party-card rounded-2xl px-5 py-2">
+            <div className="text-[0.6875rem] font-bold uppercase text-cream/65">
+              {snapshot.teams.B.name}
+            </div>
+            <div className="font-display text-3xl font-bold leading-tight">{scoreB}</div>
+            <div className="text-[0.625rem] font-bold uppercase tracking-wider text-cream/60">
               {isRoundWins
                 ? scoreB === 1
                   ? 'vitória'
@@ -168,7 +172,10 @@ export const TvGameOver: React.FC<TvGameOverProps> = ({
         />
       )}
 
-      <footer className="text-center text-sm font-bold text-cream/70">
+      <footer
+        data-testid="tv-game-over-footer"
+        className="text-center text-xs xl:text-sm font-bold text-cream/70 shrink-0"
+      >
         O anfitrião pode clicar em <strong className="text-cream">Reiniciar Sala</strong> no celular para jogar novamente sem ninguém precisar reconectar!
       </footer>
     </div>

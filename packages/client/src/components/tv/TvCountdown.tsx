@@ -31,15 +31,18 @@ export const TvCountdown: React.FC<TvCountdownProps> = ({ snapshot }) => {
   if (!round) return null;
 
   return (
-    <div className="min-h-screen stage-spotlight flex flex-col items-center justify-center gap-8 p-8 text-center">
+    <div
+      data-testid="tv-countdown-screen"
+      className="app-viewport overflow-hidden stage-spotlight flex flex-col items-center justify-center gap-6 p-6 text-center"
+    >
       <div className="space-y-2">
-        <div className="text-lg uppercase tracking-[0.25em] font-bold text-cream/75">
+        <div className="text-base xl:text-lg uppercase tracking-[0.25em] font-bold text-cream/75">
           Preparem-se! Letra em efeito:
         </div>
         <motion.div
           animate={{ scale: [1, 1.08, 1] }}
           transition={{ repeat: Infinity, duration: 0.9 }}
-          className="inline-flex items-center justify-center w-32 h-32 rounded-3xl bg-brand-tangerine text-white font-display text-7xl font-bold tile-shadow"
+          className="inline-flex items-center justify-center w-28 h-28 rounded-3xl bg-brand-tangerine text-white font-display text-6xl font-bold tile-shadow"
         >
           {round.letter}
         </motion.div>
@@ -53,7 +56,7 @@ export const TvCountdown: React.FC<TvCountdownProps> = ({ snapshot }) => {
           exit={{ scale: 1.5, opacity: 0 }}
           transition={{ type: 'spring', stiffness: 320, damping: 20 }}
           data-testid="tv-countdown-number"
-          className="font-display text-[11rem] font-bold leading-none text-brand-gold drop-shadow-[0_12px_28px_rgba(250,204,21,0.45)]"
+          className="font-display text-[9.5rem] font-bold leading-none text-brand-gold drop-shadow-[0_12px_28px_rgba(250,204,21,0.45)]"
         >
           {step}
         </motion.div>

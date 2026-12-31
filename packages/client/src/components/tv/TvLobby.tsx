@@ -39,54 +39,69 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
       }));
     });
 
+    const denseGridClass =
+      playerRows.length >= 13
+        ? 'grid-cols-2 xl:grid-cols-4 gap-1.5'
+        : playerRows.length >= 7
+          ? 'grid-cols-2 xl:grid-cols-3 gap-2'
+          : 'grid-cols-1 xl:grid-cols-2 gap-2';
+    const compactRow = playerRows.length >= 9;
+
     return (
       <div
-        className="rounded-3xl p-5 flex flex-col gap-4 border-2 transition-colors"
+        className="rounded-3xl p-4 flex flex-col gap-3 border-2 min-h-0 overflow-hidden transition-colors"
         style={{
           backgroundColor: `${palette.primary}1c`,
           borderColor: `${palette.primary}88`,
         }}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <span
-              className="w-5 h-5 rounded-full shrink-0 shadow-md"
+              className="w-4 h-4 rounded-full shrink-0 shadow-md"
               style={{ backgroundColor: palette.primary }}
             />
-            <h2 className="font-display text-2xl xl:text-3xl font-bold truncate text-cream">
+            <h2 className="font-display text-xl xl:text-2xl font-bold truncate text-cream">
               {team.name}
             </h2>
           </div>
           <span
-            className="rounded-full px-3 py-1 font-display text-sm font-bold flex items-center gap-1.5 shrink-0"
+            className="rounded-full px-3 py-0.5 font-display text-xs xl:text-sm font-bold flex items-center gap-1.5 shrink-0"
             style={{ backgroundColor: palette.primary, color: palette.textOnPrimary }}
           >
-            <Users className="w-4 h-4" />
+            <Users className="w-3.5 h-3.5" />
             {peopleCount} {peopleCount === 1 ? 'pessoa' : 'pessoas'}
           </span>
         </div>
 
-        <div className="flex-1 space-y-2 min-h-[10rem]">
+        <div className="flex-1 min-h-0 overflow-hidden">
           {playerRows.length === 0 ? (
-            <div className="h-full flex items-center justify-center text-cream/45 font-semibold text-base py-8">
+            <div className="h-full flex items-center justify-center text-cream/45 font-semibold text-base py-4">
               Aguardando jogadores entrarem...
             </div>
           ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
+            <div className={`grid ${denseGridClass} content-start`}>
               {playerRows.map((p) => (
                 <motion.div
                   key={p.key}
                   initial={{ opacity: 0, scale: 0.85, y: 8 }}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
-                  className={`flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 bg-plum-950/65 border border-white/10 ${
-                    p.connected ? '' : 'opacity-50'
-                  }`}
+                  className={`flex items-center gap-2 rounded-2xl bg-plum-950/65 border border-white/10 min-w-0 ${
+                    compactRow ? 'px-2.5 py-1.5' : 'px-3 py-2'
+                  } ${p.connected ? '' : 'opacity-50'}`}
                 >
-                  <span className="text-2xl leading-none" title={p.icon.label}>
+                  <span
+                    className={`${compactRow ? 'text-lg' : 'text-xl'} leading-none shrink-0`}
+                    title={p.icon.label}
+                  >
                     {p.icon.emoji}
                   </span>
-                  <span className="font-bold text-lg text-cream truncate flex-1">{p.name}</span>
-                  {p.isHost && <SheriffBadge className="w-5 h-5 shrink-0" />}
+                  <span
+                    className={`font-bold ${compactRow ? 'text-sm' : 'text-base'} text-cream truncate flex-1`}
+                  >
+                    {p.name}
+                  </span>
+                  {p.isHost && <SheriffBadge className="w-4 h-4 shrink-0" />}
                 </motion.div>
               ))}
             </div>
@@ -97,12 +112,15 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
   };
 
   return (
-    <div className="min-h-screen stage-spotlight p-6 xl:p-8 flex flex-col gap-6">
+    <div
+      data-testid="tv-lobby-screen"
+      className="app-viewport overflow-hidden stage-spotlight p-4 xl:p-5 flex flex-col gap-3.5"
+    >
       {/* Top Bar: Logo + Live Settings + Join Code/QR */}
-      <header className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-        <div className="lg:col-span-4 flex flex-col items-start gap-2">
-          <BrandLogo size="md" />
-          <p className="text-sm text-cream/75 font-semibold">
+      <header className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center shrink-0">
+        <div className="lg:col-span-4 flex flex-col items-start gap-1.5">
+          <BrandLogo size="sm" />
+          <p className="text-xs xl:text-sm text-cream/75 font-semibold">
             {snapshot.hostDeviceId
               ? 'O anfitrião (⭐) está configurando a partida no celular!'
               : 'O primeiro celular a entrar se torna o anfitrião da sala!'}
@@ -110,40 +128,40 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
         </div>
 
         {/* Live settings pills */}
-        <div className="lg:col-span-4 flex flex-wrap items-center justify-center gap-3">
-          <div className="party-card rounded-2xl px-4 py-3 flex items-center gap-2.5">
-            <Clock className="w-5 h-5 text-brand-gold" />
+        <div className="lg:col-span-4 flex flex-wrap items-center justify-center gap-2.5">
+          <div className="party-card rounded-2xl px-3.5 py-2 flex items-center gap-2">
+            <Clock className="w-4 h-4 text-brand-gold" />
             <div>
-              <div className="text-[0.6875rem] uppercase tracking-wider text-cream/60 font-bold">
+              <div className="text-[0.625rem] uppercase tracking-wider text-cream/60 font-bold">
                 Duração
               </div>
-              <div className="font-display text-xl font-bold text-cream">
+              <div className="font-display text-lg font-bold text-cream leading-tight">
                 {snapshot.settings.roundDurationSeconds}s
               </div>
             </div>
           </div>
 
-          <div className="party-card rounded-2xl px-4 py-3 flex items-center gap-2.5">
-            <Images className="w-5 h-5 text-brand-teal" />
+          <div className="party-card rounded-2xl px-3.5 py-2 flex items-center gap-2">
+            <Images className="w-4 h-4 text-brand-teal" />
             <div>
-              <div className="text-[0.6875rem] uppercase tracking-wider text-cream/60 font-bold">
+              <div className="text-[0.625rem] uppercase tracking-wider text-cream/60 font-bold">
                 Imagens
               </div>
-              <div className="font-display text-xl font-bold text-cream">
+              <div className="font-display text-lg font-bold text-cream leading-tight">
                 {snapshot.settings.selectedImageIds.length} / {snapshot.availableImages.length}
               </div>
             </div>
           </div>
 
-          <div className="party-card rounded-2xl px-4 py-3 flex items-center gap-2.5">
-            <Trophy className="w-5 h-5 text-brand-tangerine" />
+          <div className="party-card rounded-2xl px-3.5 py-2 flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-brand-tangerine" />
             <div>
-              <div className="text-[0.6875rem] uppercase tracking-wider text-cream/60 font-bold">
+              <div className="text-[0.625rem] uppercase tracking-wider text-cream/60 font-bold">
                 Placar
               </div>
               <div
                 data-testid="tv-lobby-scoring-mode"
-                className="font-display text-xl font-bold text-cream"
+                className="font-display text-lg font-bold text-cream leading-tight"
               >
                 {
                   MATCH_SCORING_MODE_OPTIONS.find(
@@ -157,21 +175,21 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
 
         {/* Join Code & QR */}
         <div className="lg:col-span-4 flex items-center justify-end">
-          <div className="party-card rounded-3xl p-4 flex items-center gap-4 border-brand-gold/40">
-            <div className="bg-white p-2 rounded-2xl shadow-inner shrink-0">
-              <QRCodeSVG value={joinUrl} size={256} level="M" className="w-24 h-24" />
+          <div className="party-card rounded-3xl p-3 flex items-center gap-3.5 border-brand-gold/40">
+            <div className="bg-white p-1.5 rounded-2xl shadow-inner shrink-0">
+              <QRCodeSVG value={joinUrl} size={256} level="M" className="w-20 h-20" />
             </div>
-            <div className="pr-2">
-              <div className="text-xs uppercase tracking-widest text-cream/70 font-bold">
+            <div className="pr-1.5">
+              <div className="text-[0.6875rem] uppercase tracking-widest text-cream/70 font-bold">
                 Código da Sala
               </div>
               <div
                 data-testid="tv-room-code"
-                className="font-display text-4xl xl:text-5xl font-bold tracking-[0.16em] text-brand-gold leading-tight"
+                className="font-display text-3xl xl:text-4xl font-bold tracking-[0.16em] text-brand-gold leading-tight"
               >
                 {snapshot.code}
               </div>
-              <div className="text-xs text-cream/65 mt-1 max-w-[13.5rem] leading-snug">
+              <div className="text-[0.6875rem] text-cream/65 mt-0.5 max-w-[13rem] leading-snug">
                 Escaneie o QR • <span className="text-cream/85 font-bold">iPhone: use o app Câmera</span>
               </div>
             </div>
@@ -180,7 +198,7 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
       </header>
 
       {/* Teams Grid */}
-      <main className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-6">
+      <main className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-4 overflow-hidden">
         {renderTeamColumn('A')}
         {renderTeamColumn('B')}
       </main>
@@ -189,10 +207,10 @@ export const TvLobby: React.FC<TvLobbyProps> = ({ snapshot }) => {
       {snapshot.settings.showRulesReminder && houseRulesLines.length > 0 && (
         <footer
           data-testid="tv-lobby-house-rules"
-          className="party-card rounded-2xl px-5 py-3 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-cream/85"
+          className="party-card rounded-2xl px-4 py-2 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-xs xl:text-sm text-cream/85 leading-snug max-h-[6.5rem] overflow-hidden shrink-0"
         >
-          <span className="inline-flex items-center gap-2 font-display font-bold text-brand-gold">
-            <BookOpen className="w-4 h-4" />
+          <span className="inline-flex items-center gap-1.5 font-display font-bold text-brand-gold">
+            <BookOpen className="w-4 h-4 shrink-0" />
             Combinado da Sala:
           </span>
           {houseRulesLines.map((rule, idx) => (

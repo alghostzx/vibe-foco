@@ -81,60 +81,60 @@ const AwardCard: React.FC<{
   return (
     <div
       data-testid={isClone ? undefined : `award-card-${award.id}`}
-      className={`party-card rounded-3xl p-4 xl:p-5 border-2 ${tone.border} ${cardWidthClass} shrink-0 flex flex-col justify-between gap-3`}
+      className={`party-card rounded-3xl p-3.5 xl:p-4 border-2 ${tone.border} ${cardWidthClass} shrink-0 flex flex-col justify-between gap-2`}
     >
-      <div className="flex items-start justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <div
-            className={`w-11 h-11 rounded-2xl ${tone.iconBg} flex items-center justify-center text-2xl shrink-0`}
+            className={`w-9 h-9 rounded-xl ${tone.iconBg} flex items-center justify-center text-xl shrink-0`}
           >
             {award.emoji}
           </div>
           <div className="min-w-0">
-            <h3 className="font-display text-lg xl:text-xl font-bold text-cream leading-tight truncate">
+            <h3 className="font-display text-base xl:text-lg font-bold text-cream leading-tight truncate">
               {award.title}
             </h3>
-            <p className="text-xs text-cream/65 leading-snug line-clamp-1">{award.subtitle}</p>
+            <p className="text-[11px] text-cream/65 leading-snug line-clamp-1">{award.subtitle}</p>
           </div>
         </div>
         <span
-          className={`rounded-full border px-2.5 py-0.5 font-display text-xs xl:text-sm font-bold shrink-0 ${tone.metricBg} ${tone.metricText}`}
+          className={`rounded-full border px-2 py-0.5 font-display text-xs font-bold shrink-0 ${tone.metricBg} ${tone.metricText}`}
         >
           {award.metricLabel}
         </span>
       </div>
 
       {award.highlightText && (
-        <div className="rounded-xl bg-white/8 border border-white/10 px-3 py-1.5 text-center font-display text-base font-bold text-brand-gold truncate">
+        <div className="rounded-xl bg-white/8 border border-white/10 px-2.5 py-1 text-center font-display text-sm font-bold text-brand-gold truncate">
           “{award.highlightText}”
         </div>
       )}
 
-      <div className="space-y-1.5">
-        {award.winners.slice(0, 3).map((w) => {
+      <div className="space-y-1">
+        {award.winners.slice(0, 2).map((w) => {
           const icon = getDeviceIcon(w.iconId);
           const partnerIcon = w.partner ? getDeviceIcon(w.partner.iconId) : null;
           return (
             <div
               key={w.partner ? `${w.deviceId}-${w.partner.deviceId}` : w.deviceId}
-              className="flex items-center justify-between gap-2 rounded-2xl bg-plum-950/75 px-3.5 py-2 border border-white/10"
+              className="flex items-center justify-between gap-2 rounded-xl bg-plum-950/75 px-3 py-1.5 border border-white/10"
             >
               {w.partner && partnerIcon ? (
-                <div className="flex items-center gap-1.5 min-w-0 w-full justify-between text-sm xl:text-base font-display font-bold text-cream">
-                  <span className="inline-flex items-center gap-1.5 truncate">
-                    <span className="text-xl leading-none">{icon.emoji}</span>
+                <div className="flex items-center gap-1.5 min-w-0 w-full justify-between text-xs xl:text-sm font-display font-bold text-cream">
+                  <span className="inline-flex items-center gap-1 truncate">
+                    <span className="text-lg leading-none">{icon.emoji}</span>
                     <span className="truncate">{w.playerNames.join(' & ')}</span>
                   </span>
                   <span className="text-brand-magenta shrink-0 px-1">🤝</span>
-                  <span className="inline-flex items-center gap-1.5 truncate">
-                    <span className="text-xl leading-none">{partnerIcon.emoji}</span>
+                  <span className="inline-flex items-center gap-1 truncate">
+                    <span className="text-lg leading-none">{partnerIcon.emoji}</span>
                     <span className="truncate">{w.partner.playerNames.join(' & ')}</span>
                   </span>
                 </div>
               ) : (
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-2xl leading-none shrink-0">{icon.emoji}</span>
-                  <span className="font-display font-bold text-base xl:text-lg text-cream truncate">
+                  <span className="text-xl leading-none shrink-0">{icon.emoji}</span>
+                  <span className="font-display font-bold text-sm xl:text-base text-cream truncate">
                     {w.playerNames.join(' & ')}
                   </span>
                 </div>
@@ -142,9 +142,9 @@ const AwardCard: React.FC<{
             </div>
           );
         })}
-        {award.winners.length > 3 && (
-          <div className="text-[0.6875rem] font-bold text-cream/55 text-center">
-            +{award.winners.length - 3} empatado(s)
+        {award.winners.length > 2 && (
+          <div className="text-[0.6875rem] font-bold text-cream/55 text-center leading-tight">
+            +{award.winners.length - 2} empatado(s)
           </div>
         )}
       </div>
@@ -213,7 +213,7 @@ export const AwardsAutoScroller: React.FC<AwardsAutoScrollerProps> = ({
       data-testid={testId}
       data-scrolling={isScrolling ? 'true' : 'false'}
       data-mode={performanceMode && shouldScroll ? 'paginated' : 'marquee'}
-      className="w-full max-w-6xl mx-auto space-y-3"
+      className="w-full max-w-6xl mx-auto space-y-2 shrink-0"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <div className="inline-flex items-center gap-2 font-display text-base xl:text-lg font-bold text-brand-gold">

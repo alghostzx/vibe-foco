@@ -1,6 +1,6 @@
 {
   "name": "vibe-foco",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "private": true,
   "description": "Self-hosted Jackbox-style living-room party game for 2 teams (TV + mobile phones + admin panel)",
   "license": "MIT",

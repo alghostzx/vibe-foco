@@ -204,17 +204,22 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
           </span>
         </div>
         {!viewport.isShortViewport && (
-          <div className="flex flex-wrap gap-1 pt-0.5">
-            {players.map((p) => (
+          <div className="flex flex-wrap gap-1 pt-0.5 max-h-[4.2rem] overflow-hidden">
+            {players.slice(0, 8).map((p) => (
               <span
                 key={p.key}
-                className="inline-flex items-center gap-1 rounded-full bg-plum-950/70 px-2 py-0.5 text-xs font-bold text-cream/90"
+                className="inline-flex items-center gap-1 rounded-full bg-plum-950/70 px-2 py-0.5 text-[11px] font-bold text-cream/90 max-w-full truncate"
               >
-                <span>{p.icon.emoji}</span>
-                <span>{p.name}</span>
-                {p.isHost && <SheriffBadge className="w-3.5 h-3.5" />}
+                <span className="shrink-0">{p.icon.emoji}</span>
+                <span className="truncate">{p.name}</span>
+                {p.isHost && <SheriffBadge className="w-3.5 h-3.5 shrink-0" />}
               </span>
             ))}
+            {players.length > 8 && (
+              <span className="inline-flex items-center rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-bold text-cream/85">
+                +{players.length - 8}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -275,7 +280,7 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
 
       {/* Right / Bottom Sidebar */}
       <aside
-        className={`flex flex-col justify-between gap-3 min-h-0 overflow-y-auto shrink-0 ${
+        className={`flex flex-col justify-between gap-2.5 min-h-0 overflow-hidden shrink-0 ${
           isStacked ? 'w-full' : 'w-[17.5rem] lg:w-[19rem] xl:w-[21rem]'
         }`}
       >

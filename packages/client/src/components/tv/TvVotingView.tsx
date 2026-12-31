@@ -97,7 +97,7 @@ export const TvVotingView: React.FC<TvVotingViewProps> = ({
             isStacked ? 'h-[42%] shrink-0' : 'w-[56%] xl:w-[58%] shrink-0'
           }`}
         >
-          <div className="relative max-w-full max-h-full aspect-[4/3] h-full rounded-3xl overflow-hidden border-4 border-white/20 bg-plum-950/90 flex items-center justify-center shadow-2xl">
+          <div className="relative w-auto max-w-full max-h-full aspect-[4/3] h-full rounded-3xl overflow-hidden border-4 border-white/20 bg-plum-950/90 flex items-center justify-center shadow-2xl">
             {round.imageUrl && (
               <img
                 src={resolvedImageSrc ?? round.imageUrl}
@@ -199,7 +199,7 @@ export const TvVotingView: React.FC<TvVotingViewProps> = ({
             initial={performanceMode ? false : { scale: 0.94, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             data-testid="tv-voting-current-word"
-            className="party-card rounded-3xl p-5 xl:p-6 border-2 border-brand-gold/80 flex flex-col items-center text-center gap-3 shrink-0"
+            className="party-card rounded-3xl p-4 xl:p-5 border-2 border-brand-gold/80 flex flex-col items-center text-center gap-2 shrink-0"
           >
             <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-extrabold uppercase tracking-widest text-brand-gold">
               <span>Em Votação Anônima</span>
@@ -220,10 +220,10 @@ export const TvVotingView: React.FC<TvVotingViewProps> = ({
               )}
             </div>
 
-            <div className="w-full flex items-center justify-center py-1">
+            <div className="w-full flex items-center justify-center py-0.5">
               <AutoFitWord
                 text={voting.currentWordText}
-                className="font-display text-3xl xl:text-5xl font-bold text-cream"
+                className="font-display text-2xl xl:text-4xl font-bold text-cream"
               />
             </div>
 

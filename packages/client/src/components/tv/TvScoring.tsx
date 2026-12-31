@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Atom, Sparkles } from 'lucide-react';
 import { getTeamColor, type ClientRoomSnapshot } from '@vibe-foco/shared';
@@ -52,27 +52,47 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
   const shownPointsB = Math.min(uniqueB.length, revealedUniqueCount);
   const activePair = stepIndex < pairs.length ? pairs[stepIndex] : null;
   const doneAnimating = stepIndex >= totalSteps;
+  const listARef = useRef<HTMLDivElement | null>(null);
+  const listBRef = useRef<HTMLDivElement | null>(null);
+
+  // Auto-scroll internal word trays softly as many words reveal so the page itself NEVER overflows
+  useEffect(() => {
+    if (listARef.current) {
+      listARef.current.scrollTop = listARef.current.scrollHeight;
+    }
+    if (listBRef.current) {
+      listBRef.current.scrollTop = listBRef.current.scrollHeight;
+    }
+  }, [shownPointsA, shownPointsB]);
+
+  const maxUnique = Math.max(uniqueA.length, uniqueB.length);
+  const wordPillClass =
+    maxUnique >= 32
+      ? 'rounded-full px-2 py-0.5 font-display font-bold text-xs text-white'
+      : maxUnique >= 18
+        ? 'rounded-full px-2.5 py-0.5 font-display font-bold text-sm text-white'
+        : 'rounded-full px-3.5 py-1 font-display font-bold text-base text-white';
 
   return (
     <div
       data-testid="tv-scoring-screen"
-      className="app-min-viewport stage-spotlight p-6 xl:p-8 flex flex-col justify-between gap-6"
+      className="app-viewport overflow-hidden stage-spotlight px-5 py-4 xl:px-7 xl:py-5 flex flex-col justify-between gap-3"
     >
-      <header className="text-center space-y-2">
-        <div className="inline-flex items-center gap-2 rounded-full bg-brand-magenta/25 border border-brand-magenta px-4 py-1.5 font-display text-lg font-bold text-pink-100">
+      <header className="text-center space-y-1 shrink-0">
+        <div className="inline-flex items-center gap-2 rounded-full bg-brand-magenta/25 border border-brand-magenta px-4 py-1 font-display text-sm xl:text-base font-bold text-pink-100">
           {activePair ? (
             <>
-              <Atom className="w-5 h-5 animate-spin" />
+              <Atom className="w-4 h-4 animate-spin" />
               Aniquilação de Antimatéria!
             </>
           ) : (
             <>
-              <Sparkles className="w-5 h-5 text-brand-gold" />
+              <Sparkles className="w-4 h-4 text-brand-gold" />
               Contagem de Pontos!
             </>
           )}
         </div>
-        <h1 className="font-display text-4xl font-bold text-cream">
+        <h1 className="font-display text-2xl xl:text-3xl font-bold text-cream leading-tight">
           {activePair
             ? 'Palavras repetidas se autodestroem (0 pt)!'
             : doneAnimating
@@ -82,7 +102,7 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
       </header>
 
       {/* Center Collision Arena */}
-      <div className="flex-1 flex flex-col items-center justify-center gap-6">
+      <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center gap-3 overflow-hidden">
         <AnimatePresence mode="wait">
           {activePair ? (
             <motion.div
@@ -122,30 +142,35 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
               </motion.div>
             </motion.div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 w-full max-w-5xl">
+            <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-4 w-full max-w-6xl overflow-hidden">
               {/* Team A Unique Words */}
               <div
-                className="rounded-3xl p-6 border-2 space-y-4"
+                className="rounded-3xl p-4 xl:p-5 border-2 flex flex-col gap-2.5 min-h-0 overflow-hidden"
                 style={{ backgroundColor: `${colorA.primary}20`, borderColor: colorA.primary }}
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-display text-2xl font-bold">{snapshot.teams.A.name}</span>
+                <div className="flex items-center justify-between gap-2 shrink-0">
+                  <span className="font-display text-xl xl:text-2xl font-bold truncate">
+                    {snapshot.teams.A.name}
+                  </span>
                   <motion.span
                     key={shownPointsA}
                     initial={{ scale: 1.4 }}
                     animate={{ scale: 1 }}
-                    className="font-display text-5xl font-bold text-brand-gold"
+                    className="font-display text-4xl xl:text-5xl font-bold text-brand-gold shrink-0 leading-none"
                   >
                     +{shownPointsA}
                   </motion.span>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div
+                  ref={listARef}
+                  className="flex-1 min-h-0 overflow-y-auto flex flex-wrap content-start gap-1.5 pr-1"
+                >
                   {uniqueA.slice(0, shownPointsA).map((w) => (
                     <motion.span
                       key={w.id}
                       initial={{ scale: 0.5, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
-                      className="rounded-full px-3.5 py-1.5 font-display font-bold text-base text-white"
+                      className={wordPillClass}
                       style={{ backgroundColor: colorA.primary }}
                     >
                       {w.displayText} +1
@@ -156,27 +181,32 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
 
               {/* Team B Unique Words */}
               <div
-                className="rounded-3xl p-6 border-2 space-y-4"
+                className="rounded-3xl p-4 xl:p-5 border-2 flex flex-col gap-2.5 min-h-0 overflow-hidden"
                 style={{ backgroundColor: `${colorB.primary}20`, borderColor: colorB.primary }}
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-display text-2xl font-bold">{snapshot.teams.B.name}</span>
+                <div className="flex items-center justify-between gap-2 shrink-0">
+                  <span className="font-display text-xl xl:text-2xl font-bold truncate">
+                    {snapshot.teams.B.name}
+                  </span>
                   <motion.span
                     key={shownPointsB}
                     initial={{ scale: 1.4 }}
                     animate={{ scale: 1 }}
-                    className="font-display text-5xl font-bold text-brand-gold"
+                    className="font-display text-4xl xl:text-5xl font-bold text-brand-gold shrink-0 leading-none"
                   >
                     +{shownPointsB}
                   </motion.span>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div
+                  ref={listBRef}
+                  className="flex-1 min-h-0 overflow-y-auto flex flex-wrap content-start gap-1.5 pr-1"
+                >
                   {uniqueB.slice(0, shownPointsB).map((w) => (
                     <motion.span
                       key={w.id}
                       initial={{ scale: 0.5, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
-                      className="rounded-full px-3.5 py-1.5 font-display font-bold text-base text-white"
+                      className={wordPillClass}
                       style={{ backgroundColor: colorB.primary }}
                     >
                       {w.displayText} +1
@@ -189,7 +219,7 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
         </AnimatePresence>
 
         {pairs.length > 0 && (
-          <div className="text-sm text-cream/70 font-bold">
+          <div className="text-xs xl:text-sm text-cream/75 font-bold max-w-6xl w-full text-center line-clamp-2 shrink-0">
             Anuladas por antimatéria:{' '}
             {pairs
               .map((p) =>
@@ -206,7 +236,7 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
       {isRoundWins && doneAnimating && (
         <div
           data-testid="tv-scoring-round-win-banner"
-          className="text-center font-display text-xl xl:text-2xl font-bold text-brand-gold"
+          className="text-center font-display text-lg xl:text-xl font-bold text-brand-gold shrink-0"
         >
           {scoring.roundPointsA > scoring.roundPointsB
             ? `🏆 ${snapshot.teams.A.name} vence a rodada (+1 vitória)!`
@@ -217,18 +247,25 @@ export const TvScoring: React.FC<TvScoringProps> = ({ snapshot }) => {
       )}
 
       {/* Total Scores Footer */}
-      <div className="grid grid-cols-2 gap-6 max-w-3xl w-full mx-auto">
-        <div className="party-card rounded-2xl p-4 text-center">
-          <div className="text-xs uppercase font-bold text-cream/65">
+      <div
+        data-testid="tv-scoring-footer"
+        className="grid grid-cols-2 gap-4 max-w-3xl w-full mx-auto shrink-0"
+      >
+        <div className="party-card rounded-2xl px-4 py-2.5 text-center">
+          <div className="text-[0.6875rem] uppercase font-bold text-cream/65 truncate">
             {isRoundWins ? 'Vitórias' : 'Placar Total'} • {snapshot.teams.A.name}
           </div>
-          <div className="font-display text-4xl font-bold mt-1">{snapshot.teams.A.score}</div>
+          <div className="font-display text-3xl font-bold leading-tight mt-0.5">
+            {snapshot.teams.A.score}
+          </div>
         </div>
-        <div className="party-card rounded-2xl p-4 text-center">
-          <div className="text-xs uppercase font-bold text-cream/65">
+        <div className="party-card rounded-2xl px-4 py-2.5 text-center">
+          <div className="text-[0.6875rem] uppercase font-bold text-cream/65 truncate">
             {isRoundWins ? 'Vitórias' : 'Placar Total'} • {snapshot.teams.B.name}
           </div>
-          <div className="font-display text-4xl font-bold mt-1">{snapshot.teams.B.score}</div>
+          <div className="font-display text-3xl font-bold leading-tight mt-0.5">
+            {snapshot.teams.B.score}
+          </div>
         </div>
       </div>
     </div>

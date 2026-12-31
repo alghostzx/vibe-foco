@@ -1461,33 +1461,40 @@
     }
 
     function uniqueList(words) {
-      if (!words.length) return '<p class="muted-text">Nenhum ponto único.</p>';
+      if (!words.length) return '<p class="muted-text" style="text-align:center;">Nenhum ponto único.</p>';
+      var dense = words.length >= 20 ? 'font-size:0.75rem;padding:0.2rem 0.55rem;' : '';
       var out = '';
       for (var j = 0; j < words.length; j++) {
-        out += '<span class="badge">' + escapeHtml(words[j].displayText) + '</span>';
+        out += '<span class="badge" style="' + dense + '">' + escapeHtml(words[j].displayText) + '</span>';
       }
       return out;
     }
 
     rootEl.innerHTML =
-      '<div class="center-screen">' +
+      '<div class="viewport-screen" style="align-items:center;justify-content:space-between;">' +
+      '<div style="text-align:center;flex-shrink:0;margin-bottom:0.5rem;">' +
       '<span class="badge badge-gold">✨ Contagem da Rodada ' + r.roundNumber + '</span>' +
-      '<h1 class="title-xl" style="margin-bottom:1rem;">Resultado da Rodada</h1>' +
+      '<h1 class="title-lg" style="margin-top:0.25rem;">Resultado da Rodada</h1>' +
+      '</div>' +
       (sc.annihilatedPairs.length > 0
-        ? '<div class="card" style="max-width:60rem;width:100%;margin-bottom:1.1rem;text-align:center;">' +
-          '<div class="muted-text" style="margin-top:0;">Anuladas por antimatéria (' + sc.annihilatedPairs.length + ')</div>' +
+        ? '<div class="card scoring-clashes-box" style="padding:0.5rem 0.9rem;">' +
+          '<div class="muted-text" style="margin:0 0 0.2rem 0;font-size:0.8rem;">Anuladas por antimatéria (' + sc.annihilatedPairs.length + ')</div>' +
           '<div>' + clashesHtml + '</div></div>'
         : '') +
-      '<div class="two-col-grid">' +
-      '<div class="score-tile" style="border-color:' + colorA.primary + ';">' +
+      '<div class="scoring-grid">' +
+      '<div class="scoring-team-box" style="border-color:' + colorA.primary + ';">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">' +
       '<div class="title-md">' + escapeHtml(snap.teams.A.name) + '</div>' +
-      '<div class="score-big">+' + sc.roundPointsA + '</div>' +
-      '<div style="margin-top:0.75rem;">' + uniqueList(sc.uniqueWordsA) + '</div>' +
+      '<div class="score-big" style="font-size:2.4rem;">+' + sc.roundPointsA + '</div>' +
       '</div>' +
-      '<div class="score-tile" style="border-color:' + colorB.primary + ';">' +
+      '<div class="scoring-words-box">' + uniqueList(sc.uniqueWordsA) + '</div>' +
+      '</div>' +
+      '<div class="scoring-team-box" style="border-color:' + colorB.primary + ';">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">' +
       '<div class="title-md">' + escapeHtml(snap.teams.B.name) + '</div>' +
-      '<div class="score-big">+' + sc.roundPointsB + '</div>' +
-      '<div style="margin-top:0.75rem;">' + uniqueList(sc.uniqueWordsB) + '</div>' +
+      '<div class="score-big" style="font-size:2.4rem;">+' + sc.roundPointsB + '</div>' +
+      '</div>' +
+      '<div class="scoring-words-box">' + uniqueList(sc.uniqueWordsB) + '</div>' +
       '</div>' +
       '</div>' +
       '</div>';
@@ -1505,7 +1512,7 @@
     for (var i = 0; i < slice.length; i++) {
       var a = slice[i];
       var winnersHtml = '';
-      var maxW = Math.min(3, a.winners.length);
+      var maxW = Math.min(2, a.winners.length);
       for (var j = 0; j < maxW; j++) {
         var w = a.winners[j];
         if (w.partner) {
@@ -1522,22 +1529,27 @@
             '</div>';
         }
       }
+      if (a.winners.length > 2) {
+        winnersHtml +=
+          '<div class="muted-text" style="text-align:center;font-size:0.72rem;margin:0.2rem 0 0 0;">+' +
+          (a.winners.length - 2) + ' empatado(s)</div>';
+      }
       cards +=
         '<div class="award-card">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;">' +
-        '<div class="title-md">' + escapeHtml(a.emoji + ' ' + a.title) + '</div>' +
-        '<span class="badge badge-gold">' + escapeHtml(a.metricLabel) + '</span>' +
+        '<div class="title-md" style="font-size:1.05rem;">' + escapeHtml(a.emoji + ' ' + a.title) + '</div>' +
+        '<span class="badge badge-gold" style="font-size:0.75rem;">' + escapeHtml(a.metricLabel) + '</span>' +
         '</div>' +
-        '<div class="muted-text" style="font-size:0.8rem;margin:0.2rem 0 0.4rem 0;">' + escapeHtml(a.subtitle) + '</div>' +
-        (a.highlightText ? '<div class="gold-text" style="font-weight:800;text-align:center;margin:0.3rem 0;">“' + escapeHtml(a.highlightText) + '”</div>' : '') +
+        '<div class="muted-text" style="font-size:0.76rem;margin:0.15rem 0 0.3rem 0;">' + escapeHtml(a.subtitle) + '</div>' +
+        (a.highlightText ? '<div class="gold-text" style="font-weight:800;text-align:center;margin:0.2rem 0;font-size:0.88rem;">“' + escapeHtml(a.highlightText) + '”</div>' : '') +
         winnersHtml +
         '</div>';
     }
 
     container.innerHTML =
-      '<div style="display:flex;align-items:center;justify-content:space-between;max-width:' + (visibleSlots === 3 ? '68rem' : '62rem') + ';width:100%;margin:0 auto 0.6rem auto;">' +
-      '<div class="gold-text" style="font-weight:800;font-size:1.1rem;">🏅 ' + escapeHtml(heading) + ' (' + awards.length + ')</div>' +
-      (totalPages > 1 ? '<span class="badge">Página ' + (page + 1) + '/' + totalPages + '</span>' : '') +
+      '<div style="display:flex;align-items:center;justify-content:space-between;max-width:' + (visibleSlots === 3 ? '68rem' : '62rem') + ';width:100%;margin:0 auto 0.4rem auto;">' +
+      '<div class="gold-text" style="font-weight:800;font-size:1rem;">🏅 ' + escapeHtml(heading) + ' (' + awards.length + ')</div>' +
+      (totalPages > 1 ? '<span class="badge" style="font-size:0.75rem;">Página ' + (page + 1) + '/' + totalPages + '</span>' : '') +
       '</div>' +
       '<div class="' + (visibleSlots === 3 && slice.length >= 3 ? 'awards-grid-3' : 'awards-grid-2') + '">' +
       cards +
@@ -1561,23 +1573,25 @@
     }
 
     rootEl.innerHTML =
-      '<div class="center-screen">' +
+      '<div class="viewport-screen" style="align-items:center;justify-content:space-between;">' +
+      '<div style="text-align:center;flex-shrink:0;">' +
       '<span class="badge badge-gold">🏆 Resumo da Rodada ' + (sum ? sum.roundNumber : '') + '</span>' +
-      '<h1 class="title-xl" style="margin-bottom:1.1rem;">' + (isRoundWins ? 'Placar de Vitórias' : 'Placar Acumulado') + '</h1>' +
-      '<div class="two-col-grid" style="margin-bottom:1.25rem;">' +
-      '<div class="score-tile" style="border-color:' + colorA.primary + ';">' +
-      '<div class="title-lg">' + escapeHtml(snap.teams.A.name) + '</div>' +
-      '<div class="score-big">' + snap.teams.A.score + '</div>' +
-      '<div style="margin-top:0.5rem;"><span class="badge" style="background-color:' + colorA.primary + ';">' + badgeText(gA, gB) + '</span></div>' +
+      '<h1 class="title-lg" style="margin-top:0.2rem;">' + (isRoundWins ? 'Placar de Vitórias' : 'Placar Acumulado') + '</h1>' +
       '</div>' +
-      '<div class="score-tile" style="border-color:' + colorB.primary + ';">' +
-      '<div class="title-lg">' + escapeHtml(snap.teams.B.name) + '</div>' +
-      '<div class="score-big">' + snap.teams.B.score + '</div>' +
-      '<div style="margin-top:0.5rem;"><span class="badge" style="background-color:' + colorB.primary + ';">' + badgeText(gB, gA) + '</span></div>' +
+      '<div class="two-col-grid" style="flex-shrink:0;">' +
+      '<div class="score-tile" style="border-color:' + colorA.primary + ';padding:0.75rem 1rem;">' +
+      '<div class="title-md">' + escapeHtml(snap.teams.A.name) + '</div>' +
+      '<div class="score-big" style="font-size:3rem;">' + snap.teams.A.score + '</div>' +
+      '<div style="margin-top:0.25rem;"><span class="badge" style="background-color:' + colorA.primary + ';">' + badgeText(gA, gB) + '</span></div>' +
+      '</div>' +
+      '<div class="score-tile" style="border-color:' + colorB.primary + ';padding:0.75rem 1rem;">' +
+      '<div class="title-md">' + escapeHtml(snap.teams.B.name) + '</div>' +
+      '<div class="score-big" style="font-size:3rem;">' + snap.teams.B.score + '</div>' +
+      '<div style="margin-top:0.25rem;"><span class="badge" style="background-color:' + colorB.primary + ';">' + badgeText(gB, gA) + '</span></div>' +
       '</div>' +
       '</div>' +
-      '<div id="ancient-awards-slot" style="width:100%;margin-bottom:1rem;"></div>' +
-      '<div class="card muted-text">Restam ' + snap.remainingImagesCount + ' cenas no pool • Aguardando o anfitrião avançar ou encerrar o jogo.</div>' +
+      '<div id="ancient-awards-slot" style="width:100%;flex-shrink:0;"></div>' +
+      '<div class="card muted-text" style="padding:0.55rem 1rem;margin:0;flex-shrink:0;font-size:0.85rem;">Restam ' + snap.remainingImagesCount + ' cenas no pool • Aguardando o anfitrião avançar ou encerrar o jogo.</div>' +
       '</div>';
 
     var awards = sum && sum.awards ? sum.awards : [];
@@ -1606,28 +1620,30 @@
     var isRoundWins = snap.settings.scoringMode === 'round_wins';
 
     rootEl.innerHTML =
-      '<div class="center-screen">' +
+      '<div class="viewport-screen" style="align-items:center;justify-content:space-between;">' +
+      '<div style="text-align:center;flex-shrink:0;">' +
       '<span class="badge badge-gold">🏆 Fim de Jogo!</span>' +
-      '<h1 class="title-xl" style="margin-bottom:0.85rem;">' +
+      '<h1 class="title-lg" style="margin:0.2rem 0 0.5rem 0;">' +
       (isTie
         ? 'EMPATE ÉPICO!'
         : 'Vitória de <span style="color:' + winCol.secondary + ';">' + escapeHtml(winner.name) + '</span>!') +
       '</h1>' +
-      '<div style="display:flex;align-items:center;justify-content:center;margin-bottom:1.25rem;">' +
-      '<div class="card" style="text-align:center;min-width:12rem;margin-right:1rem;">' +
-      '<div class="muted-text" style="margin:0;">' + escapeHtml(snap.teams.A.name) + '</div>' +
-      '<div class="score-big">' + sA + '</div>' +
-      '<div class="muted-text" style="margin:0;font-size:0.78rem;">' + (isRoundWins ? (sA === 1 ? 'vitória' : 'vitórias') : (sA === 1 ? 'ponto' : 'pontos')) + '</div>' +
+      '<div style="display:flex;align-items:center;justify-content:center;">' +
+      '<div class="card" style="text-align:center;min-width:11rem;margin-right:0.85rem;padding:0.55rem 1rem;">' +
+      '<div class="muted-text" style="margin:0;font-size:0.8rem;">' + escapeHtml(snap.teams.A.name) + '</div>' +
+      '<div class="score-big" style="font-size:2.4rem;">' + sA + '</div>' +
+      '<div class="muted-text" style="margin:0;font-size:0.72rem;">' + (isRoundWins ? (sA === 1 ? 'vitória' : 'vitórias') : (sA === 1 ? 'ponto' : 'pontos')) + '</div>' +
       '</div>' +
-      '<div class="title-lg muted-text" style="margin-right:1rem;">×</div>' +
-      '<div class="card" style="text-align:center;min-width:12rem;">' +
-      '<div class="muted-text" style="margin:0;">' + escapeHtml(snap.teams.B.name) + '</div>' +
-      '<div class="score-big">' + sB + '</div>' +
-      '<div class="muted-text" style="margin:0;font-size:0.78rem;">' + (isRoundWins ? (sB === 1 ? 'vitória' : 'vitórias') : (sB === 1 ? 'ponto' : 'pontos')) + '</div>' +
+      '<div class="title-md muted-text" style="margin-right:0.85rem;">×</div>' +
+      '<div class="card" style="text-align:center;min-width:11rem;padding:0.55rem 1rem;">' +
+      '<div class="muted-text" style="margin:0;font-size:0.8rem;">' + escapeHtml(snap.teams.B.name) + '</div>' +
+      '<div class="score-big" style="font-size:2.4rem;">' + sB + '</div>' +
+      '<div class="muted-text" style="margin:0;font-size:0.72rem;">' + (isRoundWins ? (sB === 1 ? 'vitória' : 'vitórias') : (sB === 1 ? 'ponto' : 'pontos')) + '</div>' +
       '</div>' +
       '</div>' +
-      '<div id="ancient-awards-slot" style="width:100%;margin-bottom:1rem;"></div>' +
-      '<div class="muted-text">O anfitrião pode clicar em <strong>Reiniciar Sala</strong> no celular para jogar novamente!</div>' +
+      '</div>' +
+      '<div id="ancient-awards-slot" style="width:100%;flex-shrink:0;"></div>' +
+      '<div class="muted-text" style="margin:0;flex-shrink:0;font-size:0.85rem;">O anfitrião pode clicar em <strong>Reiniciar Sala</strong> no celular para jogar novamente!</div>' +
       '</div>';
 
     var awards = snap.mvpStats && snap.mvpStats.awards ? snap.mvpStats.awards : [];

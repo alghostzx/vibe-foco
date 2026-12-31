@@ -75,18 +75,22 @@ export const TvInterRound: React.FC<TvInterRoundProps> = ({
       <motion.div
         initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
-        className="rounded-3xl p-6 xl:p-7 border-2 flex flex-col items-center gap-3 text-center"
+        className="rounded-3xl px-5 py-3.5 xl:py-4 border-2 flex flex-col items-center gap-1.5 text-center min-w-0"
         style={{ backgroundColor: `${palette.primary}22`, borderColor: palette.primary }}
       >
-        <h2 className="font-display text-2xl xl:text-3xl font-bold text-cream">{team.name}</h2>
-        <div className="font-display text-6xl xl:text-7xl font-bold text-cream">{team.score}</div>
+        <h2 className="font-display text-xl xl:text-2xl font-bold text-cream truncate max-w-full">
+          {team.name}
+        </h2>
+        <div className="font-display text-5xl xl:text-6xl font-bold text-cream leading-none">
+          {team.score}
+        </div>
         {isRoundWins && (
-          <div className="text-sm uppercase tracking-widest font-bold text-cream/70 -mt-1.5">
+          <div className="text-xs uppercase tracking-widest font-bold text-cream/70">
             {team.score === 1 ? 'vitória' : 'vitórias'}
           </div>
         )}
         <span
-          className="rounded-full px-4 py-1.5 font-display text-lg xl:text-xl font-bold"
+          className="rounded-full px-3.5 py-1 font-display text-sm xl:text-base font-bold mt-0.5"
           style={{
             backgroundColor: isRoundWins && !wonRound ? 'rgba(255,255,255,0.12)' : palette.primary,
             color: isRoundWins && !wonRound ? '#FFF9F0' : palette.textOnPrimary,
@@ -101,19 +105,19 @@ export const TvInterRound: React.FC<TvInterRoundProps> = ({
   return (
     <div
       data-testid="tv-inter-round"
-      className="min-h-screen stage-spotlight p-6 xl:p-8 flex flex-col justify-center items-center gap-6"
+      className="app-viewport overflow-hidden stage-spotlight px-5 py-4 xl:px-7 xl:py-5 flex flex-col justify-between items-center gap-3"
     >
-      <div className="text-center space-y-1.5">
-        <div className="inline-flex items-center gap-2 rounded-full bg-brand-gold/20 border border-brand-gold px-4 py-1 font-display text-lg font-bold text-brand-gold">
-          <Trophy className="w-5 h-5" />
+      <div className="text-center space-y-1 shrink-0">
+        <div className="inline-flex items-center gap-2 rounded-full bg-brand-gold/20 border border-brand-gold px-3.5 py-0.5 font-display text-sm xl:text-base font-bold text-brand-gold">
+          <Trophy className="w-4 h-4" />
           Resumo da Rodada {summary?.roundNumber ?? ''}
         </div>
-        <h1 className="font-display text-4xl xl:text-5xl font-bold text-cream">
+        <h1 className="font-display text-3xl xl:text-4xl font-bold text-cream leading-tight">
           {isRoundWins ? 'Placar de Vitórias' : 'Placar Acumulado'}
         </h1>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-4xl">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full max-w-4xl shrink-0">
         {renderTeamCard('A')}
         {renderTeamCard('B')}
       </div>
@@ -131,7 +135,10 @@ export const TvInterRound: React.FC<TvInterRoundProps> = ({
         />
       )}
 
-      <div className="party-card rounded-2xl px-6 py-3 text-sm xl:text-base font-bold text-cream/85 text-center">
+      <div
+        data-testid="tv-inter-round-footer"
+        className="party-card rounded-2xl px-5 py-2 text-xs xl:text-sm font-bold text-cream/85 text-center shrink-0"
+      >
         {snapshot.remainingImagesCount > 0
           ? `Restam ${snapshot.remainingImagesCount} ${snapshot.remainingImagesCount === 1 ? 'imagem' : 'imagens'} no pool • Aguardando o anfitrião avançar ou encerrar o jogo.`
           : 'Todas as imagens do pool foram jogadas! O anfitrião já pode encerrar para ver os prêmios finais.'}

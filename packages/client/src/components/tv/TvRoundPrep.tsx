@@ -63,40 +63,43 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({
   const activePercent = preloadStatus?.activePercent ?? 100;
 
   return (
-    <div className="min-h-screen stage-spotlight p-8 flex flex-col justify-between gap-8">
+    <div
+      data-testid="tv-round-prep-screen"
+      className="app-viewport overflow-hidden stage-spotlight p-5 xl:p-6 flex flex-col justify-between gap-4"
+    >
       {/* Top Scoreboard */}
-      <div className="grid grid-cols-3 items-center max-w-5xl w-full mx-auto gap-4">
+      <div className="grid grid-cols-3 items-center max-w-5xl w-full mx-auto gap-4 shrink-0">
         <div
-          className="rounded-3xl p-4 text-center border-2"
+          className="rounded-3xl p-3.5 text-center border-2"
           style={{ backgroundColor: `${colorA.primary}24`, borderColor: colorA.primary }}
         >
-          <div className="font-display text-xl font-bold truncate">{snapshot.teams.A.name}</div>
-          <div className="font-display text-5xl font-bold mt-1">{snapshot.teams.A.score}</div>
+          <div className="font-display text-lg xl:text-xl font-bold truncate">{snapshot.teams.A.name}</div>
+          <div className="font-display text-4xl xl:text-5xl font-bold leading-tight mt-0.5">{snapshot.teams.A.score}</div>
           {isRoundWins && (
-            <div className="text-[0.6875rem] uppercase tracking-widest font-bold text-cream/70 mt-0.5">
+            <div className="text-[0.6875rem] uppercase tracking-widest font-bold text-cream/70">
               {snapshot.teams.A.score === 1 ? 'vitória' : 'vitórias'}
             </div>
           )}
         </div>
 
         <div className="text-center">
-          <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-1.5 font-display text-lg font-bold text-brand-gold">
-            <Sparkles className="w-5 h-5" />
+          <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-1 font-display text-base xl:text-lg font-bold text-brand-gold">
+            <Sparkles className="w-4 h-4" />
             Rodada {round.roundNumber}
           </div>
-          <p className="text-xs text-cream/65 mt-2 font-semibold">
+          <p className="text-xs text-cream/65 mt-1.5 font-semibold">
             Aguardando o anfitrião confirmar e dar início
           </p>
         </div>
 
         <div
-          className="rounded-3xl p-4 text-center border-2"
+          className="rounded-3xl p-3.5 text-center border-2"
           style={{ backgroundColor: `${colorB.primary}24`, borderColor: colorB.primary }}
         >
-          <div className="font-display text-xl font-bold truncate">{snapshot.teams.B.name}</div>
-          <div className="font-display text-5xl font-bold mt-1">{snapshot.teams.B.score}</div>
+          <div className="font-display text-lg xl:text-xl font-bold truncate">{snapshot.teams.B.name}</div>
+          <div className="font-display text-4xl xl:text-5xl font-bold leading-tight mt-0.5">{snapshot.teams.B.score}</div>
           {isRoundWins && (
-            <div className="text-[0.6875rem] uppercase tracking-widest font-bold text-cream/70 mt-0.5">
+            <div className="text-[0.6875rem] uppercase tracking-widest font-bold text-cream/70">
               {snapshot.teams.B.score === 1 ? 'vitória' : 'vitórias'}
             </div>
           )}
@@ -104,9 +107,9 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({
       </div>
 
       {/* Center Roulette Stage */}
-      <div className="flex-1 flex flex-col md:flex-row items-center justify-center gap-12 max-w-5xl w-full mx-auto">
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row items-center justify-center gap-10 max-w-5xl w-full mx-auto">
         {/* Letter Roulette */}
-        <div className="flex flex-col items-center gap-4">
+        <div className="flex flex-col items-center gap-3">
           <div className="inline-flex items-center gap-2 text-sm uppercase tracking-widest font-bold text-cream/75">
             <Dices className="w-5 h-5 text-brand-magenta" />
             Letra da Rodada
@@ -117,10 +120,10 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({
             animate={{ scale: spinning ? 1.04 : 1, rotate: spinning ? 2 : 0 }}
             transition={{ type: 'spring', stiffness: 360, damping: 18 }}
             data-testid="tv-prep-letter"
-            className="w-48 h-48 rounded-[2rem] bg-gradient-to-br from-brand-magenta via-brand-tangerine to-brand-gold p-1.5 tile-shadow"
+            className="w-44 h-44 rounded-[2rem] bg-gradient-to-br from-brand-magenta via-brand-tangerine to-brand-gold p-1.5 tile-shadow"
           >
             <div className="w-full h-full rounded-[1.7rem] bg-plum-950/90 flex items-center justify-center">
-              <span className="font-display text-[7.5rem] font-bold leading-none text-cream">
+              <span className="font-display text-[6.5rem] font-bold leading-none text-cream">
                 {displayLetter}
               </span>
             </div>
@@ -128,7 +131,7 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({
         </div>
 
         {/* Mystery Scene Card (kept hidden until PLAYING starts so nobody peeks early) */}
-        <div className="flex flex-col items-center gap-4">
+        <div className="flex flex-col items-center gap-3">
           <div className="inline-flex items-center gap-2 text-sm uppercase tracking-widest font-bold text-cream/75">
             <ImageIcon className="w-5 h-5 text-brand-teal" />
             Cena Sorteada
@@ -138,7 +141,7 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({
             initial={{ rotateY: 90, opacity: 0.4 }}
             animate={{ rotateY: 0, opacity: 1 }}
             transition={{ type: 'spring', stiffness: 200, damping: 18 }}
-            className="w-80 min-h-[13rem] rounded-3xl party-card border-2 border-brand-teal/60 flex flex-col items-center justify-center gap-2.5 p-6 text-center"
+            className="w-80 min-h-[11.5rem] rounded-3xl party-card border-2 border-brand-teal/60 flex flex-col items-center justify-center gap-2 p-5 text-center"
           >
             <div className="w-14 h-14 rounded-2xl bg-brand-teal/25 flex items-center justify-center text-3xl">
               🔍
@@ -199,7 +202,7 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({
       </div>
 
       {/* Bottom status */}
-      <div className="text-center text-cream/70 font-semibold text-base flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+      <div className="text-center text-cream/70 font-semibold text-sm xl:text-base flex flex-wrap items-center justify-center gap-x-4 gap-y-1 shrink-0">
         <span>
           Tempo da rodada: <strong className="text-cream">{Math.round(round.durationMs / 1000)}s</strong>
         </span>
