@@ -398,7 +398,9 @@ describe('Integration: Admin API & Optional Password Protection', () => {
 
     const health = await app.fastify.inject({ method: 'GET', url: '/health' });
     expect(health.statusCode).toBe(200);
+    expect(health.headers['cache-control']).toBe('no-store');
     expect(health.json().imagesLoaded).toBe(2);
+    expect(health.json().version).toMatch(/^\d+\.\d+\.\d+/);
 
     const createRes = await app.fastify.inject({ method: 'POST', url: '/api/rooms' });
     const { code } = createRes.json() as { code: string };
@@ -473,6 +475,7 @@ describe('Integration: Admin API & Optional Password Protection', () => {
     const snapPromise = waitForSnapshot(tv, (s) => s.code === code);
     await tv.emitWithAck('tv:attach', { code, tvToken });
     const snap = await snapPromise;
+    expect(snap.serverVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(snap.settings.houseRulesText).toBe('Sem plural\nVale marca famosa');
     expect(snap.defaultHouseRulesText).toBe('Sem plural\nVale marca famosa');
     expect(snap.settings.roundDurationSeconds).toBe(180);

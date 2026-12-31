@@ -4,9 +4,17 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ClientRoomSnapshot } from '@vibe-foco/shared';
 import { AdminPage } from '../pages/AdminPage.js';
+import { CreditsPage } from '../pages/CreditsPage.js';
 import { HomePage } from '../pages/HomePage.js';
+import { CLIENT_VERSION, reportServerVersion, resetReportedServerVersionForTests } from '../lib/version.js';
+import { FullscreenButton } from './common/FullscreenButton.js';
+import { VersionUpdateBanner } from './common/VersionUpdateBanner.js';
 import { HostLobbyControls } from './play/HostLobbyControls.js';
 import { JoinWizard } from './play/JoinWizard.js';
+import {
+  MOBILE_FULLSCREEN_TIP_STORAGE_KEY,
+  MobileFullscreenTip,
+} from './play/MobileFullscreenTip.js';
 import { MobileReviewHost } from './play/MobileReviewHost.js';
 import { TvCountdown } from './tv/TvCountdown.js';
 import { TvInterRound } from './tv/TvInterRound.js';
@@ -140,6 +148,7 @@ function makeSnapshot(overrides: Partial<ClientRoomSnapshot> = {}): ClientRoomSn
 afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
+  resetReportedServerVersionForTests();
 });
 
 describe('Triage UI, TV Screens, JoinWizard, HomePage & AdminPage', () => {
@@ -550,5 +559,127 @@ describe('Triage UI, TV Screens, JoinWizard, HomePage & AdminPage', () => {
     expect(screen.queryByTestId('host-full-word-list')).not.toBeInTheDocument();
     expect(screen.queryByText('Equipe Turquesa')).not.toBeInTheDocument();
     expect(screen.queryByText('Equipe Tangerina')).not.toBeInTheDocument();
+  });
+
+  it('displays release version in HomePage footer & CreditsPage and prompts reload when server version differs', async () => {
+    const home = render(
+      <MemoryRouter>
+        <HomePage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('link-credits')).toHaveTextContent('Créditos & Licenças');
+    expect(screen.getByTestId('app-version-label')).toHaveTextContent(`versão ${CLIENT_VERSION}`);
+    home.unmount();
+
+    const credits = render(
+      <MemoryRouter>
+        <CreditsPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('credits-version-badge')).toHaveTextContent(`versão ${CLIENT_VERSION}`);
+    credits.unmount();
+
+    // 1. Matching /health version -> banner stays hidden
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ status: 'ok', version: CLIENT_VERSION }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const onReload = vi.fn();
+
+    const sameVer = render(<VersionUpdateBanner onReload={onReload} minCheckGapMs={0} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/health', { cache: 'no-store' }));
+    expect(screen.queryByTestId('version-update-banner')).not.toBeInTheDocument();
+
+    // 2. Socket.IO reconnect reports newer serverVersion -> banner appears immediately and triggers reload
+    reportServerVersion('9.9.9');
+    await waitFor(() => expect(screen.getByTestId('version-update-banner')).toBeInTheDocument());
+    expect(screen.getByTestId('version-update-banner')).toHaveTextContent('v9.9.9');
+    expect(screen.getByTestId('version-update-banner')).toHaveTextContent(`v${CLIENT_VERSION}`);
+
+    fireEvent.click(screen.getByTestId('btn-reload-app'));
+    expect(onReload).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('btn-dismiss-update'));
+    expect(screen.queryByTestId('version-update-banner')).not.toBeInTheDocument();
+    sameVer.unmount();
+  });
+
+  it('shows mobile fullscreen micro-tutorial for Android (1-tap) and iPhone (2-step guide + FullscreenButton modal)', async () => {
+    const origInnerW = window.innerWidth;
+    const origUa = navigator.userAgent;
+    const origReqFs = document.documentElement.requestFullscreen;
+    const origFsEnabled = Object.getOwnPropertyDescriptor(document, 'fullscreenEnabled');
+
+    try {
+      // Simulate Android mobile viewport with Fullscreen API
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+      Object.defineProperty(window, 'visualViewport', {
+        configurable: true,
+        value: {
+          width: 390,
+          height: 844,
+          offsetTop: 0,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        },
+      });
+      Object.defineProperty(navigator, 'userAgent', {
+        configurable: true,
+        value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/130.0.0.0 Mobile',
+      });
+      const reqFs = vi.fn(async () => undefined);
+      Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+      Object.defineProperty(document.documentElement, 'requestFullscreen', {
+        configurable: true,
+        value: reqFs,
+      });
+
+      const androidTip = render(<MobileFullscreenTip />);
+      expect(screen.getByTestId('mobile-fullscreen-tip')).toHaveTextContent(/Jogue em Tela Cheia/i);
+      fireEvent.click(screen.getByTestId('btn-fs-tip-activate'));
+      await waitFor(() => expect(reqFs).toHaveBeenCalledTimes(1));
+      expect(localStorage.getItem(MOBILE_FULLSCREEN_TIP_STORAGE_KEY)).toBe('1');
+      expect(screen.queryByTestId('mobile-fullscreen-tip')).not.toBeInTheDocument();
+      androidTip.unmount();
+
+      // Simulate iPhone Safari (no Fullscreen API)
+      localStorage.clear();
+      Object.defineProperty(navigator, 'userAgent', {
+        configurable: true,
+        value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 Mobile',
+      });
+      Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
+      Object.defineProperty(document.documentElement, 'requestFullscreen', {
+        configurable: true,
+        value: undefined,
+      });
+
+      const iosView = render(
+        <>
+          <FullscreenButton variant="mobile" />
+          <MobileFullscreenTip />
+        </>,
+      );
+      expect(screen.getByTestId('mobile-fullscreen-tip')).toHaveTextContent(/Tela Cheia no iPhone/i);
+      expect(screen.getByTestId('mobile-fullscreen-tip')).toHaveTextContent(/Adicionar à Tela de Início/i);
+
+      // Tapping FullscreenButton on iPhone opens the 2-step guide modal!
+      fireEvent.click(screen.getByTestId('btn-fullscreen-mobile'));
+      expect(screen.getByTestId('ios-fullscreen-modal')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('btn-ios-fs-modal-close'));
+      expect(screen.queryByTestId('ios-fullscreen-modal')).not.toBeInTheDocument();
+      iosView.unmount();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origInnerW });
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: origUa });
+      Object.defineProperty(document.documentElement, 'requestFullscreen', {
+        configurable: true,
+        value: origReqFs,
+      });
+      if (origFsEnabled) {
+        Object.defineProperty(document, 'fullscreenEnabled', origFsEnabled);
+      }
+    }
   });
 });

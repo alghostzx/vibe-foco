@@ -5,6 +5,7 @@
   'use strict';
 
   var TV_SESSION_KEY = 'vibe_foco_tv_session_v1';
+  var CLIENT_VERSION = '2.0.5';
 
   var TEAM_COLORS = {
     teal: { primary: '#0EA5B7', secondary: '#06B6D4', textOnPrimary: '#FFFFFF' },
@@ -85,8 +86,51 @@
     preloadStatus: null,
     preloadRunId: 0,
     renderedPlayingKey: '',
-    clockOffsetMs: 0
+    clockOffsetMs: 0,
+    dismissedVersion: null
   };
+
+  function showUpdateBanner(serverVersion) {
+    if (!serverVersion || serverVersion === CLIENT_VERSION || state.dismissedVersion === serverVersion) {
+      return;
+    }
+    var existing = document.getElementById('ancient-update-banner');
+    if (existing) return;
+    var bar = document.createElement('div');
+    bar.id = 'ancient-update-banner';
+    bar.className = 'update-banner';
+    bar.setAttribute('data-testid', 'ancient-update-banner');
+    bar.innerHTML =
+      '<span>🔄 Nova versão disponível (v' +
+      escapeHtml(serverVersion) +
+      ') — esta TV está na v' +
+      escapeHtml(CLIENT_VERSION) +
+      '.</span>' +
+      '<button id="btn-ancient-reload" type="button" class="update-banner-btn">Atualizar agora</button>';
+    document.body.appendChild(bar);
+    var reloadBtn = document.getElementById('btn-ancient-reload');
+    if (reloadBtn) {
+      reloadBtn.addEventListener('click', function () {
+        window.location.reload();
+      });
+    }
+  }
+
+  function checkServerVersion() {
+    try {
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', '/health?_=' + Date.now(), true);
+      xhr.onload = function () {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            var data = JSON.parse(xhr.responseText);
+            if (data && data.version) showUpdateBanner(String(data.version));
+          } catch (_e) { /* ignore */ }
+        }
+      };
+      xhr.send();
+    } catch (_e) { /* ignore */ }
+  }
 
   function serverNowMs() {
     return Date.now() + state.clockOffsetMs;
@@ -755,7 +799,7 @@
       '<input id="input-ancient-code" class="input-code" type="text" maxlength="6" placeholder="CÓDIGO (6 CARACTERES)" />' +
       '<button type="submit" class="btn btn-gold">Abrir</button>' +
       '</form>' +
-      '<p class="muted-text" style="font-size:0.78rem;margin-top:1rem;">Idealizado por Augusto Massini Pinto • Músicas: Kevin MacLeod (CC BY 4.0, normalizadas -16 LUFS) • Créditos completos em /credits</p>' +
+      '<p class="muted-text" style="font-size:0.78rem;margin-top:1rem;">Idealizado por Augusto Massini Pinto • Músicas: Kevin MacLeod (CC BY 4.0, normalizadas -16 LUFS) • Créditos completos em /credits • versão ' + escapeHtml(CLIENT_VERSION) + '</p>' +
       '</div></div>';
 
     rootEl.innerHTML = html;
@@ -1792,6 +1836,9 @@
       if (snap && typeof snap.serverNow === 'number') {
         state.clockOffsetMs = snap.serverNow - Date.now();
       }
+      if (snap && snap.serverVersion) {
+        showUpdateBanner(String(snap.serverVersion));
+      }
       state.snapshot = snap;
       renderSnapshot(snap);
     });
@@ -1840,6 +1887,10 @@
   });
 
   /* ===== BOOTSTRAP ===== */
+  checkServerVersion();
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') checkServerVersion();
+  });
   var initialCode = parseRoomCodeFromPath();
   if (initialCode) {
     connectRoom(initialCode);

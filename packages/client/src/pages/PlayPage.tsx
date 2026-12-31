@@ -27,6 +27,7 @@ import { BrandLogo, SheriffBadge } from '../components/common/BrandLogo.js';
 import { FullscreenButton } from '../components/common/FullscreenButton.js';
 import { HostLobbyControls } from '../components/play/HostLobbyControls.js';
 import { JoinWizard } from '../components/play/JoinWizard.js';
+import { MobileFullscreenTip } from '../components/play/MobileFullscreenTip.js';
 import { MobilePauseScreen } from '../components/play/MobilePauseScreen.js';
 import { MobileReviewHost } from '../components/play/MobileReviewHost.js';
 import { MobileReviewPlayer } from '../components/play/MobileReviewPlayer.js';
@@ -40,6 +41,7 @@ import {
   savePlayerSession,
   type TypedClientSocket,
 } from '../lib/socket.js';
+import { reportServerVersion } from '../lib/version.js';
 
 export const PlayPage: React.FC = () => {
   const { code: routeCode } = useParams<{ code?: string }>();
@@ -104,6 +106,7 @@ export const PlayPage: React.FC = () => {
 
     socket.on('connect', tryAutoReconnect);
     socket.on('room:state', (next) => {
+      reportServerVersion(next.serverVersion);
       setSnapshot(next);
       setNeedsJoin(false);
       setBannerError(null);
@@ -427,6 +430,7 @@ export const PlayPage: React.FC = () => {
         {/* LOBBY */}
         {snapshot.phase === 'LOBBY' && (
           <>
+            <MobileFullscreenTip />
             {isHost ? (
               <HostLobbyControls
                 snapshot={snapshot}

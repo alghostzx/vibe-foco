@@ -228,4 +228,84 @@ test.describe('Vibe-Foco Admin Defaults, Team Name Reroll & /tv-ancient Collecti
       ]);
     }
   });
+
+  test('shows release version in footer, alerts when server version is newer (modern & /tv-ancient), and displays mobile fullscreen tip', async ({
+    browser,
+  }) => {
+    const homeCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const ancientCtx = await browser.newContext({
+      viewport: { width: 1280, height: 720 },
+      userAgent: TIZEN_CHROME_63_UA,
+    });
+    const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+
+    const home = await homeCtx.newPage();
+    const ancient = await ancientCtx.newPage();
+    const mobile = await mobileCtx.newPage();
+
+    try {
+      // 1. Modern HomePage shows release version right next to Créditos & GitHub (MIT)
+      //    AND the TV recovery form stays strictly inside the TV card (no horizontal overflow!)
+      await home.goto('/');
+      await expect(home.getByTestId('app-version-label')).toContainText(/versão \d+\.\d+\.\d+/);
+      await expect(home.getByTestId('version-update-banner')).toHaveCount(0);
+
+      await home.getByRole('button', { name: /Recuperar sessão de TV/i }).click();
+      await expect(home.getByTestId('btn-recover-tv-submit')).toBeVisible();
+      const recoverBoundsOk = await home.evaluate(() => {
+        const card = document.querySelector('[data-testid="home-tv-card"]')?.getBoundingClientRect();
+        const btn = document.querySelector('[data-testid="btn-recover-tv-submit"]')?.getBoundingClientRect();
+        const input = document.querySelector('[data-testid="input-recover-tv-code"]')?.getBoundingClientRect();
+        if (!card || !btn || !input) return false;
+        return input.left >= card.left && btn.right <= card.right + 0.5 && input.right <= btn.left + 0.5;
+      });
+      expect(recoverBoundsOk).toBe(true);
+
+      // 2. Simulate server upgraded to newer version -> banner appears on modern SPA
+      await home.route('**/health*', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'ok', service: 'vibe-foco', version: '9.9.9' }),
+        }),
+      );
+      await home.reload();
+      await expect(home.getByTestId('version-update-banner')).toBeVisible();
+      await expect(home.getByTestId('version-update-banner')).toContainText('v9.9.9');
+      await home.unroute('**/health*');
+
+      // 3. Same outdated-version detection works on /tv-ancient (Chrome 63 ES5)
+      await ancient.route('**/health*', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'ok', service: 'vibe-foco', version: '9.9.9' }),
+        }),
+      );
+      await ancient.goto('/tv-ancient');
+      await expect(ancient.getByTestId('ancient-update-banner')).toBeVisible();
+      await expect(ancient.getByTestId('ancient-update-banner')).toContainText('v9.9.9');
+      await ancient.unroute('**/health*');
+
+      // 4. Mobile player lobby displays fullscreen micro-tutorial and persists dismissal
+      await home.reload();
+      await home.getByTestId('btn-start-tv').click();
+      await expect(home.getByTestId('tv-room-code')).toBeVisible();
+      const roomCode = (await home.getByTestId('tv-room-code').textContent())!.trim();
+
+      await mobile.goto(`/join/${roomCode}`);
+      await mobile.getByTestId('icon-opt-fox').click();
+      await mobile.getByTestId('wizard-next-1').click();
+      await mobile.getByTestId('wizard-player-name-0').fill('Alice');
+      await mobile.getByTestId('wizard-next-2').click();
+      await mobile.getByTestId('wizard-pick-team-A').click();
+      await mobile.getByTestId('btn-host-tour-skip').click();
+
+      await expect(mobile.getByTestId('mobile-fullscreen-tip')).toBeVisible();
+      await mobile.getByTestId('btn-fs-tip-dismiss').click();
+      await expect(mobile.getByTestId('mobile-fullscreen-tip')).toHaveCount(0);
+    } finally {
+      await Promise.all([homeCtx.close(), ancientCtx.close(), mobileCtx.close()]);
+    }
+  });
 });

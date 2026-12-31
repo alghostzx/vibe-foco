@@ -154,5 +154,11 @@ describe('ancientBrowser detection, app auto-redirect, QR SVG & Chrome-63 asset 
     // Ensure /tv-ancient never leaks voting intervals under the mistyped state.timerHandle name
     expect(ancientJs).not.toMatch(/\bstate\.timerHandle\b/);
     expect(ancientJs).toMatch(/\bstate\.clockOffsetMs\b/);
+
+    // Ensure /tv-ancient CLIENT_VERSION stays strictly synchronized with root package.json
+    const rootPkg = JSON.parse(
+      fs.readFileSync(path.resolve(import.meta.dirname, '../../../../package.json'), 'utf8'),
+    ) as { version: string };
+    expect(ancientJs).toContain(`var CLIENT_VERSION = '${rootPkg.version}';`);
   });
 });

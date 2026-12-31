@@ -28,6 +28,7 @@ import {
   saveTvSession,
   type TypedClientSocket,
 } from '../lib/socket.js';
+import { reportServerVersion } from '../lib/version.js';
 
 export const TvPage: React.FC = () => {
   const { code: routeCode } = useParams<{ code?: string }>();
@@ -141,6 +142,7 @@ export const TvPage: React.FC = () => {
 
     socket.on('connect', attach);
     socket.on('room:state', (next) => {
+      reportServerVersion(next.serverVersion);
       setSnapshot(next);
       setStatusError(null);
     });

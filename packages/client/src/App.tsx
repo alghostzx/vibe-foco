@@ -1,5 +1,6 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { VersionUpdateBanner } from './components/common/VersionUpdateBanner.js';
 import { useViewportMetrics } from './hooks/useViewport.js';
 import { AdminPage } from './pages/AdminPage.js';
 import { CreditsPage } from './pages/CreditsPage.js';
@@ -13,6 +14,7 @@ export const App: React.FC = () => {
 
   return (
     <BrowserRouter>
+      <VersionUpdateBanner />
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/tv" element={<TvPage />} />

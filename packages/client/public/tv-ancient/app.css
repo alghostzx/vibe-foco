@@ -194,12 +194,20 @@ input:focus {
 
 .recover-row {
   display: flex;
+  width: 100%;
+  min-width: 0;
   margin-top: 0.85rem;
 }
 
 .recover-row .input-code {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   margin-right: 0.5rem;
+}
+
+.recover-row .btn-gold {
+  flex-shrink: 0;
 }
 
 .error-box {
@@ -1044,4 +1052,35 @@ input:focus {
   background-color: rgba(250, 204, 21, 0.14);
   padding: 0.75rem;
   margin-top: 0.4rem;
+}
+
+/* ===== OUTDATED VERSION BANNER ===== */
+.update-banner {
+  position: fixed;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  border-radius: 1rem;
+  border: 2px solid #facc15;
+  background-color: #140724;
+  color: #fff7e6;
+  padding: 0.55rem 0.9rem;
+  font-size: 0.9rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  max-width: 92vw;
+}
+
+.update-banner-btn {
+  margin-left: 0.75rem;
+  cursor: pointer;
+  border: none;
+  border-radius: 0.65rem;
+  background-color: #facc15;
+  color: #140724;
+  font-weight: 900;
+  font-size: 0.85rem;
+  padding: 0.4rem 0.75rem;
 }

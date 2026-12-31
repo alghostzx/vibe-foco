@@ -467,6 +467,8 @@ export interface ClientRoomSnapshot {
   } | null;
   mvpStats: MatchMvpStats | null;
   serverNow: number;
+  /** Runtime release version of the server (used by clients to detect stale frontend bundles) */
+  serverVersion?: string;
 }
 
 export interface RoomPreviewResponse {

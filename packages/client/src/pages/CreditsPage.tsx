@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, BookOpen, Code2, ExternalLink, FileText, Music, Sparkles, Type } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { BrandLogo } from '../components/common/BrandLogo.js';
+import { CLIENT_VERSION } from '../lib/version.js';
 
 interface AudioCreditsTrack {
   id: string;
@@ -85,9 +86,17 @@ export const CreditsPage: React.FC = () => {
 
         {/* Hero / Authorship */}
         <section className="party-card rounded-3xl p-6 sm:p-8 space-y-4">
-          <div className="inline-flex items-center gap-2 rounded-full bg-brand-gold/20 border border-brand-gold/50 px-3.5 py-1 text-xs font-bold text-brand-gold uppercase tracking-wider">
-            <Sparkles className="w-3.5 h-3.5" />
-            Créditos & Licenças
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 rounded-full bg-brand-gold/20 border border-brand-gold/50 px-3.5 py-1 text-xs font-bold text-brand-gold uppercase tracking-wider">
+              <Sparkles className="w-3.5 h-3.5" />
+              Créditos & Licenças
+            </div>
+            <span
+              data-testid="credits-version-badge"
+              className="rounded-full bg-white/10 border border-white/15 px-3 py-1 text-xs font-bold text-cream/80"
+            >
+              versão {CLIENT_VERSION}
+            </span>
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-bold text-cream">
             Sobre o Vibe-Foco

@@ -68,6 +68,7 @@ import type { ImageCatalog } from '../services/imageCatalog.js';
 import type { RoomManager } from '../services/roomManager.js';
 import { generateId, timingSafeEqualStr } from '../utils/crypto.js';
 import { SlidingWindowRateLimiter } from '../utils/rateLimiter.js';
+import { getServerVersion } from '../utils/version.js';
 
 interface SocketSession {
   roomCode: string | null;
@@ -146,6 +147,7 @@ export function attachSocketGateway(
       roomManager.getVotingTiming(),
     );
     snapshot.tvAutoPerformanceMode = tvAutoPerfModes.get(roomCode) ?? false;
+    snapshot.serverVersion = getServerVersion();
     socket.emit('room:state', snapshot);
   };
 

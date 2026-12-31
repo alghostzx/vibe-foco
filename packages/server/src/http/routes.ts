@@ -11,6 +11,7 @@ import {
   type ImageProcessor,
 } from '../services/imageProcessor.js';
 import type { RoomManager } from '../services/roomManager.js';
+import { getServerVersion } from '../utils/version.js';
 
 export function registerPublicRoutes(
   app: FastifyInstance,
@@ -19,10 +20,12 @@ export function registerPublicRoutes(
   imageProcessor: ImageProcessor,
   audioCatalog?: AudioCatalog,
 ): void {
-  app.get('/health', async () => {
+  app.get('/health', async (_req, reply) => {
+    reply.header('Cache-Control', 'no-store');
     return {
       status: 'ok',
       service: 'vibe-foco',
+      version: getServerVersion(),
       imagesLoaded: imageCatalog.list().length,
       timestamp: Date.now(),
     };

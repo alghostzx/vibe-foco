@@ -6,6 +6,7 @@ import { isValidRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from '@vibe-foco
 import { soundManager } from '../audio/soundManager.js';
 import { BrandLogo } from '../components/common/BrandLogo.js';
 import { loadPlayerSession, loadTvSession, saveTvSession } from '../lib/socket.js';
+import { CLIENT_VERSION } from '../lib/version.js';
 
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
@@ -96,7 +97,8 @@ export const HomePage: React.FC = () => {
           initial={{ opacity: 0, x: -20 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ delay: 0.08 }}
-          className="party-card rounded-3xl p-6 flex flex-col justify-between gap-5"
+          data-testid="home-tv-card"
+          className="party-card rounded-3xl p-6 flex flex-col justify-between gap-5 min-w-0"
         >
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-brand-teal/20 border border-brand-teal/40 px-3 py-1 text-sm font-bold text-cyan-200 mb-3">
@@ -144,18 +146,24 @@ export const HomePage: React.FC = () => {
             </button>
 
             {showRecoverTv && (
-              <form onSubmit={handleRecoverTv} className="flex gap-2 pt-1">
+              <form
+                onSubmit={handleRecoverTv}
+                data-testid="form-recover-tv"
+                className="flex w-full min-w-0 gap-2 pt-1"
+              >
                 <input
                   type="text"
                   value={recoverTvCode}
                   onChange={(e) => setRecoverTvCode(e.target.value.toUpperCase())}
                   maxLength={6}
                   placeholder="EX: A7K9M2"
-                  className="flex-1 rounded-xl bg-plum-950/80 border-2 border-white/20 px-3 py-2 text-center font-display text-lg tracking-widest uppercase text-cream focus:outline-none focus:border-brand-teal"
+                  data-testid="input-recover-tv-code"
+                  className="flex-1 min-w-0 w-full rounded-xl bg-plum-950/80 border-2 border-white/20 px-3 py-2 text-center font-display text-lg tracking-widest uppercase text-cream focus:outline-none focus:border-brand-teal"
                 />
                 <button
                   type="submit"
-                  className="cursor-pointer rounded-xl bg-brand-gold text-plum-950 font-bold px-4 py-2 hover:bg-yellow-300"
+                  data-testid="btn-recover-tv-submit"
+                  className="shrink-0 cursor-pointer rounded-xl bg-brand-gold text-plum-950 font-bold px-4 py-2 hover:bg-yellow-300"
                 >
                   Abrir
                 </button>
@@ -233,6 +241,10 @@ export const HomePage: React.FC = () => {
         >
           GitHub (MIT)
         </a>
+        <span>•</span>
+        <span data-testid="app-version-label" className="text-cream/65">
+          versão {CLIENT_VERSION}
+        </span>
       </footer>
     </div>
   );
