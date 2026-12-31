@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CastVotePayloadSchema,
   COOL_TEAM_NAMES,
   DEFAULT_DRAW_ALPHABET,
   DEFAULT_HOUSE_RULES_LINES,
   DEFAULT_HOUSE_RULES_TEXT,
   DEVICE_ICONS,
+  FACTORY_DEFAULT_ROOM_SETTINGS,
   FULL_ALPHABET,
   getDeviceIcon,
   getReviewEmote,
@@ -14,12 +16,18 @@ import {
   LOOSE_IMAGES_COLLECTION_ID,
   LOOSE_IMAGES_COLLECTION_NAME,
   MAX_HOUSE_RULES_LENGTH,
+  MAX_ROUND_SECONDS,
   MAX_TEAM_NAME_LENGTH,
+  MAX_WHERE_IS_THRESHOLD,
+  MIN_ROUND_SECONDS,
+  MIN_WHERE_IS_THRESHOLD,
   parseHouseRulesLines,
   pickInitialTeamsConfig,
   pickTeamNamePair,
+  PlaceVotePinPayloadSchema,
   REVIEW_EMOTES,
   ROOM_CODE_ALPHABET,
+  sanitizeDefaultRoomSettings,
   SendEmotePayloadSchema,
   SILLY_TEAM_NAMES,
   SubmitWordPayloadSchema,
@@ -27,6 +35,10 @@ import {
   TriageDecisionPayloadSchema,
   TvPreloadStatusPayloadSchema,
   UpdateSettingsPayloadSchema,
+  validateVotingModeEligibility,
+  VotingCorrectWordPayloadSchema,
+  VotingForceClosePayloadSchema,
+  VotingSetEditingPayloadSchema,
   type ImageAsset,
 } from './index.js';
 
@@ -232,5 +244,84 @@ describe('@vibe-foco/shared — Collections, Constants & Event Schemas', () => {
     expect(coolPair.vibe).toBe('cool');
     const sillyPair = pickTeamNamePair(Math.random, 'silly');
     expect(sillyPair.vibe).toBe('silly');
+  });
+
+  it('sanitizes global DefaultRoomSettings defensively and validates Voting Mode schemas & eligibility edge cases', () => {
+    // Null / undefined -> factory defaults
+    expect(sanitizeDefaultRoomSettings(undefined)).toEqual(FACTORY_DEFAULT_ROOM_SETTINGS);
+    expect(sanitizeDefaultRoomSettings(null)).toEqual(FACTORY_DEFAULT_ROOM_SETTINGS);
+
+    // Clamping, CRLF normalization, 400-char cap, invalid enum fallback, NaN handling
+    const sanitized = sanitizeDefaultRoomSettings({
+      houseRulesText: `${'x'.repeat(MAX_HOUSE_RULES_LENGTH + 25)}\r\nextra`,
+      showRulesReminder: false,
+      roundDurationSeconds: 9999,
+      scoringMode: 'bogus',
+      votingModeEnabled: true,
+      whereIsThreshold: 99,
+      showTeamWordsInVotingMode: true,
+    });
+    expect(sanitized.houseRulesText).toHaveLength(MAX_HOUSE_RULES_LENGTH);
+    expect(sanitized.showRulesReminder).toBe(false);
+    expect(sanitized.roundDurationSeconds).toBe(MAX_ROUND_SECONDS);
+    expect(sanitized.scoringMode).toBe('total_points');
+    expect(sanitized.votingModeEnabled).toBe(true);
+    expect(sanitized.whereIsThreshold).toBe(MAX_WHERE_IS_THRESHOLD);
+    expect(sanitized.showTeamWordsInVotingMode).toBe(true);
+
+    const lowClamp = sanitizeDefaultRoomSettings({
+      houseRulesText: 'Linha 1\r\nLinha 2',
+      roundDurationSeconds: 5,
+      whereIsThreshold: 0,
+      scoringMode: 'round_wins',
+    });
+    expect(lowClamp.houseRulesText).toBe('Linha 1\nLinha 2');
+    expect(lowClamp.roundDurationSeconds).toBe(MIN_ROUND_SECONDS);
+    expect(lowClamp.whereIsThreshold).toBe(MIN_WHERE_IS_THRESHOLD);
+    expect(lowClamp.scoringMode).toBe('round_wins');
+
+    const nanFallback = sanitizeDefaultRoomSettings({
+      roundDurationSeconds: Number.NaN,
+      whereIsThreshold: Number.POSITIVE_INFINITY,
+    });
+    expect(nanFallback.roundDurationSeconds).toBe(FACTORY_DEFAULT_ROOM_SETTINGS.roundDurationSeconds);
+    expect(nanFallback.whereIsThreshold).toBe(FACTORY_DEFAULT_ROOM_SETTINGS.whereIsThreshold);
+
+    // Voting Mode Zod schemas
+    expect(
+      UpdateSettingsPayloadSchema.safeParse({
+        votingModeEnabled: true,
+        whereIsThreshold: 3,
+        showTeamWordsInVotingMode: true,
+      }).success,
+    ).toBe(true);
+    expect(UpdateSettingsPayloadSchema.safeParse({ whereIsThreshold: 0 }).success).toBe(false);
+    expect(UpdateSettingsPayloadSchema.safeParse({ whereIsThreshold: 6 }).success).toBe(false);
+
+    expect(CastVotePayloadSchema.safeParse({ wordId: 'w1', choice: 'approve' }).success).toBe(true);
+    expect(CastVotePayloadSchema.safeParse({ wordId: 'w1', choice: 'reject' }).success).toBe(true);
+    expect(CastVotePayloadSchema.safeParse({ wordId: 'w1', choice: 'where_is' }).success).toBe(true);
+    expect(CastVotePayloadSchema.safeParse({ wordId: 'w1', choice: 'abstain' }).success).toBe(false);
+
+    expect(PlaceVotePinPayloadSchema.safeParse({ wordId: 'w1', x: 0, y: 1 }).success).toBe(true);
+    expect(PlaceVotePinPayloadSchema.safeParse({ wordId: 'w1', x: -0.1, y: 0.5 }).success).toBe(false);
+    expect(PlaceVotePinPayloadSchema.safeParse({ wordId: 'w1', x: 0.5, y: 1.2 }).success).toBe(false);
+
+    expect(VotingSetEditingPayloadSchema.safeParse({ editing: true }).success).toBe(true);
+    expect(VotingCorrectWordPayloadSchema.safeParse({ wordId: 'w1', correctedText: 'abacate' }).success).toBe(true);
+    expect(VotingCorrectWordPayloadSchema.safeParse({ wordId: 'w1', correctedText: '' }).success).toBe(false);
+    expect(VotingForceClosePayloadSchema.safeParse({ wordId: 'w1' }).success).toBe(true);
+
+    // Eligibility edge cases: 0 devices, 1 device, 2:5 ratio
+    expect(validateVotingModeEligibility([]).eligible).toBe(false);
+    expect(validateVotingModeEligibility([{ playerNames: ['A'] }]).eligible).toBe(false);
+    const ratio5to2 = validateVotingModeEligibility([
+      { playerNames: ['A', 'B'] },
+      { playerNames: ['C', 'D', 'E', 'F', 'G'] },
+      { playerNames: ['H', 'I'] },
+    ]);
+    expect(ratio5to2.eligible).toBe(false);
+    expect(ratio5to2.maxPeoplePerDevice).toBe(5);
+    expect(ratio5to2.minPeoplePerDevice).toBe(2);
   });
 });

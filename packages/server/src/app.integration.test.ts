@@ -588,4 +588,143 @@ describe('Integration: Admin API & Optional Password Protection', () => {
     expect(ftSnap.currentRound!.wordsA[0]!.displayText).toBe('abacate');
     expect(ftSnap.currentRound!.wordsA[0]!.status).toBe('CORRECTED');
   });
+
+  it('exercises Voting Mode live timers (10s early majority, LOCATING author timeout, 30s hard timeout), Host emotes, 2:1 ratio rejection, player leave auto-close, and password-protected /admin/api/defaults', async () => {
+    const { app, url } = await startTestServer({
+      ADMIN_PASSWORD: 'admin-voting-secret',
+      COUNTDOWN_MS: '60',
+      GRACE_TIME_MS: '80',
+      VOTING_EARLY_MAJORITY_DELAY_MS: '180',
+      VOTING_HARD_TIMEOUT_MS: '450',
+      VOTING_LOCATE_TIMEOUT_MS: '180',
+      VOTING_LOCATE_REVEAL_MIN_MS: '40',
+      VOTING_LOCATE_REVEAL_MAX_MS: '60',
+      VOTING_VERDICT_HOLD_MS: '80',
+    });
+
+    // 1. /admin/api/defaults enforces ADMIN_PASSWORD and persists voting defaults
+    expect((await app.fastify.inject({ method: 'GET', url: '/admin/api/defaults' })).statusCode).toBe(401);
+    expect(
+      (await app.fastify.inject({ method: 'PUT', url: '/admin/api/defaults', payload: { votingModeEnabled: true } }))
+        .statusCode,
+    ).toBe(401);
+    expect((await app.fastify.inject({ method: 'POST', url: '/admin/api/defaults/reset' })).statusCode).toBe(401);
+
+    const loginRes = await app.fastify.inject({
+      method: 'POST',
+      url: '/admin/api/login',
+      payload: { password: 'admin-voting-secret' },
+    });
+    const rawCookie = loginRes.headers['set-cookie'];
+    const cookie = Array.isArray(rawCookie) ? rawCookie[0]! : String(rawCookie);
+
+    const putDef = await app.fastify.inject({
+      method: 'PUT',
+      url: '/admin/api/defaults',
+      headers: { cookie },
+      payload: { votingModeEnabled: true, whereIsThreshold: 1, showTeamWordsInVotingMode: false },
+    });
+    expect(putDef.statusCode).toBe(200);
+    expect(putDef.json().defaults).toMatchObject({
+      votingModeEnabled: true,
+      whereIsThreshold: 1,
+      showTeamWordsInVotingMode: false,
+    });
+
+    // 2. New room inherits Voting Mode defaults from Admin!
+    const createRes = await app.fastify.inject({ method: 'POST', url: '/api/rooms' });
+    const { code, tvToken } = createRes.json() as { code: string; tvToken: string };
+
+    const tv = await connectSocket(url);
+    await tv.emitWithAck('tv:attach', { code, tvToken });
+
+    // Join 3 devices with 3:1 ratio -> startMatch MUST fail with VOTING_INELIGIBLE
+    const host = await connectSocket(url);
+    const pA2 = await connectSocket(url);
+    const pB1 = await connectSocket(url);
+    await host.emitWithAck('player:join', { code, iconId: 'fox', playerNames: ['Alice'], teamId: 'A' });
+    await pA2.emitWithAck('player:join', { code, iconId: 'cat', playerNames: ['B1', 'B2', 'B3'], teamId: 'A' });
+    await pB1.emitWithAck('player:join', { code, iconId: 'dog', playerNames: ['Carla'], teamId: 'B' });
+
+    const badStart = await host.emitWithAck('host:startMatch');
+    expect(badStart.ok).toBe(false);
+    if (!badStart.ok) expect(badStart.code).toBe('VOTING_INELIGIBLE');
+
+    // Replace pA2 with 1-person device + add 4th device pB2 (so 3 eligible voters per word)
+    expect((await pA2.emitWithAck('player:leave')).ok).toBe(true);
+    const pA2Fair = await connectSocket(url);
+    const pB2 = await connectSocket(url);
+    await pA2Fair.emitWithAck('player:join', { code, iconId: 'cat', playerNames: ['Bruno'], teamId: 'A' });
+    await pB2.emitWithAck('player:join', { code, iconId: 'owl', playerNames: ['Diego'], teamId: 'B' });
+
+    expect((await host.emitWithAck('host:startMatch')).ok).toBe(true);
+    expect((await host.emitWithAck('host:pickLetter', { mode: 'manual', letter: 'A' })).ok).toBe(true);
+
+    const playingPromise = waitForSnapshot(host, (s) => s.phase === 'PLAYING');
+    expect((await host.emitWithAck('host:startCountdown')).ok).toBe(true);
+    await playingPromise;
+
+    // Host submits 3 words -> 3 words in voting queue (all authored by host; eligible = pA2Fair, pB1, pB2)
+    expect((await host.emitWithAck('word:submit', { text: 'abacaxi', typingDurationMs: 500 })).ok).toBe(true);
+    expect((await host.emitWithAck('word:submit', { text: 'aviao', typingDurationMs: 500 })).ok).toBe(true);
+    expect((await host.emitWithAck('word:submit', { text: 'anel', typingDurationMs: 500 })).ok).toBe(true);
+
+    // End round quickly
+    const firstWordPromise = waitForSnapshot(
+      tv,
+      (s) => s.phase === 'REVIEW' && s.currentRound?.voting?.currentIndex === 0,
+    );
+    const internalRoom = app.roomManager.getRoom(code)!;
+    internalRoom.currentRound!.phaseEndsAt = Date.now() + 15;
+    app.roomManager.scheduleRoundEnd(internalRoom);
+    const snap0 = await firstWordPromise;
+    const w0Id = snap0.currentRound!.voting!.currentWordId;
+
+    // Host CAN send review:emote during Voting Mode REVIEW!
+    const emoteBurst = new Promise<{ emoji: string }>((resolve) => tv.once('review:emoteBurst', resolve));
+    const hostEmote = await host.emitWithAck('review:emote', { emoteId: 'fire' });
+    expect(hostEmote.ok).toBe(true);
+    expect((await emoteBurst).emoji).toBe('🔥');
+
+    // Word 0: trigger LOCATING (threshold=1) and let it time out without author pin -> authorTimedOut=true
+    const timeoutBackToVoting = waitForSnapshot(
+      tv,
+      (s) =>
+        s.currentRound?.voting?.currentWordId === w0Id &&
+        s.currentRound?.voting?.subPhase === 'VOTING' &&
+        s.currentRound?.voting?.authorTimedOut === true,
+    );
+    expect((await pB1.emitWithAck('vote:cast', { wordId: w0Id, choice: 'where_is' })).ok).toBe(true);
+    await timeoutBackToVoting;
+
+    // Word 0: 2 of 3 eligible voters approve (irrefutable majority!) -> closes automatically after earlyMajorityDelayMs (180ms)
+    const word1Promise = waitForSnapshot(
+      tv,
+      (s) => s.phase === 'REVIEW' && s.currentRound?.voting?.currentIndex === 1,
+    );
+    expect((await pA2Fair.emitWithAck('vote:cast', { wordId: w0Id, choice: 'approve' })).ok).toBe(true);
+    expect((await pB1.emitWithAck('vote:cast', { wordId: w0Id, choice: 'approve' })).ok).toBe(true);
+    const snap1 = await word1Promise;
+    const w1Id = snap1.currentRound!.voting!.currentWordId;
+
+    // Word 1: nobody votes -> hardTimeoutMs (450ms) auto-closes as APPROVED (0x0 tie) and advances to Word 2!
+    const word2Promise = waitForSnapshot(
+      tv,
+      (s) => s.phase === 'REVIEW' && s.currentRound?.voting?.currentIndex === 2,
+    );
+    const snap2 = await word2Promise;
+    const w2Id = snap2.currentRound!.voting!.currentWordId;
+
+    // Word 2: pA2Fair & pB1 vote reject, then pB2 leaves the room -> remaining 2/2 voted -> auto-closes -> FINAL_TOUCHES!
+    const ftPromise = waitForSnapshot(tv, (s) => s.phase === 'FINAL_TOUCHES');
+    expect((await pA2Fair.emitWithAck('vote:cast', { wordId: w2Id, choice: 'reject' })).ok).toBe(true);
+    expect((await pB1.emitWithAck('vote:cast', { wordId: w2Id, choice: 'reject' })).ok).toBe(true);
+    expect((await pB2.emitWithAck('player:leave')).ok).toBe(true);
+    const ftSnap = await ftPromise;
+
+    const w2Final = ftSnap.currentRound!.wordsA.find((w) => w.id === w2Id)!;
+    expect(w2Final.status).toBe('BLOCKED');
+    const w1Final = ftSnap.currentRound!.wordsA.find((w) => w.id === w1Id)!;
+    expect(w1Final.status).toBe('APPROVED');
+  });
 });

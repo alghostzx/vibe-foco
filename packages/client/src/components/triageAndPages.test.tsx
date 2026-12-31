@@ -471,6 +471,20 @@ describe('Triage UI, TV Screens, JoinWizard, HomePage & AdminPage', () => {
     await waitFor(() => expect(screen.getByTestId('admin-room-A7K9M2')).toBeInTheDocument());
     expect(screen.getByTestId('admin-cache-section')).toHaveTextContent('3 arquivos');
 
+    // Verify exact required section order on /admin:
+    // 1. Sessões Ativas -> 2. Regras Padrão -> 3. Coleções & Imagens -> 4. Fábrica de Imagens IA -> 5. Cache de Miniaturas
+    const secRooms = screen.getByTestId('admin-rooms-section');
+    const secDefaults = screen.getByTestId('admin-default-rules-section');
+    const secCollections = screen.getByTestId('admin-collection-browser');
+    const secFactory = screen.getByTestId('admin-factory-section');
+    const secCache = screen.getByTestId('admin-cache-section');
+    const ordered = [secRooms, secDefaults, secCollections, secFactory, secCache];
+    for (let i = 0; i < ordered.length - 1; i++) {
+      expect(
+        ordered[i]!.compareDocumentPosition(ordered[i + 1]!) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+
     // Open collection browser -> see thumbnail with resolution -> open & close lightbox
     fireEvent.click(screen.getByTestId('admin-collection-btn-col-demo'));
     expect(screen.getByTestId('admin-collection-grid')).toHaveTextContent('1920×1440');
@@ -506,5 +520,35 @@ describe('Triage UI, TV Screens, JoinWizard, HomePage & AdminPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Imagens/i }));
     const thumbImg = screen.getByAltText('Cozinha') as HTMLImageElement;
     expect(thumbImg.getAttribute('src')).toContain('?variant=thumb');
+  });
+
+  it('hides team names, colors, and full word lists during TRIAGE when Collective Voting Mode is enabled', () => {
+    const snapVotingTriage = makeSnapshot({
+      settings: {
+        roundDurationSeconds: 120,
+        selectedImageIds: ['img-1'],
+        showRulesReminder: true,
+        votingModeEnabled: true,
+      },
+    });
+
+    render(
+      <>
+        <TvReview snapshot={snapVotingTriage} emotes={[]} />
+        <MobileReviewHost
+          snapshot={{ ...snapVotingTriage, viewerRole: 'HOST', selfDeviceId: 'dev_1' }}
+          onResolveTriage={vi.fn(async () => ({}))}
+          onReviewDecision={vi.fn(async () => ({}))}
+          onStartScoring={vi.fn()}
+        />
+      </>,
+    );
+
+    expect(screen.getByText(/Triagem antes da Votação Anônima/i)).toBeInTheDocument();
+    expect(screen.getByText('Palavra 1')).toBeInTheDocument();
+    expect(screen.getByText('Palavra 2')).toBeInTheDocument();
+    expect(screen.queryByTestId('host-full-word-list')).not.toBeInTheDocument();
+    expect(screen.queryByText('Equipe Turquesa')).not.toBeInTheDocument();
+    expect(screen.queryByText('Equipe Tangerina')).not.toBeInTheDocument();
   });
 });

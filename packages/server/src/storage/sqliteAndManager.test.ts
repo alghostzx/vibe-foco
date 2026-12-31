@@ -280,21 +280,28 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     expect(existingRoom.settings.scoringMode).toBe('total_points');
     expect(existingRoom.settings.showRulesReminder).toBe(true);
 
-    // Update global defaults
+    // Update global defaults (including Collective Voting Mode defaults)
     const updated = mgr1.updateDefaultRoomSettings({
       houseRulesText: 'Regra da casa 1\nRegra da casa 2',
       showRulesReminder: false,
       roundDurationSeconds: 90,
       scoringMode: 'round_wins',
+      votingModeEnabled: true,
+      whereIsThreshold: 3,
+      showTeamWordsInVotingMode: true,
     });
     expect(updated.roundDurationSeconds).toBe(90);
     expect(updated.scoringMode).toBe('round_wins');
     expect(updated.showRulesReminder).toBe(false);
+    expect(updated.votingModeEnabled).toBe(true);
+    expect(updated.whereIsThreshold).toBe(3);
+    expect(updated.showTeamWordsInVotingMode).toBe(true);
 
     // Existing room is NOT modified
     expect(existingRoom.settings.roundDurationSeconds).toBe(120);
     expect(existingRoom.settings.scoringMode).toBe('total_points');
     expect(existingRoom.settings.showRulesReminder).toBe(true);
+    expect(existingRoom.settings.votingModeEnabled).toBe(false);
 
     // New room inherits updated defaults
     const newRoom = mgr1.createRoom();
@@ -303,6 +310,9 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     expect(newRoom.settings.showRulesReminder).toBe(false);
     expect(newRoom.settings.roundDurationSeconds).toBe(90);
     expect(newRoom.settings.scoringMode).toBe('round_wins');
+    expect(newRoom.settings.votingModeEnabled).toBe(true);
+    expect(newRoom.settings.whereIsThreshold).toBe(3);
+    expect(newRoom.settings.showTeamWordsInVotingMode).toBe(true);
 
     mgr1.shutdown();
     store1.close();
@@ -317,14 +327,89 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     expect(postRestartRoom.settings.houseRulesText).toBe('Regra da casa 1\nRegra da casa 2');
     expect(postRestartRoom.settings.roundDurationSeconds).toBe(90);
     expect(postRestartRoom.settings.scoringMode).toBe('round_wins');
+    expect(postRestartRoom.settings.votingModeEnabled).toBe(true);
+    expect(postRestartRoom.settings.whereIsThreshold).toBe(3);
+    expect(postRestartRoom.settings.showTeamWordsInVotingMode).toBe(true);
 
     // Reset back to factory defaults
     const reset = mgr2.resetDefaultRoomSettings();
     expect(reset.roundDurationSeconds).toBe(120);
     expect(reset.scoringMode).toBe('total_points');
     expect(reset.showRulesReminder).toBe(true);
+    expect(reset.votingModeEnabled).toBe(false);
+    expect(reset.whereIsThreshold).toBe(2);
+    expect(reset.showTeamWordsInVotingMode).toBe(false);
 
     mgr2.shutdown();
+    store2.close();
+  });
+
+  it('recovers in-progress Voting Mode rooms (VOTING, LOCATING, VERDICT) safely on SQLite reboot without instant expiry', () => {
+    const tmp = makeTempDir('vibe-foco-voting-reboot-');
+    const dbPath = path.join(tmp, 'vibe-foco.db');
+    const store1 = new SqliteRoomStore(dbPath);
+
+    const makeRoom = (code: string, subPhase: 'VOTING' | 'LOCATING' | 'VERDICT') => {
+      const r = createInitialRoomState(code, [
+        {
+          id: 'img-1',
+          filename: '01.png',
+          label: 'Cena',
+          url: '/api/images/img-1',
+          collectionId: 'col',
+          collectionName: 'Col',
+        },
+      ], 1000);
+      r.phase = 'REVIEW';
+      r.currentRound = {
+        roundNumber: 1,
+        letter: 'A',
+        imageId: 'img-1',
+        durationMs: 60000,
+        remainingMs: 0,
+        phaseEndsAt: null,
+        wordsA: [],
+        wordsB: [],
+        graceSubmittedDeviceIds: [],
+        reviewCursor: null,
+        scoring: null,
+        letterRollNonce: 1,
+        imageRollNonce: 1,
+        voting: {
+          queueWordIds: ['w1'],
+          currentIndex: 0,
+          subPhase,
+          eligibleVoterIds: ['d2', 'd3'],
+          votes: {},
+          whereIsUsed: subPhase === 'LOCATING',
+          hostEditing: false,
+          elapsedVotingMs: 2000,
+          votingResumedAt: 1000,
+          subPhaseEndsAt: 2000,
+          pinsByDevice: {},
+          authorPinScheduled: subPhase === 'LOCATING',
+          revealedPins: [],
+          authorTimedOut: false,
+          lastVerdict: subPhase === 'VERDICT' ? { status: 'APPROVED', approveCount: 2, rejectCount: 0 } : null,
+        },
+      };
+      return r;
+    };
+
+    store1.saveRoom(makeRoom('VOT001', 'VOTING'));
+    store1.saveRoom(makeRoom('VOT002', 'LOCATING'));
+    store1.saveRoom(makeRoom('VOT003', 'VERDICT'));
+    store1.close();
+
+    const rebootNow = 500_000;
+    const store2 = new SqliteRoomStore(dbPath);
+    const loaded = store2.loadAllRooms(rebootNow);
+    const byCode = new Map(loaded.map((r) => [r.code, r]));
+
+    expect(byCode.get('VOT001')!.currentRound!.voting!.votingResumedAt).toBe(rebootNow);
+    expect(byCode.get('VOT002')!.currentRound!.voting!.subPhaseEndsAt).toBe(rebootNow + 15_000);
+    expect(byCode.get('VOT002')!.currentRound!.voting!.authorPinScheduled).toBe(false);
+    expect(byCode.get('VOT003')!.currentRound!.voting!.subPhaseEndsAt).toBe(rebootNow + 1_600);
     store2.close();
   });
 });

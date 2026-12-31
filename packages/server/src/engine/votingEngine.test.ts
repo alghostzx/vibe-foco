@@ -10,8 +10,10 @@ import {
   endGracePeriod,
   enterGracePeriod,
   joinNewDevice,
+  leaveDevice,
   pickRoundLetter,
   projectRoomSnapshot,
+  recordReviewEmote,
   resolveTriagePair,
   startCountdown,
   startMatch,
@@ -358,5 +360,155 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
     const fc = forceCloseCurrentVotingWord(room, hostId, w1, 25000, TIMING);
     expect(fc).toEqual({ status: 'APPROVED', approveCount: 1, rejectCount: 0 });
     expect(room.currentRound!.wordsA[0]!.status).toBe('CORRECTED');
+  });
+
+  it('handles LOCATING timeout without author pin (authorTimedOut=true) while still revealing anonymous guess pins', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom({ whereIsThreshold: 1 });
+    const [devA1, , devB1, devB2] = deviceIds as [string, string, string, string];
+    advanceToPlaying(room, hostId, 'A');
+    submitWord(room, devA1, 'abacaxi', 800, 6000);
+    enterGracePeriod(room, 5000, 10000);
+    endGracePeriod(room, 15000);
+
+    const voting = room.currentRound!.voting!;
+    const w1 = voting.queueWordIds[0]!;
+
+    // Single where_is vote triggers LOCATING when whereIsThreshold=1
+    const trigger = castWordVote(room, devB1, { wordId: w1, choice: 'where_is' }, 16000, TIMING);
+    expect(trigger.triggeredLocating).toBe(true);
+    expect(voting.subPhase).toBe('LOCATING');
+
+    // Only non-authors place pins (out-of-bounds coordinates get clamped to [0, 1])
+    placeVotingPin(room, devB1, { wordId: w1, x: -0.5, y: 1.8 }, 17000);
+    placeVotingPin(room, devB2, { wordId: w1, x: 0.4, y: 0.5 }, 17500);
+
+    // Timeout expires with zero author pins
+    const fin = finishVotingLocating(room, 31000, () => 0.2);
+    expect(fin.hasAuthorPin).toBe(false);
+    expect(voting.authorTimedOut).toBe(true);
+    expect(voting.subPhase).toBe('VOTING');
+    expect(voting.votingResumedAt).toBe(31000);
+    expect(voting.revealedPins).toHaveLength(2);
+    expect(voting.revealedPins.every((p) => p.kind === 'guess')).toBe(true);
+    expect(voting.revealedPins.every((p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)).toBe(true);
+  });
+
+  it('supports multiple co-authors placing author pins in LOCATING and schedules anti-sync reveal only once', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom({ whereIsThreshold: 1 });
+    const [devA1, devA2, devB1] = deviceIds as [string, string, string];
+    advanceToPlaying(room, hostId, 'A');
+    submitWord(room, devA1, 'abacaxi', 800, 6000);
+    expect(() => submitWord(room, devA2, 'abacaxi', 700, 6200)).toThrow(/já foi enviada/);
+
+    enterGracePeriod(room, 5000, 10000);
+    endGracePeriod(room, 15000);
+
+    const voting = room.currentRound!.voting!;
+    const w1 = voting.queueWordIds[0]!;
+    castWordVote(room, devB1, { wordId: w1, choice: 'where_is' }, 16000, TIMING);
+
+    // First co-author schedules reveal; second co-author adds second author pin without re-scheduling
+    const p1 = placeVotingPin(room, devA2, { wordId: w1, x: 0.3, y: 0.4 }, 17000);
+    const p2 = placeVotingPin(room, devA1, { wordId: w1, x: 0.35, y: 0.42 }, 17200);
+    expect(p1).toEqual({ isAuthor: true, shouldScheduleAntiSyncReveal: true });
+    expect(p2).toEqual({ isAuthor: true, shouldScheduleAntiSyncReveal: false });
+
+    finishVotingLocating(room, 18500);
+    expect(voting.revealedPins.filter((p) => p.kind === 'author')).toHaveLength(2);
+  });
+
+  it('enforces 30s hard timeout (0x0 approves, 0x1 blocks) and skips voting directly to FINAL_TOUCHES when all words are auto-confirmed', () => {
+    // 1. All words auto-confirmed -> jumps straight to FINAL_TOUCHES with voting=null
+    const allAuto = setupVotingRoom();
+    advanceToPlaying(allAuto.room, allAuto.hostId, 'A');
+    submitWord(allAuto.room, allAuto.deviceIds[0]!, 'água', 700, 6000);
+    submitWord(allAuto.room, allAuto.deviceIds[2]!, 'agua', 700, 6200);
+    enterGracePeriod(allAuto.room, 5000, 10000);
+    endGracePeriod(allAuto.room, 15000);
+    expect(allAuto.room.phase).toBe('FINAL_TOUCHES');
+    expect(allAuto.room.currentRound?.voting).toBeNull();
+
+    // 2. Hard 30s timeout: 0 votes -> tie 0x0 = APPROVED; 1 reject -> BLOCKED
+    const { room, hostId, deviceIds } = setupVotingRoom();
+    const [devA1, , devB1] = deviceIds as [string, string, string];
+    advanceToPlaying(room, hostId, 'A');
+    submitWord(room, devA1, 'abacaxi', 700, 6000);
+    submitWord(room, devA1, 'aviao', 700, 6500);
+    enterGracePeriod(room, 5000, 10000);
+    endGracePeriod(room, 15000);
+
+    const voting = room.currentRound!.voting!;
+    expect(shouldAutoCloseVoting(room, voting, 44999, TIMING)).toBe(false);
+    expect(shouldAutoCloseVoting(room, voting, 45000, TIMING)).toBe(true);
+    const vZero = resolveCurrentVotingWord(room, 45000, TIMING);
+    expect(vZero).toEqual({ status: 'APPROVED', approveCount: 0, rejectCount: 0 });
+
+    advanceVotingWord(room, 47000);
+    const w2 = voting.queueWordIds[1]!;
+    castWordVote(room, devB1, { wordId: w2, choice: 'reject' }, 48000, TIMING);
+    expect(shouldAutoCloseVoting(room, voting, 77000, TIMING)).toBe(true);
+    const vOneReject = resolveCurrentVotingWord(room, 77000, TIMING);
+    expect(vOneReject).toEqual({ status: 'BLOCKED', approveCount: 0, rejectCount: 1 });
+  });
+
+  it('merges authors and removes duplicate when Host live-correction collides with a teammate word, handles mid-vote player leave, records emotes on active word, and rejects out-of-range whereIsThreshold', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom();
+    expect(() =>
+      updateRoomSettings(room, hostId, { whereIsThreshold: 0 }, VALID_IMG_IDS),
+    ).toThrow(/Onde está/);
+    expect(() =>
+      updateRoomSettings(room, hostId, { whereIsThreshold: 6 }, VALID_IMG_IDS),
+    ).toThrow(/Onde está/);
+
+    const [devA1, devA2, devB1, devB2, devB3] = deviceIds as [
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    advanceToPlaying(room, hostId, 'A');
+    // Two distinct team A words submitted by different teammates (no triage collision: "abacaxi" vs "azul")
+    submitWord(room, devA1, 'abacaxi', 700, 6000);
+    submitWord(room, devA2, 'azul', 700, 6500);
+    enterGracePeriod(room, 5000, 10000);
+    endGracePeriod(room, 15000);
+
+    const voting = room.currentRound!.voting!;
+    expect(voting.queueWordIds).toHaveLength(2);
+    const firstId = voting.queueWordIds[0]!;
+    const secondId = voting.queueWordIds[1]!;
+    const secondWord = room.currentRound!.wordsA.find((w) => w.id === secondId)!;
+
+    // Emote during voting targets the currently active voting word for award tracking
+    recordReviewEmote(room, devB1, 'fire');
+    expect(room.currentRound!.emoteLog?.at(-1)?.targetWordId).toBe(firstId);
+
+    // Host corrects first word into the exact text of the second word -> removedAsDuplicate=true & authors merged!
+    const corr = correctCurrentVotingWord(
+      room,
+      hostId,
+      { wordId: firstId, correctedText: secondWord.displayText },
+      17000,
+    );
+    expect(corr).toEqual({ removedAsDuplicate: true, movedToFinalTouches: false });
+    expect(room.currentRound!.wordsA).toHaveLength(1);
+    expect(voting.queueWordIds[voting.currentIndex]).toBe(secondId);
+
+    // Both A1 and A2 are now authors of the remaining word, so NEITHER can vote on it!
+    expect(() =>
+      castWordVote(room, devA1, { wordId: secondId, choice: 'approve' }, 18000, TIMING),
+    ).toThrow(/não pode votar/);
+    expect(() =>
+      castWordVote(room, devA2, { wordId: secondId, choice: 'approve' }, 18000, TIMING),
+    ).toThrow(/não pode votar/);
+
+    // B1 and B2 vote approve (2/3 eligible). Then B3 leaves the room -> now 2/2 active eligible -> auto-closes!
+    castWordVote(room, devB1, { wordId: secondId, choice: 'approve' }, 18500, TIMING);
+    castWordVote(room, devB2, { wordId: secondId, choice: 'approve' }, 19000, TIMING);
+    expect(shouldAutoCloseVoting(room, voting, 19500, TIMING)).toBe(false);
+
+    leaveDevice(room, devB3, 19600);
+    expect(shouldAutoCloseVoting(room, voting, 19700, TIMING)).toBe(true);
   });
 });

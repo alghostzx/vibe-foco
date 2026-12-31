@@ -10,6 +10,7 @@ import { FullscreenButton } from './common/FullscreenButton.js';
 import { HostLobbyControls } from './play/HostLobbyControls.js';
 import { MobileReviewHost } from './play/MobileReviewHost.js';
 import { MobileReviewPlayer } from './play/MobileReviewPlayer.js';
+import { MobileRoundPlay } from './play/MobileRoundPlay.js';
 import { MobileVotingScreen } from './play/MobileVotingScreen.js';
 import { AwardsAutoScroller } from './tv/AwardsAutoScroller.js';
 import { TvGameOver } from './tv/TvGameOver.js';
@@ -1273,5 +1274,293 @@ describe('Mobile Host & Review Controls', () => {
     expect(screen.queryByTestId('btn-vote-approve')).not.toBeInTheDocument();
     expect(screen.getByTestId('btn-voting-host-edit')).toBeInTheDocument();
     authorView.unmount();
+  });
+
+  it('exercises MobileVotingScreen LOCATING pin tap, Host live correction & force close, VERDICT banners, emotes cooldown, and TvVotingView sub-phases', async () => {
+    const baseVotingRound = {
+      roundNumber: 1,
+      letter: 'A',
+      imageId: 'img-1',
+      imageUrl: '/api/images/img-1',
+      durationMs: 120_000,
+      remainingMs: 0,
+      phaseEndsAt: null,
+      wordCountA: 2,
+      wordCountB: 1,
+      wordsA: [],
+      wordsB: [],
+      graceSubmittedDeviceIds: [],
+      triagePair: null,
+      triageRemainingCount: 0,
+      reviewCursor: null,
+      scoring: null,
+      letterRollNonce: 1,
+      imageRollNonce: 1,
+      voting: {
+        currentIndex: 1,
+        totalWords: 3,
+        currentWordId: 'w2',
+        currentWordText: 'abacaxi',
+        wasCorrected: true,
+        subPhase: 'LOCATING' as const,
+        isAuthor: true,
+        canVote: false,
+        myVote: null,
+        hasPlacedPin: false,
+        eligibleCount: 3,
+        votedCount: 1,
+        approveCount: 1,
+        rejectCount: 0,
+        whereIsCount: 0,
+        whereIsThreshold: 2,
+        whereIsUsed: true,
+        hostEditing: false,
+        elapsedVotingMs: 4000,
+        votingResumedAt: null,
+        earlyMajorityDelayMs: 10_000,
+        hardTimeoutMs: 30_000,
+        subPhaseEndsAt: Date.now() + 12_000,
+        revealedPins: [],
+        authorTimedOut: false,
+        lastVerdict: null,
+        decidedWords: [
+          { id: 'w0', text: 'anel', status: 'APPROVED' as const },
+          { id: 'w1', text: 'azul', status: 'BLOCKED' as const },
+        ],
+      },
+    };
+
+    // 1. MobileVotingScreen LOCATING: author taps image -> normalized (x, y) sent to onPlacePin + ★ local pin
+    const onPlacePin = vi.fn(async () => null);
+    const onSetEditing = vi.fn(async () => null);
+    const onCorrectWord = vi.fn(async () => ({}));
+    const onForceClose = vi.fn(async () => null);
+    const onSendEmote = vi.fn(async () => null);
+
+    const locSnap = baseSnapshot({ phase: 'REVIEW', currentRound: baseVotingRound });
+    const locRender = render(
+      <MobileVotingScreen
+        snapshot={locSnap}
+        isHost={true}
+        onCastVote={vi.fn(async () => null)}
+        onPlacePin={onPlacePin}
+        onSetEditing={onSetEditing}
+        onCorrectWord={onCorrectWord}
+        onForceClose={onForceClose}
+        onSendEmote={onSendEmote}
+      />,
+    );
+
+    const locateImg = screen.getByTestId('voting-locate-image');
+    vi.spyOn(locateImg, 'getBoundingClientRect').mockReturnValue({
+      left: 100,
+      top: 50,
+      width: 200,
+      height: 150,
+      right: 300,
+      bottom: 200,
+      x: 100,
+      y: 50,
+      toJSON: () => ({}),
+    });
+    fireEvent.click(locateImg, { clientX: 180, clientY: 125 });
+    await waitFor(() => expect(onPlacePin).toHaveBeenCalledWith('w2', 0.4, 0.5));
+    expect(screen.getByTestId('voting-local-pin')).toHaveTextContent('★');
+
+    // Host live correction: open -> invalid letter rejected -> valid word saved
+    fireEvent.click(screen.getByTestId('btn-voting-host-edit'));
+    await waitFor(() => expect(onSetEditing).toHaveBeenCalledWith(true));
+    fireEvent.change(screen.getByTestId('input-voting-host-correction'), { target: { value: 'bola' } });
+    fireEvent.click(screen.getByTestId('btn-voting-host-save-correction'));
+    expect(screen.getByTestId('voting-notice')).toHaveTextContent(/começar com/i);
+    expect(onCorrectWord).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId('input-voting-host-correction'), { target: { value: 'abacate' } });
+    fireEvent.click(screen.getByTestId('btn-voting-host-save-correction'));
+    await waitFor(() => expect(onCorrectWord).toHaveBeenCalledWith('w2', 'abacate'));
+
+    // Force close & emote with cooldown
+    fireEvent.click(screen.getByTestId('btn-voting-host-force-close'));
+    await waitFor(() => expect(onForceClose).toHaveBeenCalledWith('w2'));
+    fireEvent.click(screen.getByTestId('voting-emote-fire'));
+    await waitFor(() => expect(onSendEmote).toHaveBeenCalledWith('fire'));
+    fireEvent.click(screen.getByTestId('voting-emote-clown'));
+    expect(onSendEmote).toHaveBeenCalledTimes(1); // blocked during 1.2s cooldown
+    locRender.unmount();
+
+    // 2. TvVotingView in LOCATING -> authorTimedOut + hostEditing -> VERDICT (tie approve & reject) + performanceMode
+    const tvLoc = render(<TvReview snapshot={locSnap} emotes={[]} performanceMode={true} />);
+    expect(screen.getByTestId('tv-voting-locating-banner')).toBeInTheDocument();
+    expect(screen.getByText('anel')).toBeInTheDocument();
+    expect(screen.getByText('azul')).toBeInTheDocument();
+    tvLoc.unmount();
+
+    const timedOutSnap = baseSnapshot({
+      phase: 'REVIEW',
+      currentRound: {
+        ...baseVotingRound,
+        voting: {
+          ...baseVotingRound.voting,
+          subPhase: 'VOTING',
+          authorTimedOut: true,
+          hostEditing: true,
+          revealedPins: [{ x: 0.5, y: 0.5, kind: 'author' }],
+        },
+      },
+    });
+    const tvTimedOut = render(<TvReview snapshot={timedOutSnap} emotes={[]} performanceMode={true} />);
+    expect(screen.getByTestId('tv-voting-author-timeout')).toBeInTheDocument();
+    expect(screen.getByTestId('tv-voting-host-editing')).toBeInTheDocument();
+    // Performance mode omits animate-ping ripple
+    expect(screen.getByTestId('tv-pin-author').querySelector('.animate-ping')).toBeNull();
+    tvTimedOut.unmount();
+
+    const verdictSnap = baseSnapshot({
+      phase: 'REVIEW',
+      currentRound: {
+        ...baseVotingRound,
+        voting: {
+          ...baseVotingRound.voting,
+          subPhase: 'VERDICT',
+          lastVerdict: { status: 'APPROVED', approveCount: 2, rejectCount: 2 },
+        },
+      },
+    });
+    const tvVerdict = render(<TvReview snapshot={verdictSnap} emotes={[]} />);
+    expect(screen.getByTestId('tv-voting-verdict')).toHaveTextContent(/APROVADA/i);
+    expect(screen.getByTestId('tv-voting-verdict')).toHaveTextContent(/empate aprova/i);
+    tvVerdict.unmount();
+
+    const mobVerdict = render(
+      <MobileVotingScreen
+        snapshot={{
+          ...verdictSnap,
+          currentRound: {
+            ...verdictSnap.currentRound!,
+            voting: {
+              ...verdictSnap.currentRound!.voting!,
+              lastVerdict: { status: 'BLOCKED', approveCount: 1, rejectCount: 2 },
+            },
+          },
+        }}
+        isHost={false}
+        onCastVote={vi.fn(async () => null)}
+        onPlacePin={vi.fn(async () => null)}
+        onSetEditing={vi.fn(async () => null)}
+        onCorrectWord={vi.fn(async () => ({}))}
+        onForceClose={vi.fn(async () => null)}
+        onSendEmote={vi.fn(async () => null)}
+      />,
+    );
+    expect(screen.getByTestId('mobile-voting-verdict')).toHaveTextContent(/REPROVADA/i);
+    mobVerdict.unmount();
+  });
+
+  it('preserves another Host custom house rules on host transfer, saves on blur, validates 2:1 voting ratio in HostLobbyControls, and shows Voting Mode hidden-words banner in MobileRoundPlay', () => {
+    window.localStorage.clear();
+    window.localStorage.setItem('vibe_foco_host_lobby_tour_seen_v1', '1');
+    window.localStorage.setItem('vibe_foco_house_rules_v1', 'Minha regra antiga');
+
+    // Room already has another Host's custom rules (different from defaultHouseRulesText) -> MUST NOT overwrite!
+    const onUpdateSettings = vi.fn();
+    const transfer = render(
+      <HostLobbyControls
+        snapshot={baseSnapshot({
+          viewerRole: 'HOST',
+          selfDeviceId: 'dev_1',
+          code: 'XFER01',
+          defaultHouseRulesText: 'Padrão Admin',
+          settings: {
+            roundDurationSeconds: 120,
+            selectedImageIds: ['img-1'],
+            showRulesReminder: true,
+            houseRulesText: 'Regras de outro anfitrião',
+            votingModeEnabled: true,
+            whereIsThreshold: 2,
+          },
+          devices: [
+            { id: 'd1', iconId: 'fox', playerNames: ['A'], teamId: 'A', connected: true, joinedAt: 1, lastSeenAt: 1 },
+            { id: 'd2', iconId: 'cat', playerNames: ['B1', 'B2', 'B3'], teamId: 'A', connected: true, joinedAt: 2, lastSeenAt: 2 },
+            { id: 'd3', iconId: 'dog', playerNames: ['C'], teamId: 'B', connected: true, joinedAt: 3, lastSeenAt: 3 },
+          ],
+        })}
+        onUpdateTeam={vi.fn()}
+        onUpdateSettings={onUpdateSettings}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={vi.fn()}
+      />,
+    );
+
+    // Did NOT overwrite the room's custom rules with localStorage
+    expect(onUpdateSettings).not.toHaveBeenCalled();
+
+    // 3:1 ratio blocks start match
+    expect(screen.getByTestId('btn-host-start-match')).toBeDisabled();
+    expect(screen.getByTestId('host-start-blocked-reason')).toHaveTextContent(/2:1/);
+
+    // Editing rules and blurring saves automatically
+    fireEvent.click(screen.getByTestId('host-tab-options'));
+    const textarea = screen.getByTestId('input-house-rules');
+    fireEvent.change(textarea, { target: { value: 'Salvo no blur' } });
+    fireEvent.blur(textarea);
+    expect(onUpdateSettings).toHaveBeenCalledWith({ houseRulesText: 'Salvo no blur' });
+    transfer.unmount();
+
+    // MobileRoundPlay displays hidden-teammates banner & own-vs-team counter in Voting Mode
+    const playingSnap = baseSnapshot({
+      phase: 'PLAYING',
+      settings: {
+        roundDurationSeconds: 120,
+        selectedImageIds: ['img-1'],
+        showRulesReminder: true,
+        votingModeEnabled: true,
+        showTeamWordsInVotingMode: false,
+      },
+      currentRound: {
+        roundNumber: 1,
+        letter: 'A',
+        imageId: 'img-1',
+        imageUrl: '/api/images/img-1',
+        durationMs: 120_000,
+        remainingMs: 90_000,
+        phaseEndsAt: Date.now() + 90_000,
+        wordCountA: 3,
+        wordCountB: 1,
+        wordsA: [
+          {
+            id: 'w_own',
+            teamId: 'A',
+            deviceId: 'dev_1',
+            originalText: 'abacaxi',
+            displayText: 'abacaxi',
+            normalizedKey: 'abacaxi',
+            status: 'PENDING',
+            submittedAt: 1,
+            typingDurationMs: 500,
+            charCount: 7,
+          },
+        ],
+        wordsB: [],
+        graceSubmittedDeviceIds: [],
+        triagePair: null,
+        triageRemainingCount: 0,
+        reviewCursor: null,
+        scoring: null,
+        letterRollNonce: 1,
+        imageRollNonce: 1,
+      },
+    });
+    render(
+      <MobileRoundPlay
+        snapshot={playingSnap}
+        teamId="A"
+        isHost={true}
+        onSubmitWord={vi.fn(async () => null)}
+        onPause={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('voting-hidden-teammates-banner')).toBeInTheDocument();
+    expect(screen.getByText(/1 sua\(s\) • 3 da equipe/)).toBeInTheDocument();
   });
 });
