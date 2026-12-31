@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import {
   FACTORY_DEFAULT_ROOM_SETTINGS,
+  FULL_ALPHABET,
   MAX_HOUSE_RULES_LENGTH,
   MAX_ROUND_SECONDS,
   MAX_WHERE_IS_THRESHOLD,
@@ -86,6 +87,11 @@ const DefaultRoomSettingsSchema = z.object({
     .max(MAX_WHERE_IS_THRESHOLD)
     .optional(),
   showTeamWordsInVotingMode: z.boolean().optional(),
+  allowedLetters: z
+    .array(z.enum(FULL_ALPHABET as unknown as [string, ...string[]]))
+    .min(1)
+    .max(FULL_ALPHABET.length)
+    .optional(),
 });
 
 export function registerAdminRoutes(

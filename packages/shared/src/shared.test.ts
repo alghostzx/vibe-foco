@@ -6,6 +6,7 @@ import {
   DEFAULT_HOUSE_RULES_LINES,
   DEFAULT_HOUSE_RULES_TEXT,
   DEVICE_ICONS,
+  EASY_DRAW_ALPHABET,
   FACTORY_DEFAULT_ROOM_SETTINGS,
   FULL_ALPHABET,
   getDeviceIcon,
@@ -27,6 +28,7 @@ import {
   PlaceVotePinPayloadSchema,
   REVIEW_EMOTES,
   ROOM_CODE_ALPHABET,
+  sanitizeAllowedLetters,
   sanitizeDefaultRoomSettings,
   SendEmotePayloadSchema,
   SILLY_TEAM_NAMES,
@@ -91,11 +93,26 @@ describe('@vibe-foco/shared — Collections, Constants & Event Schemas', () => {
   });
 
   it('enforces alphabet, room code, icon, team color, and pure-emoji emote invariants', () => {
-    // Default draw alphabet excludes K, W, Y; full alphabet has all 26
+    // Default draw alphabet excludes K, W, Y; full alphabet has all 26; easy preset excludes H/K/Q/U/V/W/X/Y/Z
     expect(FULL_ALPHABET).toHaveLength(26);
     expect(DEFAULT_DRAW_ALPHABET).not.toContain('K');
     expect(DEFAULT_DRAW_ALPHABET).not.toContain('W');
     expect(DEFAULT_DRAW_ALPHABET).not.toContain('Y');
+    expect(EASY_DRAW_ALPHABET).not.toContain('Z');
+    expect(EASY_DRAW_ALPHABET).not.toContain('V');
+    expect(EASY_DRAW_ALPHABET).toContain('A');
+    expect(FACTORY_DEFAULT_ROOM_SETTINGS.allowedLetters).toEqual(DEFAULT_DRAW_ALPHABET);
+
+    // sanitizeAllowedLetters deduplicates, uppercases, sorts A-Z, and falls back safely on empty/invalid
+    expect(sanitizeAllowedLetters(['c', 'a', 'A', '1', 'b'])).toEqual(['A', 'B', 'C']);
+    expect(sanitizeAllowedLetters([])).toEqual(DEFAULT_DRAW_ALPHABET);
+    expect(sanitizeAllowedLetters(undefined)).toEqual(DEFAULT_DRAW_ALPHABET);
+    expect(sanitizeDefaultRoomSettings({ allowedLetters: ['m', 'a'] }).allowedLetters).toEqual([
+      'A',
+      'M',
+    ]);
+    expect(UpdateSettingsPayloadSchema.safeParse({ allowedLetters: [] }).success).toBe(false);
+    expect(UpdateSettingsPayloadSchema.safeParse({ allowedLetters: ['A', 'B'] }).success).toBe(true);
 
     // Room code alphabet excludes visually ambiguous 0/O/1/I/L
     for (const ambiguous of ['0', 'O', '1', 'I', 'L']) {

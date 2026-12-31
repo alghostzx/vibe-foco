@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import type { ClientRoomSnapshot } from '@vibe-foco/shared';
+import { DEFAULT_DRAW_ALPHABET, EASY_DRAW_ALPHABET, type ClientRoomSnapshot } from '@vibe-foco/shared';
 import { CreditsPage } from '../pages/CreditsPage.js';
 import { DefaultRoomSettingsPanel } from './admin/DefaultRoomSettingsPanel.js';
 import { AutoFitWord } from './common/AutoFitWord.js';
@@ -1047,6 +1047,7 @@ describe('Mobile Host & Review Controls', () => {
               votingModeEnabled: false,
               whereIsThreshold: 2,
               showTeamWordsInVotingMode: false,
+              allowedLetters: [...DEFAULT_DRAW_ALPHABET],
             },
           }),
         } as Response;
@@ -1068,6 +1069,7 @@ describe('Mobile Host & Review Controls', () => {
             votingModeEnabled: false,
             whereIsThreshold: 2,
             showTeamWordsInVotingMode: false,
+            allowedLetters: [...DEFAULT_DRAW_ALPHABET],
           }}
           factoryDefaults={{
             houseRulesText: 'Linha fábrica',
@@ -1077,6 +1079,7 @@ describe('Mobile Host & Review Controls', () => {
             votingModeEnabled: false,
             whereIsThreshold: 2,
             showTeamWordsInVotingMode: false,
+            allowedLetters: [...DEFAULT_DRAW_ALPHABET],
           }}
           onSaved={onSaved}
           onFeedback={onFeedback}
@@ -1093,8 +1096,13 @@ describe('Mobile Host & Review Controls', () => {
       fireEvent.click(screen.getByTestId('admin-default-scoring-round_wins'));
       fireEvent.click(screen.getByTestId('admin-default-voting-mode'));
       fireEvent.click(screen.getByTestId('admin-default-where-is-3'));
+      // Exclude disliked letters Z and V in Admin defaults
+      fireEvent.click(screen.getByTestId('admin-default-letter-Z'));
+      fireEvent.click(screen.getByTestId('admin-default-letter-V'));
+      expect(screen.getByTestId('admin-default-letter-count')).toHaveTextContent('21/26');
       fireEvent.click(screen.getByTestId('btn-admin-save-defaults'));
 
+      const expectedLettersWithoutZV = DEFAULT_DRAW_ALPHABET.filter((l) => l !== 'Z' && l !== 'V');
       await waitFor(() => {
         expect(onSaved).toHaveBeenCalledWith({
           houseRulesText: 'Vale tudo\nSem repetir',
@@ -1104,6 +1112,7 @@ describe('Mobile Host & Review Controls', () => {
           votingModeEnabled: true,
           whereIsThreshold: 3,
           showTeamWordsInVotingMode: false,
+          allowedLetters: expectedLettersWithoutZV,
         });
       });
 
@@ -1117,11 +1126,64 @@ describe('Mobile Host & Review Controls', () => {
           votingModeEnabled: false,
           whereIsThreshold: 2,
           showTeamWordsInVotingMode: false,
+          allowedLetters: [...DEFAULT_DRAW_ALPHABET],
         });
       });
     } finally {
       vi.unstubAllGlobals();
     }
+
+    // HostLobbyControls LetterPoolPicker: toggles individual letters, applies Sem difíceis preset, and locks last active letter
+    const onHostUpdateSettings = vi.fn();
+    const hostLetters = render(
+      <HostLobbyControls
+        snapshot={baseSnapshot({
+          viewerRole: 'HOST',
+          selfDeviceId: 'dev_1',
+          settings: {
+            roundDurationSeconds: 120,
+            selectedImageIds: ['img-1'],
+            showRulesReminder: true,
+            allowedLetters: ['A', 'Z'],
+          },
+        })}
+        onUpdateTeam={vi.fn()}
+        onUpdateSettings={onHostUpdateSettings}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('host-tab-options'));
+    fireEvent.click(screen.getByTestId('host-letter-Z'));
+    expect(onHostUpdateSettings).toHaveBeenCalledWith({ allowedLetters: ['A'] });
+    fireEvent.click(screen.getByTestId('host-preset-easy'));
+    expect(onHostUpdateSettings).toHaveBeenCalledWith({ allowedLetters: [...EASY_DRAW_ALPHABET] });
+    hostLetters.unmount();
+
+    // Last single remaining letter button MUST be disabled to prevent empty pool
+    const singleLetter = render(
+      <HostLobbyControls
+        snapshot={baseSnapshot({
+          viewerRole: 'HOST',
+          selfDeviceId: 'dev_1',
+          settings: {
+            roundDurationSeconds: 120,
+            selectedImageIds: ['img-1'],
+            showRulesReminder: true,
+            allowedLetters: ['A'],
+          },
+        })}
+        onUpdateTeam={vi.fn()}
+        onUpdateSettings={vi.fn()}
+        onMoveDevice={vi.fn()}
+        onTransferHost={vi.fn()}
+        onStartMatch={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('host-tab-options'));
+    expect(screen.getByTestId('host-letter-A')).toBeDisabled();
+    singleLetter.unmount();
   });
 
   it('renders Collective Voting Mode UI on TV (anonymous + pins), MobileVotingScreen (voter/author/locating/host edit), and enforces 3-device/2:1 eligibility in HostLobbyControls', async () => {

@@ -346,6 +346,8 @@ export interface RoomSettings {
   whereIsThreshold?: number;
   /** Whether players see teammates' submitted words during PLAYING in Voting Mode (default false) */
   showTeamWordsInVotingMode?: boolean;
+  /** Custom A-Z letters allowed during random round letter draws (default excludes K, W, Y) */
+  allowedLetters?: string[];
 }
 
 /** Global server-wide defaults applied when creating new rooms (configured in /admin) */
@@ -357,6 +359,7 @@ export interface DefaultRoomSettings {
   votingModeEnabled: boolean;
   whereIsThreshold: number;
   showTeamWordsInVotingMode: boolean;
+  allowedLetters: string[];
 }
 
 export interface DeviceStatSummary {

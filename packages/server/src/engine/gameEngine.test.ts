@@ -168,6 +168,31 @@ describe('gameEngine — Letters, Images, Round Flow, Pause & Grace Period', () 
     startMatch(room, host.id, VALID_IMG_IDS);
     expect(pickRoundLetter(room, host.id, 'manual', 'K')).toBe('K');
     expect(pickRoundImage(room, host.id, 'manual', VALID_IMG_IDS, 'img-2')).toBe('img-2');
+
+    // Custom allowedLetters strictly excludes disliked letters (e.g. Z, V) even after pool wrap-around
+    const { room: customRoom, host: customHost } = setupRoomWithTwoPlayers();
+    expect(() =>
+      updateRoomSettings(customRoom, customHost.id, { allowedLetters: [] }, VALID_IMG_IDS),
+    ).toThrow(/pelo menos 1 letra/i);
+
+    updateRoomSettings(customRoom, customHost.id, { allowedLetters: ['A', 'B', 'C'] }, VALID_IMG_IDS);
+    expect(customRoom.settings.allowedLetters).toEqual(['A', 'B', 'C']);
+
+    for (let i = 0; i < 30; i++) {
+      const drawn = pickRandomLetter(['A', 'B', 'C'], 'A', Math.random, customRoom.settings.allowedLetters);
+      expect(['B', 'C']).toContain(drawn);
+      expect(drawn).not.toBe('Z');
+      expect(drawn).not.toBe('V');
+    }
+
+    startMatch(customRoom, customHost.id, VALID_IMG_IDS);
+    expect(['A', 'B', 'C']).toContain(customRoom.currentRound!.letter);
+    for (let i = 0; i < 15; i++) {
+      const next = pickRoundLetter(customRoom, customHost.id, 'random');
+      expect(['A', 'B', 'C']).toContain(next);
+    }
+    // Manual override still allows picking any A-Z letter explicitly
+    expect(pickRoundLetter(customRoom, customHost.id, 'manual', 'Z')).toBe('Z');
   });
 
   it('preserves remainingMs across pause/resume and hides words & image in projected snapshots', () => {

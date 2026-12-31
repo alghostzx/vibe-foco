@@ -1,8 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { useFullscreen } from '../../hooks/useViewport.js';
-import { isIosDevice, isStandalonePwa } from '../../hooks/useWakeLock.js';
-import { IosFullscreenGuideModal } from '../play/MobileFullscreenTip.js';
 
 interface FullscreenButtonProps {
   variant?: 'tv' | 'mobile' | 'light';
@@ -14,32 +12,15 @@ export const FullscreenButton: React.FC<FullscreenButtonProps> = ({
   className = '',
 }) => {
   const { isFullscreen, isSupported, toggleFullscreen } = useFullscreen();
-  const [showIosGuide, setShowIosGuide] = useState(false);
+  if (!isSupported) return null;
 
-  const showIosFallback =
-    !isSupported && variant !== 'tv' && isIosDevice() && !isStandalonePwa();
-
-  if (!isSupported && !showIosFallback) return null;
-
-  const label = showIosFallback
-    ? 'Como usar tela cheia no iPhone'
-    : isFullscreen
-      ? 'Sair da tela cheia'
-      : 'Tela cheia';
-
-  const handleClick = () => {
-    if (showIosFallback) {
-      setShowIosGuide(true);
-    } else {
-      void toggleFullscreen();
-    }
-  };
+  const label = isFullscreen ? 'Sair da tela cheia' : 'Tela cheia';
 
   if (variant === 'tv') {
     return (
       <button
         type="button"
-        onClick={handleClick}
+        onClick={() => void toggleFullscreen()}
         data-testid="btn-fullscreen-tv"
         aria-label={label}
         title={label}
@@ -52,39 +33,29 @@ export const FullscreenButton: React.FC<FullscreenButtonProps> = ({
 
   if (variant === 'light') {
     return (
-      <>
-        <button
-          type="button"
-          onClick={handleClick}
-          data-testid="btn-fullscreen-mobile"
-          aria-label={label}
-          title={label}
-          className={`cursor-pointer rounded-xl bg-black/20 hover:bg-black/30 p-2 text-white transition shrink-0 ${className}`}
-        >
-          {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-        </button>
-        {showIosFallback && (
-          <IosFullscreenGuideModal open={showIosGuide} onClose={() => setShowIosGuide(false)} />
-        )}
-      </>
+      <button
+        type="button"
+        onClick={() => void toggleFullscreen()}
+        data-testid="btn-fullscreen-mobile"
+        aria-label={label}
+        title={label}
+        className={`cursor-pointer rounded-xl bg-black/20 hover:bg-black/30 p-2 text-white transition shrink-0 ${className}`}
+      >
+        {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+      </button>
     );
   }
 
   return (
-    <>
-      <button
-        type="button"
-        onClick={handleClick}
-        data-testid="btn-fullscreen-mobile"
-        aria-label={label}
-        title={label}
-        className={`cursor-pointer rounded-xl bg-white/10 hover:bg-white/20 p-2 text-cream/85 hover:text-cream transition shrink-0 ${className}`}
-      >
-        {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-      </button>
-      {showIosFallback && (
-        <IosFullscreenGuideModal open={showIosGuide} onClose={() => setShowIosGuide(false)} />
-      )}
-    </>
+    <button
+      type="button"
+      onClick={() => void toggleFullscreen()}
+      data-testid="btn-fullscreen-mobile"
+      aria-label={label}
+      title={label}
+      className={`cursor-pointer rounded-xl bg-white/10 hover:bg-white/20 p-2 text-cream/85 hover:text-cream transition shrink-0 ${className}`}
+    >
+      {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+    </button>
   );
 };

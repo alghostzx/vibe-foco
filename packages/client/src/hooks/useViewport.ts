@@ -127,21 +127,41 @@ function getFullscreenElement(): Element | null {
   return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
 }
 
+/**
+ * Strictly checks whether Element Fullscreen API actually works in the current browser.
+ * - Always false on iPhone/iPod (iOS WebKit blocks non-video fullscreen across Safari/Chrome/Firefox).
+ * - Respects explicit `fullscreenEnabled === false` / `webkitFullscreenEnabled === false`
+ *   even when a browser exposes stub `requestFullscreen` / `webkitRequestFullscreen` methods.
+ */
+export function isFullscreenApiSupported(): boolean {
+  if (typeof document === 'undefined') return false;
+  if (typeof navigator !== 'undefined' && /iPhone|iPod/i.test(navigator.userAgent || '')) {
+    return false;
+  }
+
+  const doc = document as WebkitDocument;
+  const root = document.documentElement as WebkitHTMLElement | null;
+  const hasMethod =
+    typeof root?.requestFullscreen === 'function' ||
+    typeof root?.webkitRequestFullscreen === 'function';
+  if (!hasMethod) return false;
+
+  const hasStdFlag = typeof doc.fullscreenEnabled === 'boolean';
+  const hasWebkitFlag = typeof doc.webkitFullscreenEnabled === 'boolean';
+  if (hasStdFlag || hasWebkitFlag) {
+    return doc.fullscreenEnabled === true || doc.webkitFullscreenEnabled === true;
+  }
+
+  return true;
+}
+
 export function useFullscreen(): {
   isFullscreen: boolean;
   isSupported: boolean;
   toggleFullscreen: () => Promise<void>;
 } {
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => Boolean(getFullscreenElement()));
-
-  const isSupported =
-    typeof document !== 'undefined' &&
-    Boolean(
-      document.fullscreenEnabled ||
-        (document as WebkitDocument).webkitFullscreenEnabled ||
-        typeof document.documentElement?.requestFullscreen === 'function' ||
-        typeof (document.documentElement as WebkitHTMLElement)?.webkitRequestFullscreen === 'function',
-    );
+  const isSupported = isFullscreenApiSupported();
 
   useEffect(() => {
     const onChange = () => {

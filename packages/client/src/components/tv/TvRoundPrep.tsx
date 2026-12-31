@@ -5,6 +5,7 @@ import {
   DEFAULT_DRAW_ALPHABET,
   getTeamColor,
   IMAGE_VARIANT_LABELS,
+  sanitizeAllowedLetters,
   type ClientRoomSnapshot,
   type TvPreloadStatus,
 } from '@vibe-foco/shared';
@@ -32,12 +33,15 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({
       setSpinning(false);
       return;
     }
+    const spinPool = snapshot.settings.allowedLetters?.length
+      ? sanitizeAllowedLetters(snapshot.settings.allowedLetters)
+      : DEFAULT_DRAW_ALPHABET;
     setSpinning(true);
     let ticks = 0;
     const interval = window.setInterval(() => {
       ticks += 1;
       const randomChar =
-        DEFAULT_DRAW_ALPHABET[Math.floor(Math.random() * DEFAULT_DRAW_ALPHABET.length)] ?? 'A';
+        spinPool[Math.floor(Math.random() * spinPool.length)] ?? round.letter ?? 'A';
       setDisplayLetter(randomChar);
       soundManager.playSfx('roulette-tick');
       if (ticks >= 10) {
@@ -48,7 +52,7 @@ export const TvRoundPrep: React.FC<TvRoundPrepProps> = ({
     }, 65);
 
     return () => window.clearInterval(interval);
-  }, [round?.letter, round?.letterRollNonce, performanceMode]);
+  }, [round?.letter, round?.letterRollNonce, performanceMode, snapshot.settings.allowedLetters]);
 
   if (!round) return null;
 

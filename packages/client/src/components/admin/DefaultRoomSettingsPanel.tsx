@@ -21,8 +21,10 @@ import {
   MIN_WHERE_IS_THRESHOLD,
   parseHouseRulesLines,
   ROUND_DURATION_PRESETS,
+  sanitizeAllowedLetters,
   type DefaultRoomSettings,
 } from '@vibe-foco/shared';
+import { LetterPoolPicker } from '../common/LetterPoolPicker.js';
 
 interface DefaultRoomSettingsPanelProps {
   defaults: DefaultRoomSettings;
@@ -46,6 +48,12 @@ export const DefaultRoomSettingsPanel: React.FC<DefaultRoomSettingsPanelProps> =
     setDraft(defaults);
   }, [defaults]);
 
+  const sameLetters = (a?: string[], b?: string[]) => {
+    const normA = sanitizeAllowedLetters(a);
+    const normB = sanitizeAllowedLetters(b);
+    return normA.length === normB.length && normA.every((l, i) => l === normB[i]);
+  };
+
   const isDirty = useMemo(
     () =>
       draft.houseRulesText !== defaults.houseRulesText ||
@@ -54,7 +62,8 @@ export const DefaultRoomSettingsPanel: React.FC<DefaultRoomSettingsPanelProps> =
       draft.scoringMode !== defaults.scoringMode ||
       draft.votingModeEnabled !== defaults.votingModeEnabled ||
       draft.whereIsThreshold !== defaults.whereIsThreshold ||
-      draft.showTeamWordsInVotingMode !== defaults.showTeamWordsInVotingMode,
+      draft.showTeamWordsInVotingMode !== defaults.showTeamWordsInVotingMode ||
+      !sameLetters(draft.allowedLetters, defaults.allowedLetters),
     [draft, defaults],
   );
 
@@ -66,7 +75,8 @@ export const DefaultRoomSettingsPanel: React.FC<DefaultRoomSettingsPanelProps> =
       draft.scoringMode === factoryDefaults.scoringMode &&
       draft.votingModeEnabled === factoryDefaults.votingModeEnabled &&
       draft.whereIsThreshold === factoryDefaults.whereIsThreshold &&
-      draft.showTeamWordsInVotingMode === factoryDefaults.showTeamWordsInVotingMode,
+      draft.showTeamWordsInVotingMode === factoryDefaults.showTeamWordsInVotingMode &&
+      sameLetters(draft.allowedLetters, factoryDefaults.allowedLetters),
     [draft, factoryDefaults],
   );
 
@@ -212,6 +222,16 @@ export const DefaultRoomSettingsPanel: React.FC<DefaultRoomSettingsPanelProps> =
                 Nenhuma regra digitada — o rodapé ficará oculto até alguém adicionar texto.
               </p>
             )}
+          </div>
+
+          <div className="pt-3 border-t border-white/10">
+            <LetterPoolPicker
+              value={draft.allowedLetters}
+              onChange={(allowedLetters) =>
+                setDraft((prev) => ({ ...prev, allowedLetters }))
+              }
+              testIdPrefix="admin-default"
+            />
           </div>
         </div>
 

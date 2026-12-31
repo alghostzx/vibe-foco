@@ -291,6 +291,7 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
       votingModeEnabled: true,
       whereIsThreshold: 3,
       showTeamWordsInVotingMode: true,
+      allowedLetters: ['A', 'B', 'C', 'M', 'P'],
     });
     expect(updated.roundDurationSeconds).toBe(90);
     expect(updated.scoringMode).toBe('round_wins');
@@ -298,12 +299,14 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     expect(updated.votingModeEnabled).toBe(true);
     expect(updated.whereIsThreshold).toBe(3);
     expect(updated.showTeamWordsInVotingMode).toBe(true);
+    expect(updated.allowedLetters).toEqual(['A', 'B', 'C', 'M', 'P']);
 
     // Existing room is NOT modified
     expect(existingRoom.settings.roundDurationSeconds).toBe(120);
     expect(existingRoom.settings.scoringMode).toBe('total_points');
     expect(existingRoom.settings.showRulesReminder).toBe(true);
     expect(existingRoom.settings.votingModeEnabled).toBe(false);
+    expect(existingRoom.settings.allowedLetters).toHaveLength(23);
 
     // New room inherits updated defaults
     const newRoom = mgr1.createRoom();
@@ -315,6 +318,7 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     expect(newRoom.settings.votingModeEnabled).toBe(true);
     expect(newRoom.settings.whereIsThreshold).toBe(3);
     expect(newRoom.settings.showTeamWordsInVotingMode).toBe(true);
+    expect(newRoom.settings.allowedLetters).toEqual(['A', 'B', 'C', 'M', 'P']);
 
     mgr1.shutdown();
     store1.close();
@@ -332,6 +336,7 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     expect(postRestartRoom.settings.votingModeEnabled).toBe(true);
     expect(postRestartRoom.settings.whereIsThreshold).toBe(3);
     expect(postRestartRoom.settings.showTeamWordsInVotingMode).toBe(true);
+    expect(postRestartRoom.settings.allowedLetters).toEqual(['A', 'B', 'C', 'M', 'P']);
 
     // Reset back to factory defaults
     const reset = mgr2.resetDefaultRoomSettings();
@@ -341,6 +346,7 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     expect(reset.votingModeEnabled).toBe(false);
     expect(reset.whereIsThreshold).toBe(2);
     expect(reset.showTeamWordsInVotingMode).toBe(false);
+    expect(reset.allowedLetters).toHaveLength(23);
 
     mgr2.shutdown();
     store2.close();

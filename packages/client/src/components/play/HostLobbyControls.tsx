@@ -47,6 +47,7 @@ import {
   type TvImageQuality,
 } from '@vibe-foco/shared';
 import { SheriffBadge } from '../common/BrandLogo.js';
+import { LetterPoolPicker } from '../common/LetterPoolPicker.js';
 import {
   hasSeenHostLobbyTour,
   HOST_TOUR_STEPS,
@@ -99,6 +100,7 @@ interface HostLobbyControlsProps {
     votingModeEnabled?: boolean;
     whereIsThreshold?: number;
     showTeamWordsInVotingMode?: boolean;
+    allowedLetters?: string[];
   }) => void;
   onMoveDevice: (deviceId: string, targetTeamId: TeamId) => void;
   onTransferHost: (targetDeviceId: string) => void;
@@ -642,6 +644,16 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
                 </label>
               </div>
             )}
+          </div>
+
+          {/* Allowed Letters for Random Draw */}
+          <div className="pt-1 border-t border-white/10">
+            <LetterPoolPicker
+              value={snapshot.settings.allowedLetters}
+              onChange={(allowedLetters) => onUpdateSettings({ allowedLetters })}
+              testIdPrefix="host"
+              compact={true}
+            />
           </div>
 
           <div className="space-y-2.5 pt-1 border-t border-white/10">

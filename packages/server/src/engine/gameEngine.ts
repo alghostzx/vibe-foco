@@ -10,6 +10,7 @@ import {
   MIN_WHERE_IS_THRESHOLD,
   MIN_WORDS_FOR_SPEED_MVP,
   pickInitialTeamsConfig,
+  sanitizeAllowedLetters,
   sanitizeDefaultRoomSettings,
   validateVotingModeEligibility,
   validateWordSubmission,
@@ -108,6 +109,7 @@ export function createInitialRoomState(
       votingModeEnabled: resolvedDefaults.votingModeEnabled,
       whereIsThreshold: resolvedDefaults.whereIsThreshold,
       showTeamWordsInVotingMode: resolvedDefaults.showTeamWordsInVotingMode,
+      allowedLetters: [...resolvedDefaults.allowedLetters],
     },
     defaultHouseRulesText: resolvedDefaults.houseRulesText,
     usedLetters: [],
@@ -255,6 +257,7 @@ export function updateRoomSettings(
     votingModeEnabled?: boolean;
     whereIsThreshold?: number;
     showTeamWordsInVotingMode?: boolean;
+    allowedLetters?: string[];
   },
   validImageIds: ReadonlySet<string>,
   now = Date.now(),
@@ -316,6 +319,19 @@ export function updateRoomSettings(
   if (patch.showTeamWordsInVotingMode !== undefined) {
     room.settings.showTeamWordsInVotingMode = patch.showTeamWordsInVotingMode;
   }
+  if (patch.allowedLetters !== undefined) {
+    const validSet = new Set<string>(FULL_ALPHABET);
+    const cleaned = FULL_ALPHABET.filter((l) =>
+      patch.allowedLetters!.some((raw) => raw.trim().toUpperCase() === l && validSet.has(l)),
+    );
+    if (cleaned.length < 1) {
+      throw new EngineError(
+        'INVALID_ALLOWED_LETTERS',
+        'Selecione pelo menos 1 letra para o sorteio.',
+      );
+    }
+    room.settings.allowedLetters = cleaned;
+  }
   room.updatedAt = now;
 }
 
@@ -367,21 +383,25 @@ export function pickRandomLetter(
   usedLetters: string[],
   avoidLetter?: string,
   rng: () => number = Math.random,
+  allowedLetters?: readonly string[],
 ): string {
   const used = new Set(usedLetters.map((l) => l.toUpperCase()));
-  let pool = DEFAULT_DRAW_ALPHABET.filter((l) => !used.has(l));
-  if (pool.length === 0) {
+  const hasCustomPool = Array.isArray(allowedLetters) && allowedLetters.length > 0;
+  const basePool = hasCustomPool ? sanitizeAllowedLetters(allowedLetters) : DEFAULT_DRAW_ALPHABET;
+
+  let pool = basePool.filter((l) => !used.has(l));
+  if (pool.length === 0 && !hasCustomPool) {
     pool = FULL_ALPHABET.filter((l) => !used.has(l));
   }
   if (pool.length === 0) {
-    pool = [...DEFAULT_DRAW_ALPHABET];
+    pool = [...basePool];
   }
   if (avoidLetter && pool.length > 1) {
     const filtered = pool.filter((l) => l !== avoidLetter.toUpperCase());
     if (filtered.length > 0) pool = filtered;
   }
   const idx = Math.floor(rng() * pool.length);
-  return pool[idx] ?? 'A';
+  return pool[idx] ?? basePool[0] ?? 'A';
 }
 
 export function pickRandomImageId(
@@ -413,7 +433,12 @@ function createPreparedRound(
     throw new EngineError('NO_IMAGES_SELECTED', 'Selecione pelo menos 1 imagem para jogar.');
   }
   const imageId = pickRandomImageId(validSelected, room.usedImageIds, undefined, rng);
-  const letter = pickRandomLetter(room.usedLetters, undefined, rng);
+  const letter = pickRandomLetter(
+    room.usedLetters,
+    undefined,
+    rng,
+    room.settings.allowedLetters,
+  );
   const durationMs = room.settings.roundDurationSeconds * 1000;
 
   return {
@@ -501,6 +526,7 @@ export function pickRoundLetter(
       room.usedLetters,
       room.currentRound.letter,
       rng,
+      room.settings.allowedLetters,
     );
   }
   room.currentRound.letterRollNonce += 1;

@@ -82,6 +82,7 @@ export const UpdateSettingsPayloadSchema = z.object({
     .max(MAX_WHERE_IS_THRESHOLD)
     .optional(),
   showTeamWordsInVotingMode: z.boolean().optional(),
+  allowedLetters: z.array(letterSchema).min(1).max(FULL_ALPHABET.length).optional(),
 });
 
 export const MoveDevicePayloadSchema = z.object({

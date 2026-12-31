@@ -5,7 +5,7 @@
   'use strict';
 
   var TV_SESSION_KEY = 'vibe_foco_tv_session_v1';
-  var CLIENT_VERSION = '2.0.5';
+  var CLIENT_VERSION = '2.1.0';
 
   var TEAM_COLORS = {
     teal: { primary: '#0EA5B7', secondary: '#06B6D4', textOnPrimary: '#FFFFFF' },
@@ -603,18 +603,37 @@
   }
 
   /* ===== FULLSCREEN BUTTON ===== */
+  function isAncientFullscreenSupported() {
+    var ua = (navigator && navigator.userAgent) || '';
+    if (/iPhone|iPod/i.test(ua)) return false;
+    var el = document.documentElement;
+    var hasMethod =
+      Boolean(el && (typeof el.requestFullscreen === 'function' || typeof el.webkitRequestFullscreen === 'function'));
+    if (!hasMethod) return false;
+    var hasStd = typeof document.fullscreenEnabled === 'boolean';
+    var hasWebkit = typeof document.webkitFullscreenEnabled === 'boolean';
+    if (hasStd || hasWebkit) {
+      return document.fullscreenEnabled === true || document.webkitFullscreenEnabled === true;
+    }
+    return true;
+  }
+
   if (fsBtn) {
-    fsBtn.addEventListener('click', function () {
-      var doc = document;
-      var el = doc.documentElement;
-      if (doc.fullscreenElement || doc.webkitFullscreenElement) {
-        if (doc.exitFullscreen) doc.exitFullscreen();
-        else if (doc.webkitExitFullscreen) doc.webkitExitFullscreen();
-      } else {
-        if (el.requestFullscreen) el.requestFullscreen();
-        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
-      }
-    });
+    if (!isAncientFullscreenSupported()) {
+      fsBtn.style.display = 'none';
+    } else {
+      fsBtn.addEventListener('click', function () {
+        var doc = document;
+        var el = doc.documentElement;
+        if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+          if (doc.exitFullscreen) doc.exitFullscreen();
+          else if (doc.webkitExitFullscreen) doc.webkitExitFullscreen();
+        } else {
+          if (el.requestFullscreen) el.requestFullscreen();
+          else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+        }
+      });
+    }
   }
 
   /* ===== LOW-MEMORY IMAGE PRELOADER (ACTIVE + MAX 2 UPCOMING) ===== */

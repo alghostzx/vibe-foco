@@ -13,6 +13,37 @@ export const DEFAULT_DRAW_ALPHABET = FULL_ALPHABET.filter(
   (l) => !EXCLUDED_RANDOM_LETTERS.has(l),
 );
 
+/** Letters commonly skipped in casual PT-BR rounds (rare / low-yield letters) */
+export const HARD_RANDOM_LETTERS = new Set<string>(['H', 'K', 'Q', 'U', 'V', 'W', 'X', 'Y', 'Z']);
+
+export const EASY_DRAW_ALPHABET = FULL_ALPHABET.filter(
+  (l) => !HARD_RANDOM_LETTERS.has(l),
+);
+
+const FULL_ALPHABET_SET = new Set<string>(FULL_ALPHABET);
+
+/**
+ * Normalizes a custom letter pool into a sorted, deduplicated list of A-Z letters.
+ * Falls back to `DEFAULT_DRAW_ALPHABET` if input is absent or contains zero valid letters.
+ */
+export function sanitizeAllowedLetters(input?: unknown): string[] {
+  if (!Array.isArray(input)) {
+    return [...DEFAULT_DRAW_ALPHABET];
+  }
+  const picked = new Set<string>();
+  for (const item of input) {
+    if (typeof item !== 'string') continue;
+    const upper = item.trim().toUpperCase();
+    if (FULL_ALPHABET_SET.has(upper)) {
+      picked.add(upper);
+    }
+  }
+  if (picked.size === 0) {
+    return [...DEFAULT_DRAW_ALPHABET];
+  }
+  return FULL_ALPHABET.filter((l) => picked.has(l));
+}
+
 export const MAX_WORD_LENGTH = 25;
 export const MAX_PLAYER_NAME_LENGTH = 24;
 export const MAX_TEAM_NAME_LENGTH = 32;
@@ -61,6 +92,7 @@ export const FACTORY_DEFAULT_ROOM_SETTINGS = {
   votingModeEnabled: false,
   whereIsThreshold: DEFAULT_WHERE_IS_THRESHOLD,
   showTeamWordsInVotingMode: false,
+  allowedLetters: [...DEFAULT_DRAW_ALPHABET] as string[],
 };
 
 export function sanitizeDefaultRoomSettings(
@@ -72,6 +104,7 @@ export function sanitizeDefaultRoomSettings(
     votingModeEnabled?: unknown;
     whereIsThreshold?: unknown;
     showTeamWordsInVotingMode?: unknown;
+    allowedLetters?: unknown;
   } | null,
 ): {
   houseRulesText: string;
@@ -81,6 +114,7 @@ export function sanitizeDefaultRoomSettings(
   votingModeEnabled: boolean;
   whereIsThreshold: number;
   showTeamWordsInVotingMode: boolean;
+  allowedLetters: string[];
 } {
   const rawRules =
     typeof input?.houseRulesText === 'string'
@@ -123,6 +157,8 @@ export function sanitizeDefaultRoomSettings(
       ? input.showTeamWordsInVotingMode
       : FACTORY_DEFAULT_ROOM_SETTINGS.showTeamWordsInVotingMode;
 
+  const allowedLetters = sanitizeAllowedLetters(input?.allowedLetters);
+
   return {
     houseRulesText: rawRules,
     showRulesReminder,
@@ -131,6 +167,7 @@ export function sanitizeDefaultRoomSettings(
     votingModeEnabled,
     whereIsThreshold,
     showTeamWordsInVotingMode,
+    allowedLetters,
   };
 }
 

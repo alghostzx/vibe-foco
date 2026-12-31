@@ -52,6 +52,9 @@ test.describe('Vibe-Foco Admin Defaults, Team Name Reroll & /tv-ancient Collecti
       await admin.getByTestId('admin-default-scoring-round_wins').click();
       await admin.getByTestId('admin-default-voting-mode').click();
       await admin.getByTestId('admin-default-where-is-1').click();
+      await admin.getByTestId('admin-default-letter-Z').click();
+      await admin.getByTestId('admin-default-letter-V').click();
+      await expect(admin.getByTestId('admin-default-letter-count')).toHaveText('21/26');
       await admin.getByTestId('btn-admin-save-defaults').click();
       await expect(admin.getByText(/Regras padrão salvas/i)).toBeVisible();
 
@@ -88,9 +91,13 @@ test.describe('Vibe-Foco Admin Defaults, Team Name Reroll & /tv-ancient Collecti
       await host.getByTestId('btn-reroll-team-names').click();
       await expect.poll(getTeamInputs).not.toBe(beforeTeamInputs);
 
-      // Check inherited Options from Admin
+      // Check inherited Options from Admin (including excluded Z and V letters!)
       await host.getByTestId('host-tab-options').click();
       await expect(host.getByTestId('toggle-voting-mode')).toHaveAttribute('aria-checked', 'true');
+      await expect(host.getByTestId('host-letter-Z')).toHaveAttribute('aria-pressed', 'false');
+      await expect(host.getByTestId('host-letter-V')).toHaveAttribute('aria-pressed', 'false');
+      await expect(host.getByTestId('host-letter-A')).toHaveAttribute('aria-pressed', 'true');
+      await expect(host.getByTestId('host-letter-count')).toHaveText('21/26');
       await expect(host.getByTestId('input-house-rules')).toHaveValue(
         'Regra E2E Admin 1\nRegra E2E Admin 2',
       );

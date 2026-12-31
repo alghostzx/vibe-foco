@@ -643,7 +643,7 @@ describe('Triage UI, TV Screens, JoinWizard, HomePage & AdminPage', () => {
       expect(screen.queryByTestId('mobile-fullscreen-tip')).not.toBeInTheDocument();
       androidTip.unmount();
 
-      // Simulate iPhone Safari (no Fullscreen API)
+      // Simulate iPhone Safari/WebKit (even if a stub webkitRequestFullscreen exists, iPhone blocks Element Fullscreen)
       localStorage.clear();
       Object.defineProperty(navigator, 'userAgent', {
         configurable: true,
@@ -652,7 +652,7 @@ describe('Triage UI, TV Screens, JoinWizard, HomePage & AdminPage', () => {
       Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
       Object.defineProperty(document.documentElement, 'requestFullscreen', {
         configurable: true,
-        value: undefined,
+        value: reqFs,
       });
 
       const iosView = render(
@@ -661,15 +661,26 @@ describe('Triage UI, TV Screens, JoinWizard, HomePage & AdminPage', () => {
           <MobileFullscreenTip />
         </>,
       );
+      // Fullscreen button MUST stay completely hidden on iPhone/WebKit so nobody taps a dead button
+      expect(screen.queryByTestId('btn-fullscreen-mobile')).not.toBeInTheDocument();
+      // Helpful Safari lobby tip still guides the user
       expect(screen.getByTestId('mobile-fullscreen-tip')).toHaveTextContent(/Tela Cheia no iPhone/i);
       expect(screen.getByTestId('mobile-fullscreen-tip')).toHaveTextContent(/Adicionar à Tela de Início/i);
-
-      // Tapping FullscreenButton on iPhone opens the 2-step guide modal!
-      fireEvent.click(screen.getByTestId('btn-fullscreen-mobile'));
-      expect(screen.getByTestId('ios-fullscreen-modal')).toBeInTheDocument();
-      fireEvent.click(screen.getByTestId('btn-ios-fs-modal-close'));
-      expect(screen.queryByTestId('ios-fullscreen-modal')).not.toBeInTheDocument();
       iosView.unmount();
+
+      // Simulate non-iPhone WebKit / WKWebView with explicit fullscreenEnabled=false despite requestFullscreen stub
+      Object.defineProperty(navigator, 'userAgent', {
+        configurable: true,
+        value: 'Mozilla/5.0 (iPad; CPU OS 18_4 like Mac OS X) AppleWebKit/605.1.15 CriOS/130.0',
+      });
+      Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
+      Object.defineProperty(document.documentElement, 'requestFullscreen', {
+        configurable: true,
+        value: reqFs,
+      });
+      const wkWebView = render(<FullscreenButton variant="mobile" />);
+      expect(screen.queryByTestId('btn-fullscreen-mobile')).not.toBeInTheDocument();
+      wkWebView.unmount();
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: origInnerW });
       Object.defineProperty(navigator, 'userAgent', { configurable: true, value: origUa });
