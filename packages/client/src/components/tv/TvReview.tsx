@@ -59,6 +59,12 @@ export const TvReview: React.FC<TvReviewProps> = ({
   const triageWordB = triagePair
     ? allRoundWords.find((w) => w.id === triagePair.wordBId) ?? null
     : null;
+  // In Voting Mode CROSS_TEAM triage, deterministically swap left/right visual order so left != always Team A
+  const swapCrossTeamOrder =
+    Boolean(isVotingMode && triagePair?.kind === 'CROSS_TEAM') &&
+    ((triagePair?.id.charCodeAt(triagePair.id.length - 1) ?? 0) % 2 === 1);
+  const displayTriageFirst = swapCrossTeamOrder ? triageWordB : triageWordA;
+  const displayTriageSecond = swapCrossTeamOrder ? triageWordA : triageWordB;
 
   const scrollTargetId = triageWordA?.id ?? activeWord?.id ?? null;
 
@@ -293,7 +299,7 @@ export const TvReview: React.FC<TvReviewProps> = ({
           </div>
         </div>
 
-        {isTriage && triagePair && triageWordA && triageWordB ? (
+        {isTriage && triagePair && displayTriageFirst && displayTriageSecond ? (
           <motion.div
             key={triagePair.id}
             initial={{ scale: 0.92, opacity: 0 }}
@@ -327,7 +333,7 @@ export const TvReview: React.FC<TvReviewProps> = ({
                     : getTeamColor(snapshot.teams[triagePair.teamA].colorId).primary,
                 }}
               >
-                {triageWordA.displayText}
+                {displayTriageFirst.displayText}
               </span>
               <span className="font-display text-lg font-bold text-brand-gold">⚡</span>
               <span
@@ -338,7 +344,7 @@ export const TvReview: React.FC<TvReviewProps> = ({
                     : getTeamColor(snapshot.teams[triagePair.teamB].colorId).primary,
                 }}
               >
-                {triageWordB.displayText}
+                {displayTriageSecond.displayText}
               </span>
             </div>
           </motion.div>

@@ -98,6 +98,8 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
 
     const g = loaded.find((r) => r.code === 'G1R2A3')!;
     expect(g.phase).toBe('REVIEW');
+    // Must properly initialize reviewCursor via endGracePeriod instead of leaving it null/soft-locked
+    expect(g.currentRound?.reviewCursor).not.toBeNull();
 
     reopened.deleteRoom('C1D2E3');
     expect(reopened.loadAllRooms(20_000)).toHaveLength(2);
@@ -399,6 +401,39 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     store1.saveRoom(makeRoom('VOT001', 'VOTING'));
     store1.saveRoom(makeRoom('VOT002', 'LOCATING'));
     store1.saveRoom(makeRoom('VOT003', 'VERDICT'));
+
+    // Room 4: VOTING with hostEditing=true -> reboot must clear hostEditing so room never stays frozen
+    const editingRoom = makeRoom('VOT004', 'VOTING');
+    editingRoom.currentRound!.voting!.hostEditing = true;
+    editingRoom.currentRound!.voting!.votingResumedAt = null;
+    store1.saveRoom(editingRoom);
+
+    // Room 5: Voting Mode crashing during GRACE_PERIOD -> reboot must invoke endGracePeriod & create voting state!
+    const graceVoting = createInitialRoomState(
+      'VOT005',
+      [
+        {
+          id: 'img-1',
+          filename: '01.png',
+          label: 'Cena',
+          url: '/api/images/img-1',
+          collectionId: 'col',
+          collectionName: 'Col',
+        },
+      ],
+      1000,
+    );
+    const gvH = joinNewDevice(graceVoting, { iconId: 'fox', playerNames: ['A'], teamId: 'A' }, 10, 1001);
+    joinNewDevice(graceVoting, { iconId: 'cat', playerNames: ['B'], teamId: 'A' }, 10, 1002);
+    joinNewDevice(graceVoting, { iconId: 'dog', playerNames: ['C'], teamId: 'B' }, 10, 1003);
+    graceVoting.settings.votingModeEnabled = true;
+    startMatch(graceVoting, gvH.device.id, new Set(['img-1']), 1010);
+    pickRoundLetter(graceVoting, gvH.device.id, 'manual', 'A', 1015);
+    startCountdown(graceVoting, gvH.device.id, 1000, 1020);
+    beginPlaying(graceVoting, 2020);
+    submitWord(graceVoting, gvH.device.id, 'abacaxi', 400, 2100);
+    enterGracePeriod(graceVoting, 1000, 3000);
+    store1.saveRoom(graceVoting);
     store1.close();
 
     const rebootNow = 500_000;
@@ -410,6 +445,11 @@ describe('SqliteRoomStore, RoomManager, Config & HTTP/Admin Routes', () => {
     expect(byCode.get('VOT002')!.currentRound!.voting!.subPhaseEndsAt).toBe(rebootNow + 15_000);
     expect(byCode.get('VOT002')!.currentRound!.voting!.authorPinScheduled).toBe(false);
     expect(byCode.get('VOT003')!.currentRound!.voting!.subPhaseEndsAt).toBe(rebootNow + 1_600);
+    expect(byCode.get('VOT004')!.currentRound!.voting!.hostEditing).toBe(false);
+    expect(byCode.get('VOT004')!.currentRound!.voting!.votingResumedAt).toBe(rebootNow);
+    expect(byCode.get('VOT005')!.phase).toBe('REVIEW');
+    expect(byCode.get('VOT005')!.currentRound!.voting).not.toBeNull();
+    expect(byCode.get('VOT005')!.currentRound!.voting!.queueWordIds).toHaveLength(1);
     store2.close();
   });
 });

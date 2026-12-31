@@ -78,7 +78,8 @@ function aggregateEmotes(
 
   for (const rec of emoteLogs) {
     sentByDevice.set(rec.senderDeviceId, (sentByDevice.get(rec.senderDeviceId) ?? 0) + 1);
-    if (!rec.targetDeviceId) continue;
+    // Never let authors farm received-emote awards by reacting to their own words (e.g. disguising in Voting Mode)
+    if (!rec.targetDeviceId || rec.senderDeviceId === rec.targetDeviceId) continue;
     if (POSITIVE_EMOTE_IDS.has(rec.emoteId)) {
       posReceived.set(rec.targetDeviceId, (posReceived.get(rec.targetDeviceId) ?? 0) + 1);
     }

@@ -150,5 +150,9 @@ describe('ancientBrowser detection, app auto-redirect, QR SVG & Chrome-63 asset 
     expect(ancientCss).not.toMatch(/\bbackdrop-filter\b/i);
     expect(ancientCss).not.toMatch(/\baspect-ratio\b/i);
     expect(ancientCss).not.toMatch(/\d+dvh\b/i);
+
+    // Ensure /tv-ancient never leaks voting intervals under the mistyped state.timerHandle name
+    expect(ancientJs).not.toMatch(/\bstate\.timerHandle\b/);
+    expect(ancientJs).toMatch(/\bstate\.clockOffsetMs\b/);
   });
 });

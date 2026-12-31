@@ -7,6 +7,7 @@ import {
   type DefaultRoomSettings,
   type ServerRoomState,
 } from '@vibe-foco/shared';
+import { endGracePeriod } from '../engine/gameEngine.js';
 
 const DEFAULT_ROOM_SETTINGS_KEY = 'default_room_settings';
 
@@ -117,16 +118,15 @@ export class SqliteRoomStore {
             room.currentRound.phaseEndsAt = null;
             room.phase = 'ROUND_PREP';
           } else if (room.phase === 'GRACE_PERIOD') {
-            room.currentRound.phaseEndsAt = null;
-            room.phase =
-              room.currentRound.wordsA.length + room.currentRound.wordsB.length > 0
-                ? 'REVIEW'
-                : 'INTER_ROUND';
+            endGracePeriod(room, now);
           } else if (room.phase === 'REVIEW' && room.currentRound.voting) {
             const v = room.currentRound.voting;
-            if (v.subPhase === 'VOTING' && !v.hostEditing) {
+            if (v.subPhase === 'VOTING') {
+              // All sockets are disconnected on server boot, so clear hostEditing to avoid freezing the room
+              v.hostEditing = false;
               v.votingResumedAt = now;
             } else if (v.subPhase === 'LOCATING') {
+              v.hostEditing = false;
               v.subPhaseEndsAt = now + 15_000;
               v.authorPinScheduled = false;
             } else if (v.subPhase === 'VERDICT') {

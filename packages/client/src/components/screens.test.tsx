@@ -1367,7 +1367,41 @@ describe('Mobile Host & Review Controls', () => {
     await waitFor(() => expect(onPlacePin).toHaveBeenCalledWith('w2', 0.4, 0.5));
     expect(screen.getByTestId('voting-local-pin')).toHaveTextContent('★');
 
-    // Host live correction: open -> invalid letter rejected -> valid word saved
+    // Live edit button MUST NOT be shown during LOCATING (prevents LOCATING timer conflict)
+    expect(screen.queryByTestId('btn-voting-host-edit')).not.toBeInTheDocument();
+
+    // Force close & emote with cooldown work during LOCATING
+    fireEvent.click(screen.getByTestId('btn-voting-host-force-close'));
+    await waitFor(() => expect(onForceClose).toHaveBeenCalledWith('w2'));
+    fireEvent.click(screen.getByTestId('voting-emote-fire'));
+    await waitFor(() => expect(onSendEmote).toHaveBeenCalledWith('fire'));
+    fireEvent.click(screen.getByTestId('voting-emote-clown'));
+    expect(onSendEmote).toHaveBeenCalledTimes(1); // blocked during 1.2s cooldown
+    locRender.unmount();
+
+    // 1b. Host live correction in subPhase='VOTING': open -> invalid letter rejected -> valid word saved (via form submit)
+    const votingSnap = baseSnapshot({
+      phase: 'REVIEW',
+      currentRound: {
+        ...baseVotingRound,
+        voting: {
+          ...baseVotingRound.voting,
+          subPhase: 'VOTING' as const,
+        },
+      },
+    });
+    const hostEditRender = render(
+      <MobileVotingScreen
+        snapshot={votingSnap}
+        isHost={true}
+        onCastVote={vi.fn(async () => null)}
+        onPlacePin={onPlacePin}
+        onSetEditing={onSetEditing}
+        onCorrectWord={onCorrectWord}
+        onForceClose={onForceClose}
+        onSendEmote={onSendEmote}
+      />,
+    );
     fireEvent.click(screen.getByTestId('btn-voting-host-edit'));
     await waitFor(() => expect(onSetEditing).toHaveBeenCalledWith(true));
     fireEvent.change(screen.getByTestId('input-voting-host-correction'), { target: { value: 'bola' } });
@@ -1378,15 +1412,7 @@ describe('Mobile Host & Review Controls', () => {
     fireEvent.change(screen.getByTestId('input-voting-host-correction'), { target: { value: 'abacate' } });
     fireEvent.click(screen.getByTestId('btn-voting-host-save-correction'));
     await waitFor(() => expect(onCorrectWord).toHaveBeenCalledWith('w2', 'abacate'));
-
-    // Force close & emote with cooldown
-    fireEvent.click(screen.getByTestId('btn-voting-host-force-close'));
-    await waitFor(() => expect(onForceClose).toHaveBeenCalledWith('w2'));
-    fireEvent.click(screen.getByTestId('voting-emote-fire'));
-    await waitFor(() => expect(onSendEmote).toHaveBeenCalledWith('fire'));
-    fireEvent.click(screen.getByTestId('voting-emote-clown'));
-    expect(onSendEmote).toHaveBeenCalledTimes(1); // blocked during 1.2s cooldown
-    locRender.unmount();
+    hostEditRender.unmount();
 
     // 2. TvVotingView in LOCATING -> authorTimedOut + hostEditing -> VERDICT (tie approve & reject) + performanceMode
     const tvLoc = render(<TvReview snapshot={locSnap} emotes={[]} performanceMode={true} />);
@@ -1562,5 +1588,102 @@ describe('Mobile Host & Review Controls', () => {
     );
     expect(screen.getByTestId('voting-hidden-teammates-banner')).toBeInTheDocument();
     expect(screen.getByText(/1 sua\(s\) • 3 da equipe/)).toBeInTheDocument();
+  });
+
+  it('compensates for large client-server clock skew in TvVotingView & MobileVotingScreen, ignores redundant same-vote taps, and labels TRIAGE properly in MobileReviewPlayer', () => {
+    // Simulate a TV/phone whose clock is 120 seconds ahead of the server!
+    const skewedServerNow = Date.now() - 120_000;
+    const skewedSnap = baseSnapshot({
+      phase: 'REVIEW',
+      serverNow: skewedServerNow,
+      currentRound: {
+        roundNumber: 1,
+        letter: 'A',
+        imageId: 'img-1',
+        imageUrl: '/api/images/img-1',
+        durationMs: 60_000,
+        remainingMs: 0,
+        phaseEndsAt: null,
+        wordCountA: 1,
+        wordCountB: 1,
+        wordsA: [],
+        wordsB: [],
+        graceSubmittedDeviceIds: [],
+        triagePair: null,
+        triageRemainingCount: 0,
+        reviewCursor: null,
+        scoring: null,
+        letterRollNonce: 1,
+        imageRollNonce: 1,
+        voting: {
+          currentIndex: 0,
+          totalWords: 2,
+          currentWordId: 'w1',
+          currentWordText: 'abacaxi',
+          wasCorrected: false,
+          subPhase: 'VOTING',
+          isAuthor: false,
+          canVote: true,
+          myVote: 'approve',
+          hasPlacedPin: false,
+          eligibleCount: 3,
+          votedCount: 1,
+          approveCount: 1,
+          rejectCount: 0,
+          whereIsCount: 0,
+          whereIsThreshold: 2,
+          whereIsUsed: false,
+          hostEditing: false,
+          elapsedVotingMs: 5_000,
+          votingResumedAt: skewedServerNow,
+          earlyMajorityDelayMs: 10_000,
+          hardTimeoutMs: 30_000,
+          subPhaseEndsAt: null,
+          revealedPins: [],
+          authorTimedOut: false,
+          lastVerdict: null,
+          decidedWords: [],
+        },
+      },
+    });
+
+    // Without server clock sync, 120s skew would clamp voting countdown to 0s; with useServerClock it shows 25s!
+    const tvSkew = render(<TvReview snapshot={skewedSnap} emotes={[]} />);
+    expect(screen.getByTestId('tv-voting-view')).toHaveTextContent('25s');
+    tvSkew.unmount();
+
+    const onCastVote = vi.fn(async () => null);
+    const mobSkew = render(
+      <MobileVotingScreen
+        snapshot={skewedSnap}
+        isHost={false}
+        onCastVote={onCastVote}
+        onPlacePin={vi.fn(async () => null)}
+        onSetEditing={vi.fn(async () => null)}
+        onCorrectWord={vi.fn(async () => ({}))}
+        onForceClose={vi.fn(async () => null)}
+        onSendEmote={vi.fn(async () => null)}
+      />,
+    );
+    expect(screen.getByTestId('mobile-voting-screen')).toHaveTextContent('25s');
+
+    // Clicking already-selected 'approve' does NOT send redundant RPC; clicking 'reject' DOES
+    fireEvent.click(screen.getByTestId('btn-vote-approve'));
+    expect(onCastVote).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('btn-vote-reject'));
+    expect(onCastVote).toHaveBeenCalledWith('w1', 'reject');
+    mobSkew.unmount();
+
+    // MobileReviewPlayer shows accurate TRIAGE heading instead of generic review text
+    render(
+      <MobileReviewPlayer
+        snapshot={baseSnapshot({
+          phase: 'TRIAGE',
+          currentRound: skewedSnap.currentRound!,
+        })}
+        onSendEmote={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Triagem em Andamento')).toBeInTheDocument();
   });
 });

@@ -735,4 +735,108 @@ describe('Integration: Admin API & Optional Password Protection', () => {
     const w1Final = ftSnap.currentRound!.wordsA.find((w) => w.id === w1Id)!;
     expect(w1Final.status).toBe('APPROVED');
   });
+
+  it('executes voting socket events exactly once (no duplicate handlers), unfreezes voting when editing Host disconnects, and triggers LOCATING if leave lowers effective threshold', async () => {
+    const { app, url } = await startTestServer({
+      COUNTDOWN_MS: '60',
+      GRACE_TIME_MS: '80',
+      VOTING_EARLY_MAJORITY_DELAY_MS: '200',
+      VOTING_HARD_TIMEOUT_MS: '5000',
+      VOTING_LOCATE_TIMEOUT_MS: '2000',
+      VOTING_LOCATE_REVEAL_MIN_MS: '60',
+      VOTING_LOCATE_REVEAL_MAX_MS: '80',
+      VOTING_VERDICT_HOLD_MS: '120',
+    });
+
+    const createRes = await app.fastify.inject({ method: 'POST', url: '/api/rooms' });
+    const { code, tvToken } = createRes.json() as { code: string; tvToken: string };
+
+    const tv = await connectSocket(url);
+    await tv.emitWithAck('tv:attach', { code, tvToken });
+
+    const sfxEvents: string[] = [];
+    tv.on('sfx:cue', ({ cue }) => sfxEvents.push(cue));
+
+    const host = await connectSocket(url);
+    const pA2 = await connectSocket(url);
+    const pB1 = await connectSocket(url);
+    const pB2 = await connectSocket(url);
+    await host.emitWithAck('player:join', { code, iconId: 'fox', playerNames: ['Alice'], teamId: 'A' });
+    await pA2.emitWithAck('player:join', { code, iconId: 'cat', playerNames: ['Bruno'], teamId: 'A' });
+    await pB1.emitWithAck('player:join', { code, iconId: 'dog', playerNames: ['Carla'], teamId: 'B' });
+    await pB2.emitWithAck('player:join', { code, iconId: 'owl', playerNames: ['Diego'], teamId: 'B' });
+
+    expect(
+      (
+        await host.emitWithAck('host:updateSettings', {
+          votingModeEnabled: true,
+          whereIsThreshold: 2,
+          roundDurationSeconds: 60,
+        })
+      ).ok,
+    ).toBe(true);
+    expect((await host.emitWithAck('host:startMatch')).ok).toBe(true);
+    expect((await host.emitWithAck('host:pickLetter', { mode: 'manual', letter: 'A' })).ok).toBe(true);
+
+    const playingReady = waitForSnapshot(host, (s) => s.phase === 'PLAYING');
+    expect((await host.emitWithAck('host:startCountdown')).ok).toBe(true);
+    await playingReady;
+
+    expect((await host.emitWithAck('word:submit', { text: 'abacaxi', typingDurationMs: 400 })).ok).toBe(true);
+    expect((await host.emitWithAck('word:submit', { text: 'anel', typingDurationMs: 400 })).ok).toBe(true);
+
+    const w0Ready = waitForSnapshot(
+      tv,
+      (s) => s.phase === 'REVIEW' && s.currentRound?.voting?.currentIndex === 0,
+    );
+    const room = app.roomManager.getRoom(code)!;
+    room.currentRound!.phaseEndsAt = Date.now() + 15;
+    app.roomManager.scheduleRoundEnd(room);
+    const snap0 = await w0Ready;
+    const w0Id = snap0.currentRound!.voting!.currentWordId;
+
+    // 1. Live edit + force-close MUST fire sfx:cue EXACTLY ONCE (catches duplicate listener registration!)
+    sfxEvents.length = 0;
+    expect((await host.emitWithAck('host:votingSetEditing', { editing: true })).ok).toBe(true);
+    expect((await host.emitWithAck('host:votingCorrectWord', { wordId: w0Id, correctedText: 'abacate' })).ok).toBe(true);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(sfxEvents.filter((c) => c === 'word_corrected')).toHaveLength(1);
+
+    // 2. Host opens live edit again and then DISCONNECTS -> server MUST clear hostEditing=false so room never freezes!
+    expect((await host.emitWithAck('host:votingSetEditing', { editing: true })).ok).toBe(true);
+    const unfrozenPromise = waitForSnapshot(
+      tv,
+      (s) =>
+        s.currentRound?.voting?.currentWordId === w0Id &&
+        s.currentRound?.voting?.hostEditing === false,
+    );
+    host.disconnect();
+    await unfrozenPromise;
+
+    // 3. Remaining 3 eligible voters approve w0 -> closes with EXACTLY ONE word_approved SFX and advances to w1!
+    sfxEvents.length = 0;
+    const w1Ready = waitForSnapshot(
+      tv,
+      (s) => s.phase === 'REVIEW' && s.currentRound?.voting?.currentIndex === 1,
+    );
+    expect((await pA2.emitWithAck('vote:cast', { wordId: w0Id, choice: 'approve' })).ok).toBe(true);
+    expect((await pB1.emitWithAck('vote:cast', { wordId: w0Id, choice: 'approve' })).ok).toBe(true);
+    expect((await pB2.emitWithAck('vote:cast', { wordId: w0Id, choice: 'approve' })).ok).toBe(true);
+    const snap1 = await w1Ready;
+    expect(sfxEvents.filter((c) => c === 'word_approved')).toHaveLength(1);
+
+    // 4. On w1 (whereIsThreshold=2, eligible=pA2,pB1,pB2): pA2 votes where_is (1/2).
+    // Then pB1 & pB2 leave -> eligibleCount drops to 1 -> effective threshold becomes 1 -> auto-triggers LOCATING!
+    const w1Id = snap1.currentRound!.voting!.currentWordId;
+    const locatingPromise = waitForSnapshot(
+      tv,
+      (s) =>
+        s.currentRound?.voting?.currentWordId === w1Id &&
+        s.currentRound?.voting?.subPhase === 'LOCATING',
+    );
+    expect((await pA2.emitWithAck('vote:cast', { wordId: w1Id, choice: 'where_is' })).ok).toBe(true);
+    expect((await pB1.emitWithAck('player:leave')).ok).toBe(true);
+    expect((await pB2.emitWithAck('player:leave')).ok).toBe(true);
+    await locatingPromise;
+  });
 });

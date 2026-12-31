@@ -157,4 +157,47 @@ describe('Round & Match Awards Engine', () => {
     expect(matchAwardIds).toContain('match_sniper');
     expect(matchAwardIds).toContain('match_team_echo');
   });
+
+  it('prevents authors from self-farming received-emote awards when reacting to their own words in Voting Mode', () => {
+    const room = createInitialRoomState('AWD999', MOCK_IMAGES, 1000);
+    const host = joinNewDevice(room, { iconId: 'fox', playerNames: ['Alice'], teamId: 'A' }, 10, 1000).device;
+    const pA2 = joinNewDevice(room, { iconId: 'cat', playerNames: ['Carla'], teamId: 'A' }, 10, 1100).device;
+    const pB1 = joinNewDevice(room, { iconId: 'robot', playerNames: ['Bruno'], teamId: 'B' }, 10, 1200).device;
+    room.settings.votingModeEnabled = true;
+
+    startMatch(room, host.id, VALID_IMG_IDS, 2000);
+    pickRoundLetter(room, host.id, 'manual', 'E', 2000);
+    startCountdown(room, host.id, 3000, 2000);
+    beginPlaying(room, 5000);
+
+    submitWord(room, host.id, 'elefante', 800, 7000);
+    enterGracePeriod(room, 5000, 10_000);
+    endGracePeriod(room, 15_000);
+
+    // Alice reacts repeatedly to HER OWN word during Voting Mode (to disguise herself)
+    recordReviewEmote(room, host.id, 'clap');
+    recordReviewEmote(room, host.id, 'clap');
+    recordReviewEmote(room, host.id, 'brain');
+    recordReviewEmote(room, host.id, 'brain');
+    recordReviewEmote(room, host.id, 'rage');
+
+    // Finish round cleanly
+    room.currentRound!.wordsA[0]!.status = 'APPROVED';
+    room.currentRound!.voting = null;
+    room.phase = 'FINAL_TOUCHES';
+    startScoring(room, host.id, 20_000);
+    finishScoring(room, 25_000);
+
+    const interSnap = projectRoomSnapshot(room, 'TV', null, MOCK_IMAGES, 26_000);
+    const awardIds = (interSnap.lastRoundSummary?.awards ?? []).map((a) => a.id);
+
+    // Alice STILL earns Corneteiro (sent 5 emojis), but MUST NOT self-farm received awards!
+    expect(awardIds).toContain('round_cheerleader');
+    expect(awardIds).not.toContain('round_crowd_favorite');
+    expect(awardIds).not.toContain('round_visionary');
+    expect(awardIds).not.toContain('round_controversial');
+    expect(awardIds).not.toContain('round_heckled');
+    void pA2;
+    void pB1;
+  });
 });

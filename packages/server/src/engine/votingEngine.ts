@@ -301,6 +301,60 @@ export function advanceVotingWord(
   return { movedToFinalTouches: false };
 }
 
+export function getEffectiveWhereIsThreshold(
+  room: ServerRoomState,
+  eligibleCount: number,
+): number {
+  const configured = room.settings.whereIsThreshold ?? DEFAULT_WHERE_IS_THRESHOLD;
+  return Math.max(1, Math.min(configured, Math.max(1, eligibleCount)));
+}
+
+export function clearVotingHostEditing(room: ServerRoomState, now = Date.now()): boolean {
+  if (room.phase !== 'REVIEW' || !room.currentRound?.voting) return false;
+  const voting = room.currentRound.voting;
+  if (!voting.hostEditing) return false;
+  voting.hostEditing = false;
+  if (voting.subPhase === 'VOTING') {
+    resumeVotingClock(voting, now);
+  }
+  room.updatedAt = now;
+  return true;
+}
+
+export function maybeTriggerWhereIsLocating(
+  room: ServerRoomState,
+  now = Date.now(),
+  timing: VotingTimingConfig = DEFAULT_VOTING_TIMING,
+): boolean {
+  if (room.phase !== 'REVIEW' || !room.currentRound?.voting) return false;
+  const voting = room.currentRound.voting;
+  if (voting.subPhase !== 'VOTING' || voting.whereIsUsed) return false;
+
+  const tally = tallyVotes(room, voting);
+  if (tally.eligibleCount === 0) return false;
+
+  const threshold = getEffectiveWhereIsThreshold(room, tally.eligibleCount);
+  if (tally.whereIsCount < threshold) return false;
+
+  pauseVotingClock(voting, now);
+  voting.hostEditing = false;
+  // Clear where_is votes so those voters can vote approve/reject once pins are revealed
+  for (const [voterId, choice] of Object.entries(voting.votes)) {
+    if (choice === 'where_is') {
+      delete voting.votes[voterId];
+    }
+  }
+  voting.whereIsUsed = true;
+  voting.subPhase = 'LOCATING';
+  voting.subPhaseEndsAt = now + timing.locateTimeoutMs;
+  voting.pinsByDevice = {};
+  voting.authorPinScheduled = false;
+  voting.revealedPins = [];
+  voting.authorTimedOut = false;
+  room.updatedAt = now;
+  return true;
+}
+
 export function castWordVote(
   room: ServerRoomState,
   deviceId: string,
@@ -343,25 +397,8 @@ export function castWordVote(
   voting.votes[deviceId] = params.choice;
   room.updatedAt = now;
 
-  // Check "Onde está?" threshold
-  const threshold = room.settings.whereIsThreshold ?? DEFAULT_WHERE_IS_THRESHOLD;
-  const tally = tallyVotes(room, voting);
-  if (!voting.whereIsUsed && tally.whereIsCount >= threshold) {
-    pauseVotingClock(voting, now);
-    // Clear where_is votes so those voters can vote approve/reject once pins are revealed
-    for (const [voterId, choice] of Object.entries(voting.votes)) {
-      if (choice === 'where_is') {
-        delete voting.votes[voterId];
-      }
-    }
-    voting.whereIsUsed = true;
-    voting.subPhase = 'LOCATING';
-    voting.subPhaseEndsAt = now + timing.locateTimeoutMs;
-    voting.pinsByDevice = {};
-    voting.authorPinScheduled = false;
-    voting.revealedPins = [];
-    voting.authorTimedOut = false;
-    room.updatedAt = now;
+  // Check "Onde está?" threshold (capped to active eligible voters)
+  if (maybeTriggerWhereIsLocating(room, now, timing)) {
     return { triggeredLocating: true, closedWord: false };
   }
 
@@ -473,9 +510,13 @@ export function setVotingHostEditing(
   if (voting.subPhase === 'VERDICT') return;
 
   if (editing) {
-    if (voting.subPhase === 'VOTING') {
-      pauseVotingClock(voting, now);
+    if (voting.subPhase !== 'VOTING') {
+      throw new EngineError(
+        'INVALID_SUBPHASE',
+        'Aguarde o fim da localização na imagem para corrigir o texto.',
+      );
     }
+    pauseVotingClock(voting, now);
     voting.hostEditing = true;
   } else {
     voting.hostEditing = false;
@@ -500,8 +541,13 @@ export function correctCurrentVotingWord(
   }
   const round = room.currentRound;
   const voting = round.voting!;
-  if (voting.subPhase === 'VERDICT') {
-    throw new EngineError('INVALID_SUBPHASE', 'O veredito desta palavra já foi fechado.');
+  if (voting.subPhase !== 'VOTING') {
+    throw new EngineError(
+      'INVALID_SUBPHASE',
+      voting.subPhase === 'LOCATING'
+        ? 'Aguarde o fim da localização na imagem para corrigir o texto.'
+        : 'O veredito desta palavra já foi fechado.',
+    );
   }
   const currentWordId = voting.queueWordIds[voting.currentIndex];
   if (!currentWordId || currentWordId !== params.wordId) {
@@ -520,7 +566,10 @@ export function correctCurrentVotingWord(
 
   const teamList = found.teamId === 'A' ? round.wordsA : round.wordsB;
   const duplicateInTeam = teamList.find(
-    (other) => other.id !== found.word.id && other.normalizedKey === validation.normalizedKey,
+    (other) =>
+      other.id !== found.word.id &&
+      other.status !== 'BLOCKED' &&
+      other.normalizedKey === validation.normalizedKey,
   );
 
   if (duplicateInTeam) {
@@ -626,7 +675,7 @@ export function projectClientVotingView(
     approveCount: tally.approveCount,
     rejectCount: tally.rejectCount,
     whereIsCount: tally.whereIsCount,
-    whereIsThreshold: room.settings.whereIsThreshold ?? DEFAULT_WHERE_IS_THRESHOLD,
+    whereIsThreshold: getEffectiveWhereIsThreshold(room, tally.eligibleCount),
     whereIsUsed: voting.whereIsUsed,
     hostEditing: voting.hostEditing,
     elapsedVotingMs: voting.elapsedVotingMs,

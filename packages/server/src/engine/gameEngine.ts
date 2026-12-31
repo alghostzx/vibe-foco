@@ -42,6 +42,7 @@ import { generateId, generateToken } from '../utils/crypto.js';
 import { computeMatchAwards, computeRoundAwards } from './awards.js';
 import {
   addWordAuthorDeviceId,
+  clearVotingHostEditing,
   createInitialVotingState,
   DEFAULT_VOTING_TIMING,
   mergeWordAuthors,
@@ -203,8 +204,9 @@ export function leaveDevice(
   delete room.devices[deviceId];
   delete room.deviceTokens[deviceId];
 
-  // If the host voluntarily leaves, hand off to the oldest remaining device (if any)
+  // If the host voluntarily leaves, unfreeze live voting edit & hand off to oldest remaining device
   if (room.hostDeviceId === deviceId) {
+    clearVotingHostEditing(room, now);
     const remaining = Object.values(room.devices).sort((a, b) => a.joinedAt - b.joinedAt);
     room.hostDeviceId = remaining[0]?.id ?? null;
   }
@@ -356,6 +358,7 @@ export function transferHostRole(
       'Só é possível transferir o papel de anfitrião para um aparelho conectado.',
     );
   }
+  clearVotingHostEditing(room, now);
   room.hostDeviceId = targetDeviceId;
   room.updatedAt = now;
 }
@@ -990,7 +993,10 @@ function applyWordDecision(
     throw new EngineError(validation.code, validation.message);
   }
   const hasDuplicateInTeam = list.some(
-    (other) => other.id !== word.id && other.normalizedKey === validation.normalizedKey,
+    (other) =>
+      other.id !== word.id &&
+      other.status !== 'BLOCKED' &&
+      other.normalizedKey === validation.normalizedKey,
   );
   if (hasDuplicateInTeam) {
     list.splice(index, 1);

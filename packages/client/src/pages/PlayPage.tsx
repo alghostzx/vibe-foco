@@ -49,10 +49,22 @@ export const PlayPage: React.FC = () => {
   const [snapshot, setSnapshot] = useState<ClientRoomSnapshot | null>(null);
   const [needsJoin, setNeedsJoin] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showManualLetters, setShowManualLetters] = useState(false);
   const [showManualImages, setShowManualImages] = useState(false);
   const [confirmDisband, setConfirmDisband] = useState(false);
   const [tvPreloadStatus, setTvPreloadStatus] = useState<TvPreloadStatus | null>(null);
+  const actionErrorTimerRef = useRef<number | null>(null);
+
+  const reportActionError = (res: { ok: boolean; message?: string }) => {
+    if (res.ok) {
+      setActionError(null);
+      return;
+    }
+    setActionError(res.message ?? 'Não foi possível concluir a ação.');
+    if (actionErrorTimerRef.current) window.clearTimeout(actionErrorTimerRef.current);
+    actionErrorTimerRef.current = window.setTimeout(() => setActionError(null), 5000);
+  };
 
   const saved = loadPlayerSession();
   const activeCode = routeCode ? normalizeRoomCode(routeCode) : saved?.code ?? '';
@@ -132,6 +144,7 @@ export const PlayPage: React.FC = () => {
     return () => {
       document.removeEventListener('visibilitychange', onWake);
       window.removeEventListener('pageshow', onPageShow);
+      if (actionErrorTimerRef.current) window.clearTimeout(actionErrorTimerRef.current);
       socket.disconnect();
       socketRef.current = null;
     };
@@ -401,6 +414,16 @@ export const PlayPage: React.FC = () => {
           </div>
         </header>
 
+        {actionError && (
+          <div
+            role="alert"
+            data-testid="play-action-error"
+            className="rounded-2xl bg-amber-500/20 border border-amber-400/60 px-3.5 py-2 text-xs font-bold text-amber-100 text-center"
+          >
+            {actionError}
+          </div>
+        )}
+
         {/* LOBBY */}
         {snapshot.phase === 'LOBBY' && (
           <>
@@ -408,18 +431,18 @@ export const PlayPage: React.FC = () => {
               <HostLobbyControls
                 snapshot={snapshot}
                 onUpdateTeam={(teamId, name, colorId) =>
-                  socket.emit('host:updateTeam', { teamId, name, colorId }, () => {})
+                  socket.emit('host:updateTeam', { teamId, name, colorId }, reportActionError)
                 }
                 onUpdateSettings={(patch) =>
-                  socket.emit('host:updateSettings', patch, () => {})
+                  socket.emit('host:updateSettings', patch, reportActionError)
                 }
                 onMoveDevice={(deviceId, targetTeamId) =>
-                  socket.emit('host:moveDevice', { deviceId, targetTeamId }, () => {})
+                  socket.emit('host:moveDevice', { deviceId, targetTeamId }, reportActionError)
                 }
                 onTransferHost={(targetDeviceId) =>
-                  socket.emit('host:transferHost', { targetDeviceId }, () => {})
+                  socket.emit('host:transferHost', { targetDeviceId }, reportActionError)
                 }
-                onStartMatch={() => socket.emit('host:startMatch', () => {})}
+                onStartMatch={() => socket.emit('host:startMatch', reportActionError)}
               />
             ) : (
               <div className="party-card rounded-3xl p-6 text-center space-y-4">
@@ -692,7 +715,7 @@ export const PlayPage: React.FC = () => {
                   <button
                     type="button"
                     data-testid="btn-next-round"
-                    onClick={() => socket.emit('host:nextRound', () => {})}
+                    onClick={() => socket.emit('host:nextRound', reportActionError)}
                     className="w-full cursor-pointer rounded-2xl bg-emerald-500 hover:bg-emerald-400 py-3.5 font-display text-xl font-bold text-plum-950 tile-shadow flex items-center justify-center gap-2"
                   >
                     <Play className="w-5 h-5 fill-current" />

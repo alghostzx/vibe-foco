@@ -48,13 +48,19 @@ export const MobileReviewPlayer: React.FC<MobileReviewPlayerProps> = ({
       {/* Current Word Highlight */}
       <div className="party-card rounded-3xl p-5 text-center space-y-2 border-brand-gold/40">
         <div className="text-xs uppercase tracking-widest font-bold text-brand-gold">
-          {snapshot.phase === 'FINAL_TOUCHES' ? 'Ajustes Finais' : 'Em Apuração na TV'}
+          {snapshot.phase === 'TRIAGE'
+            ? 'Triagem em Andamento'
+            : snapshot.phase === 'FINAL_TOUCHES'
+              ? 'Ajustes Finais'
+              : 'Em Apuração na TV'}
         </div>
         <AutoFitWord
           text={
             currentWord
               ? currentWord.displayText
-              : 'Anfitrião finalizando a conferência...'
+              : snapshot.phase === 'TRIAGE'
+                ? 'Anfitrião conferindo palavras parecidas na TV...'
+                : 'Anfitrião finalizando a conferência...'
           }
           className="font-display text-3xl font-bold text-cream"
         />

@@ -15,6 +15,7 @@ import {
   advanceVotingWord,
   finishVotingLocating,
   getEffectiveVotingElapsedMs,
+  maybeTriggerWhereIsLocating,
   resolveCurrentVotingWord,
   shouldAutoCloseVoting,
   tallyVotes,
@@ -286,6 +287,13 @@ export class RoomManager {
     }
 
     // subPhase === 'VOTING'
+    // If a mid-round leave lowered eligibleCount so existing where_is votes now meet effective threshold
+    if (maybeTriggerWhereIsLocating(room, now, timing)) {
+      this.notifyUpdate(room.code);
+      this.scheduleVotingTick(room);
+      return;
+    }
+
     if (voting.hostEditing) {
       return;
     }

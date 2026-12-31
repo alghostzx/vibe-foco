@@ -19,6 +19,7 @@ import {
   type ClientRoomSnapshot,
   type VoteChoice,
 } from '@vibe-foco/shared';
+import { useServerClock } from '../../hooks/useServerClock.js';
 import { AutoFitWord } from '../common/AutoFitWord.js';
 import { SheriffBadge } from '../common/BrandLogo.js';
 import { FullscreenButton } from '../common/FullscreenButton.js';
@@ -47,21 +48,17 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
   const round = snapshot.currentRound;
   const voting = round?.voting ?? null;
 
-  const [now, setNow] = useState(() => Date.now());
+  const estimatedServerNow = useServerClock(snapshot.serverNow, 200);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [localEditing, setLocalEditing] = useState(false);
   const [correctionInput, setCorrectionInput] = useState('');
   const [myLocalPin, setMyLocalPin] = useState<{ x: number; y: number } | null>(null);
+  const [imageAspect, setImageAspect] = useState(4 / 3);
   const [cooldownUntil, setCooldownUntil] = useState(0);
   const [lastEmote, setLastEmote] = useState<string | null>(null);
 
   const imgRef = useRef<HTMLImageElement | null>(null);
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 200);
-    return () => window.clearInterval(id);
-  }, []);
 
   // Reset local editing / local pin when moving to a new word
   useEffect(() => {
@@ -71,10 +68,18 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
     setNotice(null);
   }, [voting?.currentWordId]);
 
-  // Clear local pin marker once LOCATING ends
+  useEffect(() => {
+    setImageAspect(4 / 3);
+  }, [round?.imageUrl]);
+
+  // Clear local pin marker once LOCATING ends, and close live edit when leaving VOTING
   useEffect(() => {
     if (voting?.subPhase !== 'LOCATING') {
       setMyLocalPin(null);
+    }
+    if (voting?.subPhase !== 'VOTING') {
+      setLocalEditing(false);
+      setCorrectionInput('');
     }
   }, [voting?.subPhase]);
 
@@ -82,7 +87,7 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
 
   const effectiveElapsedMs =
     voting.subPhase === 'VOTING' && !voting.hostEditing && voting.votingResumedAt !== null
-      ? voting.elapsedVotingMs + Math.max(0, now - voting.votingResumedAt)
+      ? voting.elapsedVotingMs + Math.max(0, estimatedServerNow - voting.votingResumedAt)
       : voting.elapsedVotingMs;
 
   const votingRemainingSec = Math.max(
@@ -91,11 +96,12 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
   );
   const locateRemainingSec =
     voting.subPhase === 'LOCATING' && voting.subPhaseEndsAt
-      ? Math.max(0, Math.ceil((voting.subPhaseEndsAt - now) / 1000))
+      ? Math.max(0, Math.ceil((voting.subPhaseEndsAt - estimatedServerNow) / 1000))
       : 0;
 
   const handleVote = async (choice: VoteChoice) => {
     if (busy || !voting.canVote || voting.subPhase !== 'VOTING') return;
+    if (voting.myVote === choice) return;
     setNotice(null);
     setBusy(true);
     const err = await onCastVote(voting.currentWordId, choice);
@@ -233,15 +239,17 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
           {/* Host-only live edit / force-close toolbar */}
           {isHost && voting.subPhase !== 'VERDICT' && !localEditing && (
             <div className="flex items-center justify-center gap-2 pt-1">
-              <button
-                type="button"
-                data-testid="btn-voting-host-edit"
-                onClick={() => void handleOpenEdit()}
-                className="cursor-pointer rounded-xl bg-brand-teal/25 hover:bg-brand-teal/40 border border-brand-teal/60 px-3 py-1.5 text-xs font-bold text-cyan-100 inline-flex items-center gap-1"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                Corrigir texto
-              </button>
+              {voting.subPhase === 'VOTING' && (
+                <button
+                  type="button"
+                  data-testid="btn-voting-host-edit"
+                  onClick={() => void handleOpenEdit()}
+                  className="cursor-pointer rounded-xl bg-brand-teal/25 hover:bg-brand-teal/40 border border-brand-teal/60 px-3 py-1.5 text-xs font-bold text-cyan-100 inline-flex items-center gap-1"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  Corrigir texto
+                </button>
+              )}
               <button
                 type="button"
                 disabled={busy}
@@ -255,8 +263,14 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
             </div>
           )}
 
-          {isHost && localEditing && (
-            <div className="pt-2 space-y-2 text-left">
+          {isHost && localEditing && voting.subPhase === 'VOTING' && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSaveEdit();
+              }}
+              className="pt-2 space-y-2 text-left"
+            >
               <input
                 type="text"
                 data-testid="input-voting-host-correction"
@@ -275,16 +289,15 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
                   Cancelar
                 </button>
                 <button
-                  type="button"
+                  type="submit"
                   disabled={busy}
                   data-testid="btn-voting-host-save-correction"
-                  onClick={() => void handleSaveEdit()}
                   className="cursor-pointer rounded-xl bg-brand-teal py-2 font-display text-sm font-bold text-white"
                 >
                   Salvar (mantém votos)
                 </button>
               </div>
-            </div>
+            </form>
           )}
         </div>
 
@@ -307,32 +320,49 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
             </div>
 
             {ecoImageUrl && (
-              <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden border-2 border-white/25 bg-plum-950">
-                <img
-                  ref={imgRef}
-                  src={ecoImageUrl}
-                  alt="Toque para apontar na imagem"
-                  data-testid="voting-locate-image"
-                  onClick={(e) => void handleImageTap(e)}
-                  className="w-full h-full object-fill cursor-crosshair select-none"
-                  draggable={false}
-                />
-                {myLocalPin && (
-                  <div
-                    data-testid="voting-local-pin"
-                    style={{
-                      left: `${(myLocalPin.x * 100).toFixed(2)}%`,
-                      top: `${(myLocalPin.y * 100).toFixed(2)}%`,
+              <div
+                style={{ containerType: 'size' }}
+                className="w-full h-[36vh] min-h-[12rem] max-h-[24rem] flex items-center justify-center"
+              >
+                <div
+                  style={{
+                    width: `min(100cqw, calc(100cqh * ${imageAspect}))`,
+                    height: `min(100cqh, calc(100cqw / ${imageAspect}))`,
+                  }}
+                  className="relative rounded-2xl overflow-hidden border-2 border-white/25 bg-plum-950"
+                >
+                  <img
+                    ref={imgRef}
+                    src={ecoImageUrl}
+                    alt="Toque para apontar na imagem"
+                    data-testid="voting-locate-image"
+                    onLoad={(e) => {
+                      const { naturalWidth, naturalHeight } = e.currentTarget;
+                      if (naturalWidth > 0 && naturalHeight > 0) {
+                        setImageAspect(naturalWidth / naturalHeight);
+                      }
                     }}
-                    className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full border-4 flex items-center justify-center font-black text-sm shadow-lg ${
-                      voting.isAuthor
-                        ? 'bg-brand-gold/40 border-brand-gold text-brand-gold'
-                        : 'bg-white/35 border-white text-white'
-                    }`}
-                  >
-                    {voting.isAuthor ? '★' : '●'}
-                  </div>
-                )}
+                    onClick={(e) => void handleImageTap(e)}
+                    className="w-full h-full block cursor-crosshair select-none"
+                    draggable={false}
+                  />
+                  {myLocalPin && (
+                    <div
+                      data-testid="voting-local-pin"
+                      style={{
+                        left: `${(myLocalPin.x * 100).toFixed(2)}%`,
+                        top: `${(myLocalPin.y * 100).toFixed(2)}%`,
+                      }}
+                      className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full border-4 flex items-center justify-center font-black text-sm shadow-lg ${
+                        voting.isAuthor
+                          ? 'bg-brand-gold/40 border-brand-gold text-brand-gold'
+                          : 'bg-white/35 border-white text-white'
+                      }`}
+                    >
+                      {voting.isAuthor ? '★' : '●'}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -466,7 +496,7 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
       <footer className="party-card rounded-2xl p-2 shrink-0">
         <div className="grid grid-cols-4 gap-1.5">
           {REVIEW_EMOTES.map((em) => {
-            const onCooldown = now < cooldownUntil;
+            const onCooldown = Date.now() < cooldownUntil;
             return (
               <button
                 key={em.id}

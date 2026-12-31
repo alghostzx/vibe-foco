@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, X, Sparkles, HelpCircle, MapPin, Clock, Pencil, Vote } from 'lucide-react';
 import type { ClientRoomSnapshot, ClientVotingView } from '@vibe-foco/shared';
+import { useServerClock } from '../../hooks/useServerClock.js';
 import { useViewportMetrics } from '../../hooks/useViewport.js';
 import { AutoFitWord } from '../common/AutoFitWord.js';
 
@@ -20,18 +21,16 @@ export const TvVotingView: React.FC<TvVotingViewProps> = ({
 }) => {
   const round = snapshot.currentRound;
   const viewport = useViewportMetrics();
-  const [now, setNow] = useState(() => Date.now());
+  const estimatedServerNow = useServerClock(snapshot.serverNow, 200);
+  const [imageAspect, setImageAspect] = useState(4 / 3);
 
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 200);
-    return () => window.clearInterval(id);
-  }, []);
+    setImageAspect(4 / 3);
+  }, [round?.imageUrl]);
 
   if (!round) return null;
 
   const isStacked = viewport.aspectRatio < 1.15 || viewport.width < 880;
-  const clockOffset = snapshot.serverNow ? now - Date.now() : 0;
-  const estimatedServerNow = Date.now() + clockOffset;
 
   const effectiveElapsedMs =
     voting.subPhase === 'VOTING' && !voting.hostEditing && voting.votingResumedAt !== null
@@ -93,16 +92,29 @@ export const TvVotingView: React.FC<TvVotingViewProps> = ({
       <div className={`flex-1 min-h-0 flex gap-4 ${isStacked ? 'flex-col' : 'flex-row'}`}>
         {/* Left: Proof Image + Anonymous Pins Overlay */}
         <div
+          style={{ containerType: 'size' }}
           className={`flex items-center justify-center min-h-0 min-w-0 ${
-            isStacked ? 'h-[42%] shrink-0' : 'w-[56%] xl:w-[58%] shrink-0'
+            isStacked ? 'h-[42%] w-full shrink-0' : 'w-[56%] xl:w-[58%] h-full shrink-0'
           }`}
         >
-          <div className="relative w-auto max-w-full max-h-full aspect-[4/3] h-full rounded-3xl overflow-hidden border-4 border-white/20 bg-plum-950/90 flex items-center justify-center shadow-2xl">
+          <div
+            style={{
+              width: `min(100cqw, calc(100cqh * ${imageAspect}))`,
+              height: `min(100cqh, calc(100cqw / ${imageAspect}))`,
+            }}
+            className="relative rounded-3xl overflow-hidden border-4 border-white/20 bg-plum-950/90 flex items-center justify-center shadow-2xl"
+          >
             {round.imageUrl && (
               <img
                 src={resolvedImageSrc ?? round.imageUrl}
                 alt="Imagem de conferência da votação"
-                className="w-full h-full object-fill select-none"
+                onLoad={(e) => {
+                  const { naturalWidth, naturalHeight } = e.currentTarget;
+                  if (naturalWidth > 0 && naturalHeight > 0) {
+                    setImageAspect(naturalWidth / naturalHeight);
+                  }
+                }}
+                className="w-full h-full block select-none"
                 draggable={false}
               />
             )}

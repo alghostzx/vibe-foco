@@ -66,6 +66,12 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
   const triageWordB = triagePair
     ? allWords.find((w) => w.id === triagePair.wordBId) ?? null
     : null;
+  // In Voting Mode CROSS_TEAM triage, deterministically swap left/right visual order so left != always Team A
+  const swapCrossTeamOrder =
+    Boolean(isVotingMode && triagePair?.kind === 'CROSS_TEAM') &&
+    ((triagePair?.id.charCodeAt(triagePair.id.length - 1) ?? 0) % 2 === 1);
+  const displayTriageFirst = swapCrossTeamOrder ? triageWordB : triageWordA;
+  const displayTriageSecond = swapCrossTeamOrder ? triageWordA : triageWordB;
 
   const scrollTargetId = triageWordA?.id ?? currentWord?.id ?? null;
 
@@ -218,7 +224,7 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
       )}
 
       {/* STAGE 1 TRIAGE ACTION PAD (Same-Team duplicates & Cross-Team equivalents) */}
-      {isTriage && triagePair && triageWordA && triageWordB && (
+      {isTriage && triagePair && triageWordA && triageWordB && displayTriageFirst && displayTriageSecond && (
         <section data-testid="host-triage-pad" className="space-y-2.5 shrink-0">
           <div className="party-card rounded-2xl p-3.5 border-2 border-brand-gold/80 space-y-2.5 text-center">
             <div className="flex items-center justify-center gap-2 flex-wrap text-[11px] font-bold">
@@ -254,7 +260,7 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
                   {isVotingMode ? 'Palavra 1' : snapshot.teams[triagePair.teamA].name}
                 </div>
                 <AutoFitWord
-                  text={triageWordA.displayText}
+                  text={displayTriageFirst.displayText}
                   className="font-display text-lg font-bold text-cream mt-0.5"
                 />
               </div>
@@ -273,7 +279,7 @@ export const MobileReviewHost: React.FC<MobileReviewHostProps> = ({
                   {isVotingMode ? 'Palavra 2' : snapshot.teams[triagePair.teamB].name}
                 </div>
                 <AutoFitWord
-                  text={triageWordB.displayText}
+                  text={displayTriageSecond.displayText}
                   className="font-display text-lg font-bold text-cream mt-0.5"
                 />
               </div>

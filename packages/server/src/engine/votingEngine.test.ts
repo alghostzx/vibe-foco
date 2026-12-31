@@ -18,6 +18,7 @@ import {
   startCountdown,
   startMatch,
   submitWord,
+  transferHostRole,
   updateRoomSettings,
 } from './gameEngine.js';
 import {
@@ -518,5 +519,93 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
 
     leaveDevice(room, devB3, 19600);
     expect(shouldAutoCloseVoting(room, voting, 19700, TIMING)).toBe(true);
+  });
+
+  it('caps effective whereIsThreshold to eligibleCount so co-authors never make "Onde está?" unreachable', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom({
+      whereIsThreshold: 2,
+      devices: [
+        { teamId: 'A', playerNames: ['Alice'], iconId: 'fox' },
+        { teamId: 'A', playerNames: ['Bruno'], iconId: 'cat' },
+        { teamId: 'B', playerNames: ['Carla'], iconId: 'dog' },
+      ],
+    });
+    const [devA1, devA2, devB1] = deviceIds as [string, string, string];
+    advanceToPlaying(room, hostId, 'A');
+    submitWord(room, devA1, 'abacaxi', 700, 6000);
+    // Bruno tries duplicate "abacaxi" -> becomes co-author -> only Carla (1 voter) is eligible!
+    expect(() => submitWord(room, devA2, 'abacaxi', 700, 6200)).toThrow(/já foi enviada/);
+    enterGracePeriod(room, 5000, 10000);
+    endGracePeriod(room, 15000);
+
+    const voting = room.currentRound!.voting!;
+    expect(voting.eligibleVoterIds).toEqual([devB1]);
+
+    // Projected ClientVotingView MUST cap whereIsThreshold from 2 down to 1
+    const snap = projectRoomSnapshot(room, 'PLAYER', devB1, IMAGES, 16000, TIMING);
+    expect(snap.currentRound?.voting?.eligibleCount).toBe(1);
+    expect(snap.currentRound?.voting?.whereIsThreshold).toBe(1);
+
+    // Single where_is vote from Carla immediately triggers LOCATING instead of getting stuck at 1/2!
+    const res = castWordVote(room, devB1, { wordId: voting.queueWordIds[0]!, choice: 'where_is' }, 16500, TIMING);
+    expect(res.triggeredLocating).toBe(true);
+    expect(voting.subPhase).toBe('LOCATING');
+  });
+
+  it('rejects live Host editing during LOCATING, clears hostEditing on Host leave/transfer, and ignores BLOCKED words on duplicate check', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom({ whereIsThreshold: 1 });
+    const [devA1, devA2, devB1] = deviceIds as [string, string, string];
+    advanceToPlaying(room, hostId, 'A');
+    // Same-team pair "abacaxi" + "abacaxis" -> triage keeps "abacaxis" and marks "abacaxi" BLOCKED
+    submitWord(room, devA1, 'abacaxi', 700, 6000);
+    submitWord(room, devA2, 'abacaxis', 700, 6200);
+    enterGracePeriod(room, 5000, 10000);
+    endGracePeriod(room, 15000);
+
+    expect(room.phase).toBe('TRIAGE');
+    const pairId = room.currentRound!.triagePairs![0]!.id;
+    resolveTriagePair(room, hostId, { pairId, action: 'keep_second' }, 16000);
+    expect(room.phase).toBe('REVIEW');
+
+    const voting = room.currentRound!.voting!;
+    const liveWordId = voting.queueWordIds[0]!;
+
+    // Host corrects "abacaxis" -> "abacaxi" (which exists in wordsA ONLY as status=BLOCKED):
+    // MUST update text in place instead of falsely deleting the live word as a duplicate!
+    const corr = correctCurrentVotingWord(
+      room,
+      hostId,
+      { wordId: liveWordId, correctedText: 'abacaxi' },
+      16500,
+    );
+    expect(corr).toEqual({ removedAsDuplicate: false, movedToFinalTouches: false });
+    const updatedLive = room.currentRound!.wordsA.find((w) => w.id === liveWordId)!;
+    expect(updatedLive.displayText).toBe('abacaxi');
+    expect(updatedLive.wasCorrectedText).toBe(true);
+
+    // Trigger LOCATING -> Host live edit MUST be rejected during LOCATING
+    castWordVote(room, devB1, { wordId: liveWordId, choice: 'where_is' }, 17000, TIMING);
+    expect(voting.subPhase).toBe('LOCATING');
+    expect(() => setVotingHostEditing(room, hostId, true, 17500)).toThrow(/localização/);
+    expect(() =>
+      correctCurrentVotingWord(room, hostId, { wordId: liveWordId, correctedText: 'abacate' }, 17600),
+    ).toThrow(/localização/);
+
+    // Return to VOTING, Host starts editing, then transfers Host -> hostEditing clears & clock resumes!
+    finishVotingLocating(room, 18000);
+    setVotingHostEditing(room, hostId, true, 18500);
+    expect(voting.hostEditing).toBe(true);
+    expect(voting.votingResumedAt).toBeNull();
+
+    transferHostRole(room, hostId, devA2, 19000);
+    expect(voting.hostEditing).toBe(false);
+    expect(voting.votingResumedAt).toBe(19000);
+
+    // New Host starts editing, then leaves room -> hostEditing clears & clock resumes!
+    setVotingHostEditing(room, devA2, true, 19500);
+    expect(voting.hostEditing).toBe(true);
+    leaveDevice(room, devA2, 20000);
+    expect(voting.hostEditing).toBe(false);
+    expect(voting.votingResumedAt).toBe(20000);
   });
 });

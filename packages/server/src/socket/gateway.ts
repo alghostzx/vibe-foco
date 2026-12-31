@@ -58,6 +58,7 @@ import {
 } from '../engine/gameEngine.js';
 import {
   castWordVote,
+  clearVotingHostEditing,
   correctCurrentVotingWord,
   forceCloseCurrentVotingWord,
   placeVotingPin,
@@ -450,6 +451,9 @@ export function attachSocketGateway(
         if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Dados inválidos.');
         transferHostRole(room, deviceId, parsed.data.targetDeviceId);
         roomManager.notifyUpdate(room.code);
+        if (room.phase === 'REVIEW' && room.currentRound?.voting) {
+          roomManager.scheduleVotingTick(room);
+        }
         ack?.({ ok: true });
       } catch (err) {
         handleError(err, ack);
@@ -731,110 +735,6 @@ export function attachSocketGateway(
       }
     });
 
-    socket.on('vote:cast', (raw, ack) => {
-      try {
-        const { room, deviceId } = requireBoundRoom();
-        const parsed = CastVotePayloadSchema.safeParse(raw);
-        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Voto inválido.');
-        const res = castWordVote(
-          room,
-          deviceId,
-          parsed.data,
-          Date.now(),
-          roomManager.getVotingTiming(),
-        );
-        roomManager.notifyUpdate(room.code);
-        if (res.closedWord && res.verdict) {
-          roomManager.emitSfx(
-            room.code,
-            res.verdict.status === 'APPROVED' ? 'word_approved' : 'word_blocked',
-          );
-        }
-        roomManager.scheduleVotingTick(room);
-        ack?.({
-          ok: true,
-          triggeredLocating: res.triggeredLocating,
-          closedWord: res.closedWord,
-        });
-      } catch (err) {
-        handleError(err, ack);
-      }
-    });
-
-    socket.on('vote:placePin', (raw, ack) => {
-      try {
-        const { room, deviceId } = requireBoundRoom();
-        const parsed = PlaceVotePinPayloadSchema.safeParse(raw);
-        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Coordenadas inválidas.');
-        const res = placeVotingPin(room, deviceId, parsed.data);
-        roomManager.notifyUpdate(room.code);
-        if (res.shouldScheduleAntiSyncReveal) {
-          roomManager.scheduleVotingAntiSyncReveal(room);
-        }
-        ack?.({ ok: true, isAuthor: res.isAuthor });
-      } catch (err) {
-        handleError(err, ack);
-      }
-    });
-
-    socket.on('host:votingSetEditing', (raw, ack) => {
-      try {
-        const { room, deviceId } = requireBoundRoom();
-        const parsed = VotingSetEditingPayloadSchema.safeParse(raw);
-        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Dados inválidos.');
-        setVotingHostEditing(room, deviceId, parsed.data.editing);
-        roomManager.notifyUpdate(room.code);
-        roomManager.scheduleVotingTick(room);
-        ack?.({ ok: true });
-      } catch (err) {
-        handleError(err, ack);
-      }
-    });
-
-    socket.on('host:votingCorrectWord', (raw, ack) => {
-      try {
-        const { room, deviceId } = requireBoundRoom();
-        const parsed = VotingCorrectWordPayloadSchema.safeParse(raw);
-        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Texto corrigido inválido.');
-        const res = correctCurrentVotingWord(room, deviceId, parsed.data);
-        roomManager.notifyUpdate(room.code);
-        roomManager.emitSfx(
-          room.code,
-          res.removedAsDuplicate ? 'word_duplicate_removed' : 'word_corrected',
-        );
-        roomManager.scheduleVotingTick(room);
-        ack?.({ ok: true, removedAsDuplicate: res.removedAsDuplicate });
-      } catch (err) {
-        handleError(err, ack);
-      }
-    });
-
-    socket.on('host:votingForceClose', (raw, ack) => {
-      try {
-        const { room, deviceId } = requireBoundRoom();
-        const parsed = VotingForceClosePayloadSchema.safeParse(raw);
-        if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Dados inválidos.');
-        const verdict = forceCloseCurrentVotingWord(
-          room,
-          deviceId,
-          parsed.data.wordId,
-          Date.now(),
-          roomManager.getVotingTiming(),
-        );
-        roomManager.notifyUpdate(room.code);
-        if (verdict) {
-          roomManager.emitSfx(
-            room.code,
-            verdict.status === 'APPROVED' ? 'word_approved' : 'word_blocked',
-          );
-        }
-        roomManager.scheduleVotingTick(room);
-        ack?.({ ok: true });
-      } catch (err) {
-        handleError(err, ack);
-      }
-    });
-
     socket.on('host:startScoring', (ack) => {
       try {
         const { room, deviceId } = requireBoundRoom();
@@ -981,7 +881,13 @@ export function attachSocketGateway(
           if (dev) {
             dev.connected = false;
             dev.lastSeenAt = Date.now();
+            // Never let a disconnecting Host freeze active Collective Voting indefinitely
+            const unfrozeVoting =
+              room.hostDeviceId === deviceId && clearVotingHostEditing(room, Date.now());
             roomManager.notifyUpdate(roomCode);
+            if (unfrozeVoting) {
+              roomManager.scheduleVotingTick(room);
+            }
           }
         }
       }

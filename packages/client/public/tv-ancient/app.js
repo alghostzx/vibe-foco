@@ -84,8 +84,13 @@
     preloadCache: {},
     preloadStatus: null,
     preloadRunId: 0,
-    renderedPlayingKey: ''
+    renderedPlayingKey: '',
+    clockOffsetMs: 0
   };
+
+  function serverNowMs() {
+    return Date.now() + state.clockOffsetMs;
+  }
 
   /* ===== PROPORTIONAL DPI-INDEPENDENT ROOT SCALING ===== */
   function syncRootScale() {
@@ -702,7 +707,7 @@
       state.timerInterval = null;
     }
     function tick() {
-      var ms = round.phaseEndsAt ? Math.max(0, round.phaseEndsAt - Date.now()) : round.remainingMs;
+      var ms = round.phaseEndsAt ? Math.max(0, round.phaseEndsAt - serverNowMs()) : round.remainingMs;
       var sec = Math.ceil(ms / 1000);
       if (isCountdown) {
         var cEl = document.getElementById('ancient-countdown-val');
@@ -1147,7 +1152,7 @@
       var overlayBanner = '';
       if (v.subPhase === 'LOCATING') {
         var locSec = v.subPhaseEndsAt
-          ? Math.max(0, Math.ceil((v.subPhaseEndsAt - Date.now()) / 1000))
+          ? Math.max(0, Math.ceil((v.subPhaseEndsAt - serverNowMs()) / 1000))
           : 15;
         overlayBanner =
           '<div class="voting-locate-banner">📍 Onde você acha que está? Marquem no celular! (<span id="ancient-voting-loc-sec">' +
@@ -1161,6 +1166,8 @@
       var statusBody = '';
       if (v.subPhase === 'VERDICT' && v.lastVerdict) {
         var ok = v.lastVerdict.status === 'APPROVED';
+        var tieNote =
+          v.lastVerdict.approveCount === v.lastVerdict.rejectCount ? ' (empate aprova)' : '';
         statusBody =
           '<div class="' + (ok ? 'voting-verdict-ok' : 'voting-verdict-no') + '">' +
           '<div style="font-size:1.85rem;font-weight:900;">' +
@@ -1170,7 +1177,9 @@
           v.lastVerdict.approveCount +
           ' × ' +
           v.lastVerdict.rejectCount +
-          ' ❌</div>' +
+          ' ❌' +
+          tieNote +
+          '</div>' +
           '</div>';
       } else if (v.subPhase === 'LOCATING') {
         statusBody =
@@ -1181,7 +1190,7 @@
       } else {
         var elapsed =
           !v.hostEditing && v.votingResumedAt
-            ? v.elapsedVotingMs + Math.max(0, Date.now() - v.votingResumedAt)
+            ? v.elapsedVotingMs + Math.max(0, serverNowMs() - v.votingResumedAt)
             : v.elapsedVotingMs;
         var remSec = Math.max(0, Math.ceil((v.hardTimeoutMs - elapsed) / 1000));
         var pct = Math.min(100, Math.max(0, Math.round((elapsed / Math.max(1, v.hardTimeoutMs)) * 100)));
@@ -1270,8 +1279,8 @@
         '</div>';
 
       if (v.subPhase === 'VOTING' && !v.hostEditing && v.votingResumedAt) {
-        state.timerHandle = setInterval(function () {
-          var elNow = v.elapsedVotingMs + Math.max(0, Date.now() - v.votingResumedAt);
+        state.timerInterval = window.setInterval(function () {
+          var elNow = v.elapsedVotingMs + Math.max(0, serverNowMs() - v.votingResumedAt);
           var s = Math.max(0, Math.ceil((v.hardTimeoutMs - elNow) / 1000));
           var p = Math.min(100, Math.max(0, Math.round((elNow / Math.max(1, v.hardTimeoutMs)) * 100)));
           var secEl = document.getElementById('ancient-voting-sec');
@@ -1280,8 +1289,8 @@
           if (barEl) barEl.style.width = p + '%';
         }, 250);
       } else if (v.subPhase === 'LOCATING' && v.subPhaseEndsAt) {
-        state.timerHandle = setInterval(function () {
-          var s = Math.max(0, Math.ceil((v.subPhaseEndsAt - Date.now()) / 1000));
+        state.timerInterval = window.setInterval(function () {
+          var s = Math.max(0, Math.ceil((v.subPhaseEndsAt - serverNowMs()) / 1000));
           var locEl = document.getElementById('ancient-voting-loc-sec');
           if (locEl) locEl.textContent = s + 's';
         }, 250);
@@ -1375,15 +1384,22 @@
     if (isTriage && triagePair && triageWordA && triageWordB) {
       var colTA = isVotingMode ? '#4c1d95' : getColor(snap.teams[triagePair.teamA].colorId).primary;
       var colTB = isVotingMode ? '#4c1d95' : getColor(snap.teams[triagePair.teamB].colorId).primary;
+      var swapCross =
+        isVotingMode &&
+        triagePair.kind === 'CROSS_TEAM' &&
+        triagePair.id &&
+        triagePair.id.charCodeAt(triagePair.id.length - 1) % 2 === 1;
+      var firstDisp = swapCross ? triageWordB : triageWordA;
+      var secondDisp = swapCross ? triageWordA : triageWordB;
       highlightBox =
         '<div class="active-word-box">' +
         '<div class="gold-text" style="font-size:0.75rem;font-weight:800;text-transform:uppercase;">' +
         escapeHtml(triagePair.reasonLabel || 'Triagem') +
         '</div>' +
         '<div style="margin-top:0.35rem;">' +
-        '<span class="team-pill" style="background-color:' + colTA + ';font-size:1.2rem;">' + escapeHtml(triageWordA.displayText) + '</span>' +
+        '<span class="team-pill" style="background-color:' + colTA + ';font-size:1.2rem;">' + escapeHtml(firstDisp.displayText) + '</span>' +
         ' <span class="gold-text" style="font-weight:900;">⚡</span> ' +
-        '<span class="team-pill" style="background-color:' + colTB + ';font-size:1.2rem;">' + escapeHtml(triageWordB.displayText) + '</span>' +
+        '<span class="team-pill" style="background-color:' + colTB + ';font-size:1.2rem;">' + escapeHtml(secondDisp.displayText) + '</span>' +
         '</div></div>';
     } else if (activeWord) {
       highlightBox =
@@ -1773,6 +1789,9 @@
 
     socket.on('connect', attach);
     socket.on('room:state', function (snap) {
+      if (snap && typeof snap.serverNow === 'number') {
+        state.clockOffsetMs = snap.serverNow - Date.now();
+      }
       state.snapshot = snap;
       renderSnapshot(snap);
     });
