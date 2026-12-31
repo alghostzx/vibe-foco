@@ -1459,12 +1459,7 @@ export function projectRoomSnapshot(
         const hideTeammateWords =
           Boolean(room.settings.votingModeEnabled) && !room.settings.showTeamWordsInVotingMode;
         const filterOwn = (list: SubmittedWord[]) =>
-          hideTeammateWords
-            ? list.filter(
-                (w) =>
-                  w.deviceId === selfDevice.id || Boolean(w.authorDeviceIds?.includes(selfDevice.id)),
-              )
-            : list;
+          hideTeammateWords ? list.filter((w) => w.deviceId === selfDevice.id) : list;
         if (selfDevice.teamId === 'A') wordsA = filterOwn(r.wordsA);
         else wordsB = filterOwn(r.wordsB);
       }

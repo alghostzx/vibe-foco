@@ -149,12 +149,20 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
     const snapA2 = projectRoomSnapshot(room, 'PLAYER', devA2, IMAGES, 8000);
     expect(snapA2.currentRound?.wordsA.map((w) => w.displayText)).toEqual(['anel']);
 
+    // Regression: when A2 attempts a duplicate of A1's word ("abacaxi"), A2 is recorded as co-author
+    // for voting exclusion, but "abacaxi" MUST NOT appear in A2's visible list when subsequent words arrive!
+    expect(() => submitWord(room, devA2, 'abacaxi', 700, 8100)).toThrow(/já foi enviada/);
+    submitWord(room, devA1, 'aviao', 700, 8200);
+    const snapA2AfterDup = projectRoomSnapshot(room, 'PLAYER', devA2, IMAGES, 8300);
+    expect(snapA2AfterDup.currentRound?.wordsA.map((w) => w.displayText)).toEqual(['anel']);
+
     // When opt-in switch is turned on, teammates see full team list
     room.settings.showTeamWordsInVotingMode = true;
-    const snapA2Visible = projectRoomSnapshot(room, 'PLAYER', devA2, IMAGES, 8000);
+    const snapA2Visible = projectRoomSnapshot(room, 'PLAYER', devA2, IMAGES, 8400);
     expect(snapA2Visible.currentRound?.wordsA.map((w) => w.displayText)).toEqual([
       'abacaxi',
       'anel',
+      'aviao',
     ]);
   });
 

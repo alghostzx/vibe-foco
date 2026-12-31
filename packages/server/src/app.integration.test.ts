@@ -664,6 +664,14 @@ describe('Integration: Admin API & Optional Password Protection', () => {
     expect((await host.emitWithAck('host:startCountdown')).ok).toBe(true);
     await playingPromise;
 
+    // Regression: Host submits "agua", pA2Fair attempts duplicate "agua" (rejected), then pB1 submits "agua"
+    // (auto-confirmed, skipped from voting queue) -> "agua" must NEVER leak into pA2Fair's visible PLAYING list!
+    expect((await host.emitWithAck('word:submit', { text: 'agua', typingDurationMs: 500 })).ok).toBe(true);
+    expect((await pA2Fair.emitWithAck('word:submit', { text: 'agua', typingDurationMs: 500 })).ok).toBe(false);
+    const pA2AfterB = waitForSnapshot(pA2Fair, (s) => s.currentRound?.wordCountB === 1);
+    expect((await pB1.emitWithAck('word:submit', { text: 'agua', typingDurationMs: 500 })).ok).toBe(true);
+    expect((await pA2AfterB).currentRound?.wordsA).toEqual([]);
+
     // Host submits 3 words -> 3 words in voting queue (all authored by host; eligible = pA2Fair, pB1, pB2)
     expect((await host.emitWithAck('word:submit', { text: 'abacaxi', typingDurationMs: 500 })).ok).toBe(true);
     expect((await host.emitWithAck('word:submit', { text: 'aviao', typingDurationMs: 500 })).ok).toBe(true);

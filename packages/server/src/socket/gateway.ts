@@ -547,6 +547,11 @@ export function attachSocketGateway(
         roomManager.notifyUpdate(room.code);
         ack?.({ ok: true, wordId: word.id, displayText: word.displayText });
       } catch (err) {
+        if (err instanceof EngineError && err.code === 'DUPLICATE_WORD') {
+          const roomCode = socket.data.roomCode;
+          const room = roomCode ? roomManager.getRoom(roomCode) : undefined;
+          if (room) roomManager.persist(room);
+        }
         handleError(err, ack);
       }
     });

@@ -60,7 +60,13 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
 
   if (!round) return null;
 
-  const myWords = teamId === 'A' ? round.wordsA : round.wordsB;
+  const hideTeammateWords =
+    Boolean(snapshot.settings.votingModeEnabled) && !snapshot.settings.showTeamWordsInVotingMode;
+  const rawTeamWords = teamId === 'A' ? round.wordsA : round.wordsB;
+  const myWords =
+    hideTeammateWords && snapshot.selfDeviceId
+      ? rawTeamWords.filter((w) => w.deviceId === snapshot.selfDeviceId)
+      : rawTeamWords;
   const isGrace = snapshot.phase === 'GRACE_PERIOD';
   const inputLocked = isGrace && graceLocked;
 
@@ -122,8 +128,6 @@ export const MobileRoundPlay: React.FC<MobileRoundPlayProps> = ({
     }
   };
 
-  const hideTeammateWords =
-    Boolean(snapshot.settings.votingModeEnabled) && !snapshot.settings.showTeamWordsInVotingMode;
   const totalTeamWordsCount = teamId === 'A' ? round.wordCountA : round.wordCountB;
 
   return (
