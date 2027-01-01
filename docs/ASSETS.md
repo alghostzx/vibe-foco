@@ -19,7 +19,7 @@ Para suportar coleções em 4K ou resoluções superiores sem travar celulares o
 | Variante | Resolução Alvo | Uso Principal |
 | :--- | :--- | :--- |
 | `thumb` | até 400 px | Seletor de imagens no celular do Anfitrião e grade de coleções do `/admin` |
-| `eco` | 720p | TVs 720p ou modo econômico selecionado manualmente |
+| `eco` | 720p | TVs 720p, modo econômico selecionado manualmente e cena leve para apontamento ao vivo nos celulares durante a Votação Coletiva |
 | `hd` | 1080p | TVs Full HD (1080p) |
 | `uhd` | 4K (2160p) | TVs 4K (2160p) |
 | `original` | Arquivo bruto | Servido sem recompressão quando escolhido manualmente |
@@ -43,7 +43,7 @@ Quando `GEMINI_API_KEY` (ou `GEMINI_API_KEY_FILE`) está configurada, o Painel A
 
 O servidor lê automaticamente arquivos `.mp3`, `.ogg`, `.m4a`, `.webm` e `.wav` em:
 - `/data/audio/lobby/` — tocadas em ordem embaralhada sem repetir em `LOBBY`, `ROUND_PREP`, `TRIAGE`, `REVIEW`, `FINAL_TOUCHES` e `INTER_ROUND`.
-- `/data/audio/round/` — tocadas em ordem embaralhada durante `PLAYING` (pausando e retomando do mesmo segundo em `PAUSED`).
+- `/data/audio/round/` — tocadas em ordem embaralhada durante `PLAYING` (pausando e retomando do mesmo segundo quando o Anfitrião pausa a rodada ou a votação).
 
 Para baixar e normalizar (`-16 LUFS`, 128 kbps MP3) as **40 faixas instrumentais CC BY 4.0** (20 Jazz/Lounge para Lobby + 20 Tensão/Mistério para Rodada — detalhes em [CREDITS.md](../CREDITS.md)):
 
@@ -62,8 +62,8 @@ Os 11 arquivos em `packages/client/public/audio/` são pré-carregados e decodif
 | `countdown-tick.mp3` / `countdown-go.mp3` | Contagem regressiva `3, 2, 1...` |
 | `round-end-buzzer.mp3` | Sinal sonoro alto ao zerar o timer |
 | `word-approved.mp3` / `word-blocked.mp3` / `word-corrected.mp3` | Feedback da apuração |
-| `antimatter-clash.mp3` | Colisão e aniquilação de palavras repetidas |
-| `point-pop.mp3` | Soma animada `+1` no placar |
+| `antimatter-clash.mp3` | Colisão de palavras repetidas entre equipes |
+| `point-pop.mp3` | Soma animada de pontos (`+1` ou `+5`) no placar |
 | `roulette-tick.mp3` | Giro da roleta de letras/imagens |
 | `emote-pop.mp3` | Reações/emotes dos jogadores na TV |
 | `victory-fanfare.mp3` | Fanfarra da tela de premiação final |

@@ -86,4 +86,4 @@ Os 11 efeitos sonoros e as faixas de fallback embutidas em `packages/client/publ
 - **Backend & Mídia:** Fastify e plugins `@fastify/*` (MIT), Socket.IO (MIT), `better-sqlite3` (MIT), Sharp / libvips (Apache-2.0 / LGPL-3.0), `qrcode` (MIT), Zod (MIT).
 - **Recursos opcionais:** Google Gemini API (Fábrica de Imagens IA 4K no `/admin`) e FFmpeg (normalização EBU R128 no script `scripts/download-bgm.mjs`).
 
-> Estes créditos também ficam acessíveis diretamente dentro da aplicação em **`/credits`** (lendo `/data/audio/CREDITS.txt` dinamicamente via `GET /api/audio/credits`).
+> Estes créditos também ficam acessíveis diretamente dentro da aplicação em **`/credits`** (acessível pelo rodapé ao lado do link do GitHub e da versão da release, lendo `/data/audio/CREDITS.txt` dinamicamente via `GET /api/audio/credits`).

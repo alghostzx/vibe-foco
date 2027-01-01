@@ -68,6 +68,7 @@ Suba e valide o healthcheck:
 ```bash
 docker compose pull && docker compose up -d
 curl -fsS http://127.0.0.1:3000/health
+# Resposta esperada: {"status":"ok","service":"vibe-foco","version":"3.2.0","imagesLoaded":...}
 ```
 
 > **Dica de permissões:** o container roda como `USER node` (não-root). Certifique-se de que os diretórios de `/data/images`, `/data/audio` (leitura) e `/data`, `/data/cache/images`, `/data/factory` (escrita) estejam acessíveis pelo container.
@@ -172,7 +173,15 @@ access_control:
       policy: two_factor # ou one_factor
 ```
 
-## 4. Atualizando o Container
+## 4. Nota sobre Anti-Bot (Anubis) e iCloud Private Relay no `/socket.io/`
+
+Se você utilizar middlewares anti-bot com `auth_request` no Nginx (como o **Anubis**) que amarram o cookie de verificação ao IP do cliente, **evite aplicar esse `auth_request` diretamente sobre `location /socket.io/`**:
+
+- Dispositivos **iOS com iCloud Private Relay** (ou VPNs com rotação de saída) trocam frequentemente de endereço IP durante uma mesma partida.
+- Quando o WebSocket tenta reconectar a partir de um novo IP de saída, um desafio `auth_request` amarrado a IP responde com HTML/redirecionamento em vez do handshake do Socket.IO, fazendo o celular ficar preso em *"Conectando à sala..."*.
+- O próprio servidor do Vibe-Foco já protege o Socket.IO com tokens criptográficos de 256 bits, códigos de 6 caracteres sem ambiguidade, validação Zod e *rate-limit* por IP/socket, enquanto `location /` pode continuar protegido normalmente.
+
+## 5. Atualizando o Container
 
 ```bash
 cd /opt/vibe-foco
