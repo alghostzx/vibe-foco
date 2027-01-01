@@ -59,7 +59,9 @@ import {
   DEFAULT_VOTING_TIMING,
   getVotingSlotAuthorDeviceIds,
   mergeWordAuthors,
+  pauseVotingClock,
   projectClientVotingView,
+  resumeVotingClock,
   type VotingTimingConfig,
 } from './votingEngine.js';
 
@@ -736,16 +738,48 @@ export function pauseRound(
   now = Date.now(),
 ): void {
   assertHost(room, actorDeviceId);
-  if (room.phase !== 'PLAYING' || !room.currentRound) {
-    throw new EngineError('INVALID_PHASE', 'Só é possível pausar durante a rodada ativa.');
+  if (!room.currentRound) {
+    throw new EngineError('INVALID_PHASE', 'Só é possível pausar durante uma rodada ativa.');
   }
-  const remaining = room.currentRound.phaseEndsAt
-    ? Math.max(500, room.currentRound.phaseEndsAt - now)
-    : room.currentRound.remainingMs;
-  room.currentRound.remainingMs = remaining;
-  room.currentRound.phaseEndsAt = null;
-  room.phase = 'PAUSED';
-  room.updatedAt = now;
+
+  if (room.phase === 'PLAYING') {
+    const remaining = room.currentRound.phaseEndsAt
+      ? Math.max(500, room.currentRound.phaseEndsAt - now)
+      : room.currentRound.remainingMs;
+    room.currentRound.remainingMs = remaining;
+    room.currentRound.phaseEndsAt = null;
+    room.currentRound.pausedFromPhase = 'PLAYING';
+    room.currentRound.pausedVotingSubPhaseRemainingMs = null;
+    room.phase = 'PAUSED';
+    room.updatedAt = now;
+    return;
+  }
+
+  if (room.phase === 'REVIEW' && room.currentRound.voting) {
+    const voting = room.currentRound.voting;
+    room.currentRound.pausedFromPhase = 'REVIEW';
+    if (voting.subPhase === 'VOTING') {
+      pauseVotingClock(voting, now);
+      voting.hostEditing = false;
+      room.currentRound.pausedVotingSubPhaseRemainingMs = null;
+    } else if (voting.subPhase === 'LOCATING') {
+      room.currentRound.pausedVotingSubPhaseRemainingMs = voting.subPhaseEndsAt
+        ? Math.max(500, voting.subPhaseEndsAt - now)
+        : 15_000;
+      voting.subPhaseEndsAt = null;
+    } else {
+      // VERDICT
+      room.currentRound.pausedVotingSubPhaseRemainingMs = voting.subPhaseEndsAt
+        ? Math.max(300, voting.subPhaseEndsAt - now)
+        : 1_600;
+      voting.subPhaseEndsAt = null;
+    }
+    room.phase = 'PAUSED';
+    room.updatedAt = now;
+    return;
+  }
+
+  throw new EngineError('INVALID_PHASE', 'Só é possível pausar durante a rodada ou votação ativa.');
 }
 
 export function resumeRound(
@@ -757,6 +791,29 @@ export function resumeRound(
   if (room.phase !== 'PAUSED' || !room.currentRound) {
     throw new EngineError('INVALID_PHASE', 'A rodada não está pausada.');
   }
+
+  if (room.currentRound.pausedFromPhase === 'REVIEW' && room.currentRound.voting) {
+    const voting = room.currentRound.voting;
+    const savedRemainingMs = room.currentRound.pausedVotingSubPhaseRemainingMs;
+    room.currentRound.pausedFromPhase = undefined;
+    room.currentRound.pausedVotingSubPhaseRemainingMs = null;
+    room.phase = 'REVIEW';
+
+    if (voting.subPhase === 'VOTING') {
+      voting.hostEditing = false;
+      resumeVotingClock(voting, now);
+    } else if (voting.subPhase === 'LOCATING') {
+      voting.subPhaseEndsAt = now + (savedRemainingMs ?? 15_000);
+    } else {
+      // VERDICT
+      voting.subPhaseEndsAt = now + (savedRemainingMs ?? 1_600);
+    }
+    room.updatedAt = now;
+    return;
+  }
+
+  room.currentRound.pausedFromPhase = undefined;
+  room.currentRound.pausedVotingSubPhaseRemainingMs = null;
   room.phase = 'PLAYING';
   room.currentRound.phaseEndsAt = now + room.currentRound.remainingMs;
   room.updatedAt = now;
@@ -1926,6 +1983,7 @@ export function projectRoomSnapshot(
       durationMs: r.durationMs,
       remainingMs: r.remainingMs,
       phaseEndsAt: r.phaseEndsAt,
+      pausedFromPhase: r.pausedFromPhase,
       wordCountA: wordCountsByTeam.A ?? 0,
       wordCountB: wordCountsByTeam.B ?? 0,
       wordCountsByTeam,

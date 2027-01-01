@@ -336,7 +336,11 @@ export class RoomManager {
   triggerResume(room: ServerRoomState, actorDeviceId: string): void {
     resumeRound(room, actorDeviceId);
     this.notifyUpdate(room.code);
-    this.scheduleRoundEnd(room);
+    if (room.phase === 'PLAYING') {
+      this.scheduleRoundEnd(room);
+    } else if (room.phase === 'REVIEW' && room.currentRound?.voting) {
+      this.scheduleVotingTick(room);
+    }
   }
 
   closeRoom(code: string, reason = 'Sala encerrada pelo administrador.'): boolean {

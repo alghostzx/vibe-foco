@@ -8,6 +8,7 @@ import { DefaultRoomSettingsPanel } from './admin/DefaultRoomSettingsPanel.js';
 import { AutoFitWord } from './common/AutoFitWord.js';
 import { FullscreenButton } from './common/FullscreenButton.js';
 import { HostLobbyControls } from './play/HostLobbyControls.js';
+import { MobilePauseScreen } from './play/MobilePauseScreen.js';
 import { MobileReviewHost } from './play/MobileReviewHost.js';
 import { MobileReviewPlayer } from './play/MobileReviewPlayer.js';
 import { MobileRoundPlay } from './play/MobileRoundPlay.js';
@@ -20,6 +21,7 @@ import { TvPlaying } from './tv/TvPlaying.js';
 import { TvReview } from './tv/TvReview.js';
 import { TvRoundPrep } from './tv/TvRoundPrep.js';
 import { TvScoring } from './tv/TvScoring.js';
+import { selectNonOverlappingPins } from './tv/votingLens.js';
 
 function baseSnapshot(overrides: Partial<ClientRoomSnapshot> = {}): ClientRoomSnapshot {
   return {
@@ -2002,5 +2004,142 @@ describe('Mobile Host & Review Controls', () => {
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: origH });
       Object.defineProperty(window, 'visualViewport', { configurable: true, value: origVV });
     }
+  });
+
+  it('selects non-overlapping magnifying lens pins (author priority + guess arrival order) and renders clear-center lenses in TvVotingView', () => {
+    // Author at (0.5, 0.5) beats overlapping guess at (0.54, 0.5),
+    // earlier guess at (0.2, 0.2) beats later overlapping guess at (0.24, 0.2),
+    // far guess at (0.85, 0.8) is kept.
+    const selected = selectNonOverlappingPins(
+      [
+        { x: 0.2, y: 0.2, kind: 'guess' },
+        { x: 0.24, y: 0.2, kind: 'guess' },
+        { x: 0.54, y: 0.5, kind: 'guess' },
+        { x: 0.85, y: 0.8, kind: 'guess' },
+        { x: 0.5, y: 0.5, kind: 'author' },
+      ],
+      4 / 3,
+    );
+    expect(selected.map((s) => `${s.pin.kind}:${s.pin.x},${s.pin.y}`)).toEqual([
+      'author:0.5,0.5',
+      'guess:0.2,0.2',
+      'guess:0.85,0.8',
+    ]);
+    expect(selected[0]?.diameterRatio).toBe(0.18);
+    expect(selected[1]?.diameterRatio).toBe(0.14);
+
+    // TvVotingView renders clear-center 2.5x zoom lenses (no star inside author lens!)
+    const votingSnap = baseSnapshot({
+      phase: 'REVIEW',
+      currentRound: {
+        roundNumber: 1,
+        letter: 'A',
+        imageId: 'img-1',
+        imageUrl: '/api/images/img-1',
+        durationMs: 60_000,
+        remainingMs: 0,
+        phaseEndsAt: null,
+        wordCountA: 1,
+        wordCountB: 0,
+        wordsA: [],
+        wordsB: [],
+        graceSubmittedDeviceIds: [],
+        triagePair: null,
+        triageRemainingCount: 0,
+        reviewCursor: null,
+        scoring: null,
+        letterRollNonce: 1,
+        imageRollNonce: 1,
+        voting: {
+          currentIndex: 0,
+          totalWords: 1,
+          currentWordId: 'w1',
+          currentWordText: 'abacaxi',
+          wasCorrected: false,
+          subPhase: 'VOTING',
+          isAuthor: false,
+          canVote: true,
+          myVote: null,
+          hasPlacedPin: false,
+          eligibleCount: 2,
+          votedCount: 0,
+          approveCount: 0,
+          rejectCount: 0,
+          whereIsCount: 0,
+          whereIsThreshold: 2,
+          whereIsUsed: true,
+          hostEditing: false,
+          elapsedVotingMs: 2_000,
+          votingResumedAt: Date.now(),
+          earlyMajorityDelayMs: 10_000,
+          hardTimeoutMs: 30_000,
+          subPhaseEndsAt: null,
+          revealedPins: [
+            { x: 0.5, y: 0.5, kind: 'author' },
+            { x: 0.15, y: 0.15, kind: 'guess' },
+          ],
+          authorTimedOut: false,
+          lastVerdict: null,
+          decidedWords: [],
+        },
+      },
+    });
+    const tv = render(<TvReview snapshot={votingSnap} emotes={[]} />);
+    const authorLens = screen.getByTestId('tv-pin-author');
+    const guessLens = screen.getByTestId('tv-pin-guess');
+    expect(authorLens).toHaveAttribute('data-lens-zoom', '2.5');
+    expect(guessLens).toHaveAttribute('data-lens-zoom', '2.5');
+    expect(authorLens.textContent).toBe(''); // Zero star/icon obstructing center!
+    expect(authorLens.querySelector('img')).toBeTruthy();
+    expect(guessLens.querySelector('img')).toBeTruthy();
+    tv.unmount();
+
+    // Host gets Pause button in MobileVotingScreen even when locked as author
+    const onPause = vi.fn();
+    const lockedHostSnap = {
+      ...votingSnap,
+      viewerRole: 'HOST' as const,
+      selfDeviceId: 'dev_1',
+      currentRound: {
+        ...votingSnap.currentRound!,
+        voting: { ...votingSnap.currentRound!.voting!, isAuthor: true, canVote: false },
+      },
+    };
+    const mob = render(
+      <MobileVotingScreen
+        snapshot={lockedHostSnap}
+        isHost={true}
+        onCastVote={vi.fn(async () => null)}
+        onPlacePin={vi.fn(async () => null)}
+        onSetEditing={vi.fn(async () => null)}
+        onCorrectWord={vi.fn(async () => ({}))}
+        onForceClose={vi.fn(async () => null)}
+        onSendEmote={vi.fn(async () => null)}
+        onPause={onPause}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('btn-voting-host-pause'));
+    expect(onPause).toHaveBeenCalledTimes(1);
+    mob.unmount();
+
+    // Voting pause overlays show dedicated copy without stale "Tempo restante: 0s"
+    const pausedVotingSnap = baseSnapshot({
+      phase: 'PAUSED',
+      currentRound: {
+        ...votingSnap.currentRound!,
+        pausedFromPhase: 'REVIEW',
+        imageId: null,
+        imageUrl: null,
+        voting: null,
+      },
+    });
+    const tvPause = render(<TvPlaying snapshot={pausedVotingSnap} />);
+    expect(screen.getByTestId('tv-paused-overlay')).toHaveTextContent('VOTAÇÃO PAUSADA');
+    expect(screen.getByTestId('tv-paused-overlay')).not.toHaveTextContent('Tempo restante:');
+    tvPause.unmount();
+
+    render(<MobilePauseScreen isHost={true} pausedFromPhase="REVIEW" onResume={vi.fn()} />);
+    expect(screen.getByText('Votação Pausada')).toBeInTheDocument();
+    expect(screen.getByTestId('btn-host-resume')).toHaveTextContent('Retomar Votação');
   });
 });

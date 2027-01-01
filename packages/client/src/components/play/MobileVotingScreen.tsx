@@ -9,6 +9,7 @@ import {
   Clock,
   Sparkles,
   Lock,
+  Pause,
 } from 'lucide-react';
 import {
   buildImageVariantUrl,
@@ -33,6 +34,7 @@ interface MobileVotingScreenProps {
   onCorrectWord: (wordId: string, correctedText: string) => Promise<{ error?: string; removedAsDuplicate?: boolean }>;
   onForceClose: (wordId: string) => Promise<string | null>;
   onSendEmote: (emoteId: string) => Promise<string | null>;
+  onPause?: () => void;
 }
 
 export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
@@ -44,6 +46,7 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
   onCorrectWord,
   onForceClose,
   onSendEmote,
+  onPause,
 }) => {
   const round = snapshot.currentRound;
   const voting = round?.voting ?? null;
@@ -211,6 +214,18 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
                 ? 'Pausa'
                 : `${votingRemainingSec}s`}
           </span>
+          {isHost && onPause && (
+            <button
+              type="button"
+              data-testid="btn-voting-host-pause"
+              aria-label="Pausar votação"
+              title="Pausar votação"
+              onClick={onPause}
+              className="cursor-pointer rounded-xl bg-brand-gold/20 hover:bg-brand-gold/35 border border-brand-gold/60 p-1.5 text-brand-gold flex items-center justify-center shrink-0"
+            >
+              <Pause className="w-4 h-4" />
+            </button>
+          )}
           <FullscreenButton variant="mobile" />
         </div>
       </header>

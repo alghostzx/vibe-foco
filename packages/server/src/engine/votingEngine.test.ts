@@ -12,10 +12,12 @@ import {
   enterGracePeriod,
   joinNewDevice,
   leaveDevice,
+  pauseRound,
   pickRoundLetter,
   projectRoomSnapshot,
   recordReviewEmote,
   resolveTriagePair,
+  resumeRound,
   startCountdown,
   startMatch,
   submitWord,
@@ -341,8 +343,8 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
     expect(voting.subPhase).toBe('VOTING');
     expect(voting.authorTimedOut).toBe(false);
     expect(voting.revealedPins).toEqual([
-      { x: 0.25, y: 0.35, kind: 'guess' },
       { x: 0.72, y: 0.64, kind: 'author' },
+      { x: 0.25, y: 0.35, kind: 'guess' },
     ]);
 
     // Cannot trigger where_is a second time on the same word
@@ -747,5 +749,92 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
       expect(firstWord.status).toBe('CORRECTED');
     }
     void pC;
+  });
+
+  it('orders guesses by arrival time (placedAt), keeps authors first, and strips placedAt from revealedPins', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom({ whereIsThreshold: 1 });
+    const [devA1, , devB1, devB2, devB3] = deviceIds as [string, string, string, string, string];
+    advanceToPlaying(room, hostId, 'A');
+    submitWord(room, devA1, 'abacaxi', 700, 6000);
+    enterGracePeriod(room, 5000, 10_000);
+    endGracePeriod(room, 15_000);
+
+    const voting = room.currentRound!.voting!;
+    const w1 = voting.queueWordIds[0]!;
+    castWordVote(room, devB1, { wordId: w1, choice: 'where_is' }, 16_000, TIMING);
+
+    // B2 taps first (17000), B1 taps second (18000), B3 taps third (19000), author taps last (20000)
+    placeVotingPin(room, devB2, { wordId: w1, x: 0.2, y: 0.2 }, 17_000);
+    placeVotingPin(room, devB1, { wordId: w1, x: 0.5, y: 0.2 }, 18_000);
+    placeVotingPin(room, devB3, { wordId: w1, x: 0.8, y: 0.2 }, 19_000);
+    // B2 adjusts position later -> must preserve original arrival timestamp (17000)!
+    placeVotingPin(room, devB2, { wordId: w1, x: 0.22, y: 0.22 }, 19_500);
+    placeVotingPin(room, devA1, { wordId: w1, x: 0.5, y: 0.7 }, 20_000);
+
+    finishVotingLocating(room, 21_000);
+    expect(voting.revealedPins).toEqual([
+      { x: 0.5, y: 0.7, kind: 'author' },
+      { x: 0.22, y: 0.22, kind: 'guess' },
+      { x: 0.5, y: 0.2, kind: 'guess' },
+      { x: 0.8, y: 0.2, kind: 'guess' },
+    ]);
+    expect(voting.revealedPins.every((p) => p.placedAt === undefined)).toBe(true);
+  });
+
+  it('supports Host pause and resume across VOTING, LOCATING, and VERDICT subPhases while hiding image and voting state', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom({ whereIsThreshold: 1 });
+    const [devA1, , devB1] = deviceIds as [string, string, string];
+    advanceToPlaying(room, hostId, 'A');
+    submitWord(room, devA1, 'abacaxi', 700, 6000);
+    submitWord(room, devA1, 'aviao', 700, 6100);
+    enterGracePeriod(room, 5000, 10_000);
+    endGracePeriod(room, 15_000);
+
+    const voting = room.currentRound!.voting!;
+    const w1 = voting.queueWordIds[0]!;
+
+    // Non-host cannot pause
+    expect(() => pauseRound(room, devB1, 16_000)).toThrow(/anfitrião/i);
+
+    // 1. Pause during VOTING -> hides image, words & voting view, freezes elapsedVotingMs
+    pauseRound(room, hostId, 18_000);
+    expect(room.phase).toBe('PAUSED');
+    expect(room.currentRound?.pausedFromPhase).toBe('REVIEW');
+    expect(voting.elapsedVotingMs).toBe(3_000);
+    expect(voting.votingResumedAt).toBeNull();
+    const pausedSnap = projectRoomSnapshot(room, 'TV', null, IMAGES, 19_000);
+    expect(pausedSnap.currentRound?.imageUrl).toBeNull();
+    expect(pausedSnap.currentRound?.voting).toBeNull();
+    expect(pausedSnap.currentRound?.pausedFromPhase).toBe('REVIEW');
+
+    resumeRound(room, hostId, 25_000);
+    expect(room.phase).toBe('REVIEW');
+    expect(voting.votingResumedAt).toBe(25_000);
+
+    // 2. Pause during LOCATING -> freezes remaining subPhaseEndsAt
+    castWordVote(room, devB1, { wordId: w1, choice: 'where_is' }, 26_000, TIMING);
+    expect(voting.subPhase).toBe('LOCATING');
+    expect(voting.subPhaseEndsAt).toBe(41_000);
+    pauseRound(room, hostId, 30_000); // 11s left
+    expect(room.phase).toBe('PAUSED');
+    expect(voting.subPhaseEndsAt).toBeNull();
+    resumeRound(room, hostId, 50_000);
+    expect(room.phase).toBe('REVIEW');
+    expect(voting.subPhase).toBe('LOCATING');
+    expect(voting.subPhaseEndsAt).toBe(61_000);
+
+    // Finish locating and trigger VERDICT
+    finishVotingLocating(room, 62_000);
+    forceCloseCurrentVotingWord(room, hostId, w1, 63_000, TIMING);
+    expect(voting.subPhase).toBe('VERDICT');
+    expect(voting.subPhaseEndsAt).toBe(64_600);
+
+    // 3. Pause during VERDICT -> freezes remaining verdict hold time
+    pauseRound(room, hostId, 63_600); // 1s left
+    expect(room.phase).toBe('PAUSED');
+    resumeRound(room, hostId, 70_000);
+    expect(room.phase).toBe('REVIEW');
+    expect(voting.subPhase).toBe('VERDICT');
+    expect(voting.subPhaseEndsAt).toBe(71_000);
   });
 });

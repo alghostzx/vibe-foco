@@ -288,6 +288,7 @@ export const PlayPage: React.FC = () => {
     return (
       <MobilePauseScreen
         isHost={isHost}
+        pausedFromPhase={snapshot.currentRound?.pausedFromPhase}
         onResume={() => socket.emit('host:resumeRound', () => {})}
       />
     );
@@ -367,6 +368,7 @@ export const PlayPage: React.FC = () => {
               });
             })
           }
+          onPause={() => socket.emit('host:pauseRound', () => {})}
         />
       );
     }

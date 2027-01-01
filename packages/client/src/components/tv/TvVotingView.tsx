@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, X, Sparkles, HelpCircle, MapPin, Clock, Pencil, Vote } from 'lucide-react';
 import type { ClientRoomSnapshot, ClientVotingView } from '@vibe-foco/shared';
 import { useServerClock } from '../../hooks/useServerClock.js';
 import { useViewportMetrics } from '../../hooks/useViewport.js';
 import { AutoFitWord } from '../common/AutoFitWord.js';
+import { LENS_ZOOM, selectNonOverlappingPins } from './votingLens.js';
 
 interface TvVotingViewProps {
   snapshot: ClientRoomSnapshot;
@@ -23,10 +24,38 @@ export const TvVotingView: React.FC<TvVotingViewProps> = ({
   const viewport = useViewportMetrics();
   const estimatedServerNow = useServerClock(snapshot.serverNow, 200);
   const [imageAspect, setImageAspect] = useState(4 / 3);
+  const imageFrameRef = useRef<HTMLDivElement | null>(null);
+  const [imageSize, setImageSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
 
   useEffect(() => {
     setImageAspect(4 / 3);
   }, [round?.imageUrl]);
+
+  useEffect(() => {
+    const el = imageFrameRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setImageSize((prev) =>
+          Math.abs(prev.width - rect.width) < 0.5 && Math.abs(prev.height - rect.height) < 0.5
+            ? prev
+            : { width: rect.width, height: rect.height },
+        );
+      }
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [imageAspect, viewport.width, viewport.height]);
 
   if (!round) return null;
 
@@ -55,8 +84,9 @@ export const TvVotingView: React.FC<TvVotingViewProps> = ({
       ? Math.max(0, Math.ceil((voting.subPhaseEndsAt - estimatedServerNow) / 1000))
       : 0;
 
-  const hasAuthorPins = voting.revealedPins.some((p) => p.kind === 'author');
-  const hasGuessPins = voting.revealedPins.some((p) => p.kind === 'guess');
+  const visibleLensPins = selectNonOverlappingPins(voting.revealedPins, imageAspect);
+  const hasAuthorPins = visibleLensPins.some((p) => p.isAuthor);
+  const hasGuessPins = visibleLensPins.some((p) => !p.isAuthor);
 
   return (
     <div
@@ -101,6 +131,7 @@ export const TvVotingView: React.FC<TvVotingViewProps> = ({
           }`}
         >
           <div
+            ref={imageFrameRef}
             style={{
               width: `min(100cqw, calc(100cqh * ${imageAspect}))`,
               height: `min(100cqh, calc(100cqw / ${imageAspect}))`,
@@ -150,53 +181,65 @@ export const TvVotingView: React.FC<TvVotingViewProps> = ({
               </div>
             )}
 
-            {/* Revealed Anonymous Pins (Guesses subtle + Author golden pulse) */}
-            {voting.revealedPins.length > 0 && voting.subPhase !== 'LOCATING' && (
+            {/* Revealed Anonymous Pins (Non-overlapping 2.5x Magnifying Lenses, clear center) */}
+            {visibleLensPins.length > 0 && voting.subPhase !== 'LOCATING' && round.imageUrl && (
               <div
                 data-testid="tv-voting-pins-overlay"
                 className="pointer-events-none absolute inset-0"
               >
-                {voting.revealedPins.map((pin, idx) =>
-                  pin.kind === 'guess' ? (
-                    <div
-                      key={`guess-${idx}`}
-                      data-testid="tv-pin-guess"
-                      style={{
-                        left: `${(pin.x * 100).toFixed(2)}%`,
-                        top: `${(pin.y * 100).toFixed(2)}%`,
-                      }}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 xl:w-7 xl:h-7 rounded-full bg-white/30 border-2 border-white/75 shadow"
-                    />
-                  ) : (
-                    <div
-                      key={`author-${idx}`}
-                      data-testid="tv-pin-author"
-                      style={{
-                        left: `${(pin.x * 100).toFixed(2)}%`,
-                        top: `${(pin.y * 100).toFixed(2)}%`,
-                      }}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center"
-                    >
-                      {!performanceMode && (
-                        <span className="absolute w-14 h-14 xl:w-16 xl:h-16 rounded-full border-4 border-brand-gold/80 animate-ping" />
-                      )}
-                      <span className="relative w-10 h-10 xl:w-12 xl:h-12 rounded-full bg-brand-gold/35 border-4 border-brand-gold shadow-[0_0_24px_rgba(255,209,102,0.95)] flex items-center justify-center text-lg xl:text-xl font-black text-brand-gold">
-                        ★
-                      </span>
-                    </div>
-                  ),
-                )}
+                {visibleLensPins.map(({ pin, diameterRatio, isAuthor }, idx) => {
+                  const frameW = imageSize.width || 640;
+                  const frameH = imageSize.height || 640 / imageAspect;
+                  const diameter = Math.min(frameW, frameH) * diameterRatio;
+                  const scaledW = frameW * LENS_ZOOM;
+                  const scaledH = frameH * LENS_ZOOM;
+                  const imgLeft = diameter / 2 - pin.x * scaledW;
+                  const imgTop = diameter / 2 - pin.y * scaledH;
 
-                <div className="absolute bottom-2.5 left-2.5 right-2.5 flex flex-wrap items-center justify-center gap-3 rounded-xl bg-plum-950/85 border border-white/15 px-3 py-1.5 text-[11px] xl:text-xs font-bold text-cream/90">
+                  return (
+                    <div
+                      key={`${pin.kind}-${idx}`}
+                      data-testid={isAuthor ? 'tv-pin-author' : 'tv-pin-guess'}
+                      data-lens-zoom={String(LENS_ZOOM)}
+                      style={{
+                        left: `${(pin.x * 100).toFixed(2)}%`,
+                        top: `${(pin.y * 100).toFixed(2)}%`,
+                        width: `${diameter.toFixed(1)}px`,
+                        height: `${diameter.toFixed(1)}px`,
+                      }}
+                      className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full overflow-hidden bg-plum-950 ${
+                        isAuthor
+                          ? 'z-20 border-4 border-brand-gold shadow-[0_0_24px_rgba(255,209,102,0.92)]'
+                          : 'z-10 border-[3px] border-black shadow-[0_0_0_1px_rgba(255,255,255,0.5),0_4px_14px_rgba(0,0,0,0.65)]'
+                      }`}
+                    >
+                      <img
+                        src={resolvedImageSrc ?? round.imageUrl!}
+                        alt=""
+                        aria-hidden="true"
+                        draggable={false}
+                        className="absolute max-w-none max-h-none select-none pointer-events-none"
+                        style={{
+                          width: `${scaledW.toFixed(1)}px`,
+                          height: `${scaledH.toFixed(1)}px`,
+                          left: `${imgLeft.toFixed(1)}px`,
+                          top: `${imgTop.toFixed(1)}px`,
+                        }}
+                      />
+                    </div>
+                  );
+                })}
+
+                <div className="z-30 absolute bottom-2.5 left-2.5 right-2.5 flex flex-wrap items-center justify-center gap-3 rounded-xl bg-plum-950/85 border border-white/15 px-3 py-1.5 text-[11px] xl:text-xs font-bold text-cream/90">
                   {hasAuthorPins && (
                     <span className="inline-flex items-center gap-1.5 text-brand-gold">
-                      <span className="w-3.5 h-3.5 rounded-full bg-brand-gold/40 border-2 border-brand-gold inline-block" />
-                      Apontamento do autor (anônimo)
+                      <span className="w-3.5 h-3.5 rounded-full bg-transparent border-2 border-brand-gold inline-block" />
+                      Autor (anônimo)
                     </span>
                   )}
                   {hasGuessPins && (
-                    <span className="inline-flex items-center gap-1.5 text-cream/80">
-                      <span className="w-3 h-3 rounded-full bg-white/35 border border-white/80 inline-block" />
+                    <span className="inline-flex items-center gap-1.5 text-cream/85">
+                      <span className="w-3 h-3 rounded-full bg-transparent border-2 border-black ring-1 ring-white/60 inline-block" />
                       Chutes da sala
                     </span>
                   )}

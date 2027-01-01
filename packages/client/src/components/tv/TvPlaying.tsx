@@ -112,6 +112,7 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
 
   // Full screen opaque pause veil hiding the round image completely
   if (snapshot.phase === 'PAUSED') {
+    const isPausedFromVoting = round.pausedFromPhase === 'REVIEW';
     const pausedSecondsLeft = Math.ceil(round.remainingMs / 1000);
     return (
       <div
@@ -131,13 +132,19 @@ export const TvPlaying: React.FC<TvPlayingProps> = ({
             <PauseCircle className="w-16 h-16 text-brand-gold" />
           </motion.div>
         )}
-        <h1 className="font-display text-5xl sm:text-6xl font-bold text-cream">JOGO PAUSADO</h1>
+        <h1 className="font-display text-5xl sm:text-6xl font-bold text-cream">
+          {isPausedFromVoting ? 'VOTAÇÃO PAUSADA' : 'JOGO PAUSADO'}
+        </h1>
         <p className="text-lg sm:text-xl text-cream/75 font-semibold max-w-lg">
-          A imagem e todos os celulares estão ocultos até o anfitrião retomar a rodada.
+          {isPausedFromVoting
+            ? 'A imagem, a palavra e os apontamentos estão ocultos até o anfitrião retomar a votação.'
+            : 'A imagem e todos os celulares estão ocultos até o anfitrião retomar a rodada.'}
         </p>
-        <div className="party-card rounded-2xl px-6 py-3 font-display text-2xl text-brand-gold">
-          Tempo restante: {pausedSecondsLeft}s
-        </div>
+        {!isPausedFromVoting && (
+          <div className="party-card rounded-2xl px-6 py-3 font-display text-2xl text-brand-gold">
+            Tempo restante: {pausedSecondsLeft}s
+          </div>
+        )}
       </div>
     );
   }

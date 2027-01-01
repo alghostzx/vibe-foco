@@ -506,10 +506,12 @@ export function placeVotingPin(
   const clampedX = Math.max(0, Math.min(1, params.x));
   const clampedY = Math.max(0, Math.min(1, params.y));
 
+  const existingPin = voting.pinsByDevice[deviceId];
   voting.pinsByDevice[deviceId] = {
     x: clampedX,
     y: clampedY,
     kind: isAuthor ? 'author' : 'guess',
+    placedAt: existingPin?.placedAt ?? now,
   };
   room.updatedAt = now;
 
@@ -525,7 +527,7 @@ export function placeVotingPin(
 export function finishVotingLocating(
   room: ServerRoomState,
   now = Date.now(),
-  rng: () => number = Math.random,
+  _rng: () => number = Math.random,
 ): { hasAuthorPin: boolean } {
   if (room.phase !== 'REVIEW' || !room.currentRound?.voting) {
     return { hasAuthorPin: false };
@@ -539,14 +541,20 @@ export function finishVotingLocating(
   const authorPins: ImagePin[] = [];
   for (const pin of Object.values(voting.pinsByDevice)) {
     if (pin.kind === 'author') {
-      authorPins.push({ x: pin.x, y: pin.y, kind: 'author' });
+      authorPins.push({ x: pin.x, y: pin.y, kind: 'author', placedAt: pin.placedAt ?? 0 });
     } else {
-      guesses.push({ x: pin.x, y: pin.y, kind: 'guess' });
+      guesses.push({ x: pin.x, y: pin.y, kind: 'guess', placedAt: pin.placedAt ?? 0 });
     }
   }
 
-  // Strip deviceId mapping and shuffle guesses so order leaks nothing
-  voting.revealedPins = [...shuffleArray(guesses, rng), ...authorPins];
+  // Sort authors and guesses by arrival order (oldest first), then strip placedAt & deviceId
+  authorPins.sort((a, b) => (a.placedAt ?? 0) - (b.placedAt ?? 0));
+  guesses.sort((a, b) => (a.placedAt ?? 0) - (b.placedAt ?? 0));
+  voting.revealedPins = [...authorPins, ...guesses].map((p) => ({
+    x: p.x,
+    y: p.y,
+    kind: p.kind,
+  }));
   voting.authorTimedOut = authorPins.length === 0;
   voting.subPhase = 'VOTING';
   voting.subPhaseEndsAt = null;

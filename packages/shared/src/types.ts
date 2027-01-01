@@ -159,6 +159,8 @@ export interface ImagePin {
   x: number;
   y: number;
   kind: 'author' | 'guess';
+  /** Internal server timestamp (ms) when first placed; stripped before broadcast */
+  placedAt?: number;
 }
 
 export interface VotingVerdictSummary {
@@ -339,6 +341,10 @@ export interface ActiveRoundState {
   durationMs: number;
   remainingMs: number;
   phaseEndsAt: number | null;
+  /** Set when PAUSED so resuming restores the exact prior phase (default 'PLAYING') */
+  pausedFromPhase?: 'PLAYING' | 'REVIEW';
+  /** Frozen remaining ms for LOCATING or VERDICT subPhase when paused from Voting Mode */
+  pausedVotingSubPhaseRemainingMs?: number | null;
   wordsA: SubmittedWord[];
   wordsB: SubmittedWord[];
   wordsByTeam?: Partial<Record<TeamId, SubmittedWord[]>>;
@@ -455,6 +461,8 @@ export interface ClientRoundView {
   durationMs: number;
   remainingMs: number;
   phaseEndsAt: number | null;
+  /** Set when PAUSED so UI shows accurate voting vs round pause copy */
+  pausedFromPhase?: 'PLAYING' | 'REVIEW';
   wordCountA: number;
   wordCountB: number;
   wordCountsByTeam?: Partial<Record<TeamId, number>>;

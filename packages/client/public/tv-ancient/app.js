@@ -5,7 +5,7 @@
   'use strict';
 
   var TV_SESSION_KEY = 'vibe_foco_tv_session_v1';
-  var CLIENT_VERSION = '3.0.2';
+  var CLIENT_VERSION = '3.1.0';
 
   function getActiveTeams(snap) {
     if (snap && snap.activeTeamIds && snap.activeTeamIds.length >= 2) {
@@ -1171,12 +1171,19 @@
     if (snap.phase === 'PAUSED') {
       state.renderedPlayingKey = '';
       clearTimers();
+      var isVotingPause = r.pausedFromPhase === 'REVIEW';
       rootEl.innerHTML =
         '<div class="center-screen" data-testid="ancient-paused-overlay" style="text-align:center;">' +
         '<div style="font-size:4.5rem;">⏸</div>' +
-        '<h1 class="title-xl">JOGO PAUSADO</h1>' +
-        '<p class="muted-text">A imagem e todos os celulares estão ocultos até o anfitrião retomar a rodada.</p>' +
-        '<div class="card gold-text" style="font-size:1.5rem;font-weight:800;margin-top:1rem;">Tempo restante: ' + Math.ceil(r.remainingMs / 1000) + 's</div>' +
+        '<h1 class="title-xl">' + (isVotingPause ? 'VOTAÇÃO PAUSADA' : 'JOGO PAUSADO') + '</h1>' +
+        '<p class="muted-text">' +
+        (isVotingPause
+          ? 'A imagem, a palavra e os apontamentos estão ocultos até o anfitrião retomar a votação.'
+          : 'A imagem e todos os celulares estão ocultos até o anfitrião retomar a rodada.') +
+        '</p>' +
+        (isVotingPause
+          ? ''
+          : '<div class="card gold-text" style="font-size:1.5rem;font-weight:800;margin-top:1rem;">Tempo restante: ' + Math.ceil(r.remainingMs / 1000) + 's</div>') +
         '</div>';
       return;
     }
@@ -1284,28 +1291,84 @@
     if (snap.phase === 'REVIEW' && r.voting) {
       var v = r.voting;
       var imgUrl = r.imageUrl ? buildVariantUrl(r.imageUrl, variant) : '';
-      var pinsHtml = '';
-      if (v.subPhase !== 'LOCATING' && v.revealedPins && v.revealedPins.length > 0) {
-        var hasAuth = false;
-        var hasGuess = false;
-        for (var pi = 0; pi < v.revealedPins.length; pi++) {
-          var pin = v.revealedPins[pi];
-          var leftStr = (pin.x * 100).toFixed(2) + '%';
-          var topStr = (pin.y * 100).toFixed(2) + '%';
-          if (pin.kind === 'author') {
-            hasAuth = true;
-            pinsHtml +=
-              '<div class="pin-author" style="left:' + leftStr + ';top:' + topStr + ';">★</div>';
-          } else {
-            hasGuess = true;
-            pinsHtml +=
-              '<div class="pin-guess" style="left:' + leftStr + ';top:' + topStr + ';"></div>';
+      var pinsLayerHtml = '';
+      var pinsToRender = [];
+      if (v.subPhase !== 'LOCATING' && v.revealedPins && v.revealedPins.length > 0 && imgUrl) {
+        pinsToRender = v.revealedPins;
+        pinsLayerHtml = '<div id="ancient-voting-pins-layer" class="pins-overlay"></div>';
+      }
+
+      function selectNonOverlappingAncientPins(pins, imageAspect) {
+        var safeAspect = imageAspect && imageAspect > 0 ? imageAspect : 4 / 3;
+        var minDim = Math.min(safeAspect, 1);
+        var gap = 0.008 * minDim;
+        var authors = [];
+        var guesses = [];
+        for (var i = 0; i < pins.length; i++) {
+          if (pins[i].kind === 'author') authors.push(pins[i]);
+          else guesses.push(pins[i]);
+        }
+        var ordered = authors.concat(guesses);
+        var accepted = [];
+        for (var j = 0; j < ordered.length; j++) {
+          var p = ordered[j];
+          var isAuthor = p.kind === 'author';
+          var dRatio = isAuthor ? 0.18 : 0.14;
+          var radius = (dRatio * minDim) / 2;
+          var overlaps = false;
+          for (var k = 0; k < accepted.length; k++) {
+            var other = accepted[k];
+            var oRadius = (other.diameterRatio * minDim) / 2;
+            var dx = (p.x - other.pin.x) * safeAspect;
+            var dy = p.y - other.pin.y;
+            var dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < radius + oRadius + gap) {
+              overlaps = true;
+              break;
+            }
+          }
+          if (!overlaps) {
+            accepted.push({ pin: p, diameterRatio: dRatio, isAuthor: isAuthor });
           }
         }
+        return accepted;
+      }
+
+      function renderAncientVotingLenses(w, h) {
+        var layer = document.getElementById('ancient-voting-pins-layer');
+        if (!layer || !pinsToRender.length || !imgUrl || w <= 0 || h <= 0) return;
+        var zoom = 2.5;
+        var placed = selectNonOverlappingAncientPins(pinsToRender, w / h);
+        var minPx = Math.min(w, h);
+        var html = '';
+        var hasAuth = false;
+        var hasGuess = false;
+        for (var pi = 0; pi < placed.length; pi++) {
+          var item = placed[pi];
+          var pin = item.pin;
+          var diam = minPx * item.diameterRatio;
+          var scaledW = w * zoom;
+          var scaledH = h * zoom;
+          var imgLeft = diam / 2 - pin.x * scaledW;
+          var imgTop = diam / 2 - pin.y * scaledH;
+          var leftPx = pin.x * w - diam / 2;
+          var topPx = pin.y * h - diam / 2;
+          var cls = item.isAuthor ? 'pin-author' : 'pin-guess';
+          if (item.isAuthor) hasAuth = true;
+          else hasGuess = true;
+          html +=
+            '<div class="' + cls + '" style="left:' + leftPx.toFixed(1) + 'px;top:' + topPx.toFixed(1) +
+            'px;width:' + diam.toFixed(1) + 'px;height:' + diam.toFixed(1) + 'px;">' +
+            '<img class="pin-lens-img" src="' + escapeHtml(imgUrl) + '" alt="" style="width:' +
+            scaledW.toFixed(1) + 'px;height:' + scaledH.toFixed(1) + 'px;left:' +
+            imgLeft.toFixed(1) + 'px;top:' + imgTop.toFixed(1) + 'px;" />' +
+            '</div>';
+        }
         var legend = '';
-        if (hasAuth) legend += '<span style="color:#facc15;margin-right:0.8rem;">★ Autor (anônimo)</span>';
-        if (hasGuess) legend += '<span style="color:#fff7e6;">⚪ Chutes da sala</span>';
-        pinsHtml += '<div class="pin-legend">' + legend + '</div>';
+        if (hasAuth) legend += '<span style="color:#facc15;margin-right:0.8rem;">◯ Autor (anônimo)</span>';
+        if (hasGuess) legend += '<span style="color:#fff7e6;">● Aro preto: chutes da sala</span>';
+        if (legend) html += '<div class="pin-legend">' + legend + '</div>';
+        layer.innerHTML = html;
       }
 
       var overlayBanner = '';
@@ -1414,7 +1477,7 @@
         '<div id="ancient-voting-image-wrap" class="voting-image-wrap">' +
         (imgUrl ? '<img id="ancient-voting-img" class="voting-img" src="' + escapeHtml(imgUrl) + '" alt="Prova" />' : '') +
         overlayBanner +
-        pinsHtml +
+        pinsLayerHtml +
         '</div>' +
         '</div>' +
         '<div class="voting-right-col">' +
@@ -1452,8 +1515,11 @@
             h = ch;
             w = h * ratio;
           }
-          vWrap.style.width = Math.floor(w) + 'px';
-          vWrap.style.height = Math.floor(h) + 'px';
+          var fw = Math.floor(w);
+          var fh = Math.floor(h);
+          vWrap.style.width = fw + 'px';
+          vWrap.style.height = fh + 'px';
+          renderAncientVotingLenses(fw, fh);
         };
         if (vImg.complete && vImg.naturalWidth) {
           fitVotingWrap();

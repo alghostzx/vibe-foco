@@ -5,17 +5,20 @@ import { FullscreenButton } from '../common/FullscreenButton.js';
 
 interface MobilePauseScreenProps {
   isHost: boolean;
+  pausedFromPhase?: 'PLAYING' | 'REVIEW';
   onResume: () => void;
 }
 
 /**
- * Strictly renders NO words, NO team word lists, and NO input field —
- * even for the Host — so nobody can read or type during a pause.
+ * Strictly renders NO words, NO team word lists, NO pins, and NO input field —
+ * even for the Host — so nobody can read, vote, or type during a pause.
  */
 export const MobilePauseScreen: React.FC<MobilePauseScreenProps> = ({
   isHost,
+  pausedFromPhase = 'PLAYING',
   onResume,
 }) => {
+  const isVotingPause = pausedFromPhase === 'REVIEW';
   return (
     <div
       data-testid="mobile-pause-screen"
@@ -29,9 +32,13 @@ export const MobilePauseScreen: React.FC<MobilePauseScreenProps> = ({
       </div>
 
       <div className="space-y-2 max-w-xs">
-        <h1 className="font-display text-4xl font-bold text-cream">Jogo Pausado</h1>
+        <h1 className="font-display text-4xl font-bold text-cream">
+          {isVotingPause ? 'Votação Pausada' : 'Jogo Pausado'}
+        </h1>
         <p className="text-sm text-cream/75 font-semibold">
-          Todas as listas de palavras e campos de texto estão ocultos até a rodada continuar.
+          {isVotingPause
+            ? 'A palavra, a imagem e os botões de votação estão ocultos até a votação continuar.'
+            : 'Todas as listas de palavras e campos de texto estão ocultos até a rodada continuar.'}
         </p>
       </div>
 
@@ -48,7 +55,7 @@ export const MobilePauseScreen: React.FC<MobilePauseScreenProps> = ({
             className="w-full cursor-pointer rounded-2xl bg-emerald-500 hover:bg-emerald-400 py-4 font-display text-xl font-bold text-plum-950 tile-shadow flex items-center justify-center gap-2"
           >
             <Play className="w-6 h-6 fill-current" />
-            Retomar Rodada
+            {isVotingPause ? 'Retomar Votação' : 'Retomar Rodada'}
           </button>
         </div>
       )}
