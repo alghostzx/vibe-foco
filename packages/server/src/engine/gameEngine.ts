@@ -758,6 +758,7 @@ export function pauseRound(
   if (room.phase === 'REVIEW' && room.currentRound.voting) {
     const voting = room.currentRound.voting;
     room.currentRound.pausedFromPhase = 'REVIEW';
+    room.currentRound.pausedAt = now;
     if (voting.subPhase === 'VOTING') {
       pauseVotingClock(voting, now);
       voting.hostEditing = false;
@@ -795,11 +796,21 @@ export function resumeRound(
   if (room.currentRound.pausedFromPhase === 'REVIEW' && room.currentRound.voting) {
     const voting = room.currentRound.voting;
     const savedRemainingMs = room.currentRound.pausedVotingSubPhaseRemainingMs;
+    const pausedAt = room.currentRound.pausedAt;
     room.currentRound.pausedFromPhase = undefined;
+    room.currentRound.pausedAt = null;
     room.currentRound.pausedVotingSubPhaseRemainingMs = null;
     room.phase = 'REVIEW';
 
     if (voting.subPhase === 'VOTING') {
+      if (typeof pausedAt === 'number' && now > pausedAt) {
+        const pausedDuration = now - pausedAt;
+        for (const pin of Object.values(voting.pinsByDevice)) {
+          if (typeof pin.revealAt === 'number' && pin.revealAt > pausedAt) {
+            pin.revealAt += pausedDuration;
+          }
+        }
+      }
       voting.hostEditing = false;
       resumeVotingClock(voting, now);
     } else if (voting.subPhase === 'LOCATING') {

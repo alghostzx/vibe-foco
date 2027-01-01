@@ -161,6 +161,8 @@ export interface ImagePin {
   kind: 'author' | 'guess';
   /** Internal server timestamp (ms) when first placed; stripped before broadcast */
   placedAt?: number;
+  /** Internal server timestamp (ms) when this pin becomes visible on TV (anti-sync jitter); stripped before broadcast */
+  revealAt?: number;
 }
 
 export interface VotingVerdictSummary {
@@ -204,6 +206,12 @@ export interface ServerVotingState {
   authorTimedOut: boolean;
   /** Final verdict for the current word during VERDICT subPhase */
   lastVerdict: VotingVerdictSummary | null;
+  /** Extra hard-timeout ms granted once when author reveals a pin in the last 5s (+10_000ms) */
+  extraHardTimeoutMs?: number;
+  /** True once the one-time author pin reveal bonus has been evaluated for this word */
+  authorBonusApplied?: boolean;
+  /** Effective elapsed voting ms at the moment the author's pin was first revealed on TV */
+  authorRevealElapsedMs?: number | null;
 }
 
 export interface ClientVotingView {
@@ -343,6 +351,8 @@ export interface ActiveRoundState {
   phaseEndsAt: number | null;
   /** Set when PAUSED so resuming restores the exact prior phase (default 'PLAYING') */
   pausedFromPhase?: 'PLAYING' | 'REVIEW';
+  /** Server timestamp when room entered PAUSED (used to shift pending anti-sync pin reveals on resume) */
+  pausedAt?: number | null;
   /** Frozen remaining ms for LOCATING or VERDICT subPhase when paused from Voting Mode */
   pausedVotingSubPhaseRemainingMs?: number | null;
   wordsA: SubmittedWord[];

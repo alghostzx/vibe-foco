@@ -174,6 +174,9 @@ function prepareVotingSlot(
       voting.revealedPins = [];
       voting.authorTimedOut = false;
       voting.lastVerdict = null;
+      voting.extraHardTimeoutMs = 0;
+      voting.authorBonusApplied = false;
+      voting.authorRevealElapsedMs = null;
       return true;
     }
     idx += 1;
@@ -229,6 +232,9 @@ export function createInitialVotingState(
     revealedPins: [],
     authorTimedOut: false,
     lastVerdict: null,
+    extraHardTimeoutMs: 0,
+    authorBonusApplied: false,
+    authorRevealElapsedMs: null,
   };
 
   if (!prepareVotingSlot(room, round, voting, 0, now)) {
@@ -284,6 +290,111 @@ export function tallyVotes(room: ServerRoomState, voting: ServerVotingState): Vo
   };
 }
 
+export const AUTHOR_PIN_LAST_SECONDS_THRESHOLD_MS = 5_000;
+export const AUTHOR_PIN_EXTENSION_MS = 10_000;
+export const DEFAULT_PIN_REVEAL_DELAY_MIN_MS = 1_200;
+export const DEFAULT_PIN_REVEAL_DELAY_MAX_MS = 2_500;
+
+export function getEffectiveVotingHardTimeoutMs(
+  voting: ServerVotingState,
+  timing: VotingTimingConfig = DEFAULT_VOTING_TIMING,
+): number {
+  return timing.hardTimeoutMs + (voting.extraHardTimeoutMs ?? 0);
+}
+
+export function getEffectiveVotingEarlyMajorityDelayMs(
+  voting: ServerVotingState,
+  timing: VotingTimingConfig = DEFAULT_VOTING_TIMING,
+): number {
+  const effectiveHard = getEffectiveVotingHardTimeoutMs(voting, timing);
+  if (typeof voting.authorRevealElapsedMs === 'number') {
+    return Math.min(
+      effectiveHard,
+      Math.max(timing.earlyMajorityDelayMs, voting.authorRevealElapsedMs + AUTHOR_PIN_EXTENSION_MS),
+    );
+  }
+  return timing.earlyMajorityDelayMs;
+}
+
+export function getNextPinRevealDelayMs(
+  voting: ServerVotingState,
+  now = Date.now(),
+): number | null {
+  let minDelay: number | null = null;
+  for (const pin of Object.values(voting.pinsByDevice)) {
+    const revealAt = pin.revealAt ?? 0;
+    if (revealAt > now) {
+      const delay = revealAt - now;
+      if (minDelay === null || delay < minDelay) {
+        minDelay = delay;
+      }
+    }
+  }
+  return minDelay;
+}
+
+/**
+ * Reveals any pins whose anti-sync delay has elapsed, ordered with authors first
+ * and guesses by arrival time (placedAt). Grants the one-time +10s bonus when
+ * the author's pin reveals within the last 5s of voting.
+ */
+export function syncRevealedVotingPins(
+  room: ServerRoomState,
+  now = Date.now(),
+  timing: VotingTimingConfig = DEFAULT_VOTING_TIMING,
+): boolean {
+  if (room.phase !== 'REVIEW' || !room.currentRound?.voting) return false;
+  const voting = room.currentRound.voting;
+  if (voting.subPhase !== 'VOTING') return false;
+
+  const readyAuthors: ImagePin[] = [];
+  const readyGuesses: ImagePin[] = [];
+  for (const pin of Object.values(voting.pinsByDevice)) {
+    if ((pin.revealAt ?? 0) <= now) {
+      if (pin.kind === 'author') readyAuthors.push(pin);
+      else readyGuesses.push(pin);
+    }
+  }
+
+  readyAuthors.sort((a, b) => (a.placedAt ?? 0) - (b.placedAt ?? 0));
+  readyGuesses.sort((a, b) => (a.placedAt ?? 0) - (b.placedAt ?? 0));
+  const nextRevealed: ImagePin[] = [...readyAuthors, ...readyGuesses].map((p) => ({
+    x: p.x,
+    y: p.y,
+    kind: p.kind,
+  }));
+
+  let changed =
+    nextRevealed.length !== voting.revealedPins.length ||
+    nextRevealed.some(
+      (p, i) =>
+        p.x !== voting.revealedPins[i]?.x ||
+        p.y !== voting.revealedPins[i]?.y ||
+        p.kind !== voting.revealedPins[i]?.kind,
+    );
+
+  if (changed) {
+    voting.revealedPins = nextRevealed;
+  }
+
+  // One-time +10s timer extension when the author's pin reveals in the last 5s
+  if (readyAuthors.length > 0 && !voting.authorBonusApplied) {
+    voting.authorBonusApplied = true;
+    const elapsed = getEffectiveVotingElapsedMs(voting, now);
+    const currentHard = getEffectiveVotingHardTimeoutMs(voting, timing);
+    if (currentHard - elapsed <= AUTHOR_PIN_LAST_SECONDS_THRESHOLD_MS) {
+      voting.extraHardTimeoutMs = (voting.extraHardTimeoutMs ?? 0) + AUTHOR_PIN_EXTENSION_MS;
+    }
+    voting.authorRevealElapsedMs = elapsed;
+    changed = true;
+  }
+
+  if (changed) {
+    room.updatedAt = now;
+  }
+  return changed;
+}
+
 export function shouldAutoCloseVoting(
   room: ServerRoomState,
   voting: ServerVotingState,
@@ -295,8 +406,17 @@ export function shouldAutoCloseVoting(
   if (tally.allDecided) return true;
 
   const elapsed = getEffectiveVotingElapsedMs(voting, now);
-  if (elapsed >= timing.hardTimeoutMs) return true;
-  if (elapsed >= timing.earlyMajorityDelayMs && tally.hasIrrefutableMajority) return true;
+  const effectiveHard = getEffectiveVotingHardTimeoutMs(voting, timing);
+  if (elapsed >= effectiveHard) return true;
+
+  // Do not cut off early-majority close while an author pin is mid-anti-sync reveal
+  const hasPendingAuthorPin = Object.values(voting.pinsByDevice).some(
+    (p) => p.kind === 'author' && (p.revealAt ?? 0) > now,
+  );
+  if (hasPendingAuthorPin) return false;
+
+  const effectiveEarly = getEffectiveVotingEarlyMajorityDelayMs(voting, timing);
+  if (elapsed >= effectiveEarly && tally.hasIrrefutableMajority) return true;
   return false;
 }
 
@@ -451,20 +571,15 @@ export function castWordVote(
       'Você mandou esta palavra e não pode votar nela!',
     );
   }
-  if (params.choice === 'where_is' && voting.whereIsUsed) {
+  if (params.choice === 'where_is') {
     throw new EngineError(
-      'WHERE_IS_ALREADY_USED',
-      'O pedido de "Onde está?" já foi usado nesta palavra.',
+      'INVALID_CHOICE',
+      'O apontamento na imagem agora está liberado direto durante a votação!',
     );
   }
 
   voting.votes[deviceId] = params.choice;
   room.updatedAt = now;
-
-  // Check "Onde está?" threshold (capped to active eligible voters)
-  if (maybeTriggerWhereIsLocating(room, now, timing)) {
-    return { triggeredLocating: true, closedWord: false };
-  }
 
   if (shouldAutoCloseVoting(room, voting, now, timing)) {
     const verdict = resolveCurrentVotingWord(room, now, timing) ?? undefined;
@@ -479,13 +594,18 @@ export function placeVotingPin(
   deviceId: string,
   params: { wordId: string; x: number; y: number },
   now = Date.now(),
-): { isAuthor: boolean; shouldScheduleAntiSyncReveal: boolean } {
+  delayRange: { minMs: number; maxMs: number } = {
+    minMs: DEFAULT_PIN_REVEAL_DELAY_MIN_MS,
+    maxMs: DEFAULT_PIN_REVEAL_DELAY_MAX_MS,
+  },
+  rng: () => number = Math.random,
+): { isAuthor: boolean; shouldScheduleAntiSyncReveal: boolean; revealAt: number } {
   if (room.phase !== 'REVIEW' || !room.currentRound?.voting) {
-    throw new EngineError('INVALID_PHASE', 'A sala não está em modo de localização.');
+    throw new EngineError('INVALID_PHASE', 'A sala não está em votação coletiva.');
   }
   const round = room.currentRound;
   const voting = round.voting!;
-  if (voting.subPhase !== 'LOCATING') {
+  if (voting.subPhase !== 'VOTING' && voting.subPhase !== 'LOCATING') {
     throw new EngineError('INVALID_SUBPHASE', 'O tempo de apontar na imagem já encerrou.');
   }
   const currentWordId = voting.queueWordIds[voting.currentIndex];
@@ -507,21 +627,32 @@ export function placeVotingPin(
   const clampedY = Math.max(0, Math.min(1, params.y));
 
   const existingPin = voting.pinsByDevice[deviceId];
+  const minMs = Math.max(0, delayRange.minMs);
+  const maxMs = Math.max(minMs, delayRange.maxMs);
+  const jitterMs = maxMs > minMs ? minMs + Math.floor(rng() * (maxMs - minMs + 1)) : minMs;
+  const revealAt = existingPin?.revealAt !== undefined ? existingPin.revealAt : now + jitterMs;
+
   voting.pinsByDevice[deviceId] = {
     x: clampedX,
     y: clampedY,
     kind: isAuthor ? 'author' : 'guess',
     placedAt: existingPin?.placedAt ?? now,
+    revealAt,
   };
   room.updatedAt = now;
 
+  // If this device's pin was already revealed on TV, update its coordinates immediately
+  if (voting.subPhase === 'VOTING' && revealAt <= now) {
+    syncRevealedVotingPins(room, now);
+  }
+
   let shouldScheduleAntiSyncReveal = false;
-  if (isAuthor && !voting.authorPinScheduled) {
+  if (voting.subPhase === 'LOCATING' && isAuthor && !voting.authorPinScheduled) {
     voting.authorPinScheduled = true;
     shouldScheduleAntiSyncReveal = true;
   }
 
-  return { isAuthor, shouldScheduleAntiSyncReveal };
+  return { isAuthor, shouldScheduleAntiSyncReveal, revealAt };
 }
 
 export function finishVotingLocating(
@@ -857,8 +988,8 @@ export function projectClientVotingView(
     hostEditing: voting.hostEditing,
     elapsedVotingMs: voting.elapsedVotingMs,
     votingResumedAt: voting.votingResumedAt,
-    earlyMajorityDelayMs: timing.earlyMajorityDelayMs,
-    hardTimeoutMs: timing.hardTimeoutMs,
+    earlyMajorityDelayMs: getEffectiveVotingEarlyMajorityDelayMs(voting, timing),
+    hardTimeoutMs: getEffectiveVotingHardTimeoutMs(voting, timing),
     subPhaseEndsAt: voting.subPhaseEndsAt,
     revealedPins: voting.revealedPins.map((p) => ({ x: p.x, y: p.y, kind: p.kind })),
     authorTimedOut: voting.authorTimedOut,

@@ -51,7 +51,6 @@ test.describe('Vibe-Foco Admin Defaults, Team Name Reroll & /tv-ancient Collecti
       await admin.getByTestId('admin-default-duration-60').click();
       await admin.getByTestId('admin-default-scoring-round_wins').click();
       await admin.getByTestId('admin-default-voting-mode').click();
-      await admin.getByTestId('admin-default-where-is-1').click();
       await admin.getByTestId('admin-default-letter-Z').click();
       await admin.getByTestId('admin-default-letter-V').click();
       await expect(admin.getByTestId('admin-default-letter-count')).toHaveText('21/26');
@@ -180,7 +179,6 @@ test.describe('Vibe-Foco Admin Defaults, Team Name Reroll & /tv-ancient Collecti
       await host.getByTestId('host-tab-options').click();
       await host.locator('input[type="range"]').fill('30');
       await host.getByTestId('toggle-voting-mode').click();
-      await host.getByTestId('btn-where-is-threshold-1').click();
       await expect(host.getByTestId('voting-ineligible-banner')).toContainText(/2:1/);
       await expect(host.getByTestId('btn-host-start-match')).toBeDisabled();
 
@@ -209,10 +207,7 @@ test.describe('Vibe-Foco Admin Defaults, Team Name Reroll & /tv-ancient Collecti
       await expect(ancient.getByTestId('ancient-voting-view')).toBeVisible({ timeout: 45_000 });
       await expect(ancient.getByTestId('ancient-voting-view')).toContainText('abacaxi');
 
-      // 7. Single voter triggers "Onde está?" (threshold = 1) -> /tv-ancient shows LOCATING banner -> pins revealed!
-      await pB2.getByTestId('btn-vote-where-is').click();
-      await expect(ancient.locator('.voting-locate-banner')).toBeVisible();
-
+      // 7. Always-on live pinning during VOTING -> B2 taps guess, Host taps author -> /tv-ancient shows 2.5x lenses!
       await pB2.getByTestId('voting-locate-image').click({ position: { x: 80, y: 70 } });
       await host.getByTestId('voting-locate-image').click({ position: { x: 190, y: 110 } });
 

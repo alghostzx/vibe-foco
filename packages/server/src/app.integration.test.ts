@@ -556,16 +556,7 @@ describe('Integration: Admin API & Optional Password Protection', () => {
     const authorVote = await host.emitWithAck('vote:cast', { wordId, choice: 'approve' });
     expect(authorVote.ok).toBe(false);
 
-    // Both eligible voters (pA2 & pB1) request "where_is" -> triggers LOCATING
-    const locatingPromise = waitForSnapshot(
-      tv,
-      (s) => s.currentRound?.voting?.subPhase === 'LOCATING',
-    );
-    expect((await pA2.emitWithAck('vote:cast', { wordId, choice: 'where_is' })).ok).toBe(true);
-    expect((await pB1.emitWithAck('vote:cast', { wordId, choice: 'where_is' })).ok).toBe(true);
-    await locatingPromise;
-
-    // Non-author places guess pin, then author places real pin -> anti-sync reveal returns to VOTING with pins
+    // Non-author & author place pins directly during VOTING -> anti-sync reveal shows both pins on TV!
     const revealedPromise = waitForSnapshot(
       tv,
       (s) =>
@@ -698,17 +689,6 @@ describe('Integration: Admin API & Optional Password Protection', () => {
     expect(hostEmote.ok).toBe(true);
     expect((await emoteBurst).emoji).toBe('🔥');
 
-    // Word 0: trigger LOCATING (threshold=1) and let it time out without author pin -> authorTimedOut=true
-    const timeoutBackToVoting = waitForSnapshot(
-      tv,
-      (s) =>
-        s.currentRound?.voting?.currentWordId === w0Id &&
-        s.currentRound?.voting?.subPhase === 'VOTING' &&
-        s.currentRound?.voting?.authorTimedOut === true,
-    );
-    expect((await pB1.emitWithAck('vote:cast', { wordId: w0Id, choice: 'where_is' })).ok).toBe(true);
-    await timeoutBackToVoting;
-
     // Word 0: 2 of 3 eligible voters approve (irrefutable majority!) -> closes automatically after earlyMajorityDelayMs (180ms)
     const word1Promise = waitForSnapshot(
       tv,
@@ -829,19 +809,13 @@ describe('Integration: Admin API & Optional Password Protection', () => {
     const snap1 = await w1Ready;
     expect(sfxEvents.filter((c) => c === 'word_approved')).toHaveLength(1);
 
-    // 4. On w1 (whereIsThreshold=2, eligible=pA2,pB1,pB2): pA2 votes where_is (1/2).
-    // Then pB1 & pB2 leave -> eligibleCount drops to 1 -> effective threshold becomes 1 -> auto-triggers LOCATING!
+    // 4. On w1: pA2 approves, then pB1 & pB2 leave -> remaining 1/1 voted -> auto-closes to FINAL_TOUCHES!
     const w1Id = snap1.currentRound!.voting!.currentWordId;
-    const locatingPromise = waitForSnapshot(
-      tv,
-      (s) =>
-        s.currentRound?.voting?.currentWordId === w1Id &&
-        s.currentRound?.voting?.subPhase === 'LOCATING',
-    );
-    expect((await pA2.emitWithAck('vote:cast', { wordId: w1Id, choice: 'where_is' })).ok).toBe(true);
+    const finalTouchesPromise = waitForSnapshot(tv, (s) => s.phase === 'FINAL_TOUCHES');
+    expect((await pA2.emitWithAck('vote:cast', { wordId: w1Id, choice: 'approve' })).ok).toBe(true);
     expect((await pB1.emitWithAck('player:leave')).ok).toBe(true);
     expect((await pB2.emitWithAck('player:leave')).ok).toBe(true);
-    await locatingPromise;
+    await finalTouchesPromise;
   });
 
   it('survives malformed non-function Socket.IO acks, sums 4-team totalPeople in Admin summaries, and serves RFC 9110 suffix byte ranges', async () => {

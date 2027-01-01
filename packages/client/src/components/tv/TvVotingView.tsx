@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Check, X, Sparkles, HelpCircle, MapPin, Clock, Pencil, Vote } from 'lucide-react';
+import { Check, X, Sparkles, MapPin, Clock, Pencil, Vote } from 'lucide-react';
 import type { ClientRoomSnapshot, ClientVotingView } from '@vibe-foco/shared';
 import { useServerClock } from '../../hooks/useServerClock.js';
 import { useViewportMetrics } from '../../hooks/useViewport.js';
@@ -332,15 +332,6 @@ export const TvVotingView: React.FC<TvVotingViewProps> = ({
                   >
                     🗳️ {voting.votedCount} / {voting.eligibleCount} votaram
                   </span>
-                  {!voting.whereIsUsed && (
-                    <span
-                      data-testid="tv-voting-where-is-count"
-                      className="rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-cream/85 inline-flex items-center gap-1"
-                    >
-                      <HelpCircle className="w-4 h-4 text-cream/70" />
-                      Onde está?: {voting.whereIsCount}/{voting.whereIsThreshold}
-                    </span>
-                  )}
                   <span className="rounded-xl bg-plum-950/75 border border-white/15 px-3 py-1.5 text-brand-gold inline-flex items-center gap-1 tabular-nums">
                     <Clock className="w-4 h-4" />
                     {voting.hostEditing ? 'Pausado' : `${votingRemainingSec}s`}

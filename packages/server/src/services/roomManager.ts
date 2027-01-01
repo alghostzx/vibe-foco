@@ -13,11 +13,13 @@ import {
 import {
   advanceVotingWord,
   finishVotingLocating,
+  getEffectiveVotingEarlyMajorityDelayMs,
   getEffectiveVotingElapsedMs,
-  maybeTriggerWhereIsLocating,
+  getEffectiveVotingHardTimeoutMs,
+  getNextPinRevealDelayMs,
   resolveCurrentVotingWord,
   shouldAutoCloseVoting,
-  tallyVotes,
+  syncRevealedVotingPins,
   type VotingTimingConfig,
 } from '../engine/votingEngine.js';
 import type { SqliteRoomStore } from '../storage/sqliteStore.js';
@@ -286,11 +288,8 @@ export class RoomManager {
     }
 
     // subPhase === 'VOTING'
-    // If a mid-round leave lowered eligibleCount so existing where_is votes now meet effective threshold
-    if (maybeTriggerWhereIsLocating(room, now, timing)) {
+    if (syncRevealedVotingPins(room, now, timing)) {
       this.notifyUpdate(room.code);
-      this.scheduleVotingTick(room);
-      return;
     }
 
     if (voting.hostEditing) {
@@ -308,15 +307,17 @@ export class RoomManager {
     }
 
     const elapsed = getEffectiveVotingElapsedMs(voting, now);
-    const tally = tallyVotes(room, voting);
+    const effectiveHard = getEffectiveVotingHardTimeoutMs(voting, timing);
+    const effectiveEarly = getEffectiveVotingEarlyMajorityDelayMs(voting, timing);
     const nextTarget =
-      elapsed < timing.earlyMajorityDelayMs
-        ? Math.min(timing.earlyMajorityDelayMs, timing.hardTimeoutMs)
-        : timing.hardTimeoutMs;
-    const nextDelay = Math.max(20, nextTarget - elapsed);
-
-    // Avoid unused variable warning while documenting why we check early majority mark
-    void tally;
+      elapsed < effectiveEarly
+        ? Math.min(effectiveEarly, effectiveHard)
+        : effectiveHard;
+    let nextDelay = Math.max(20, nextTarget - elapsed);
+    const pinRevealDelay = getNextPinRevealDelayMs(voting, now);
+    if (pinRevealDelay !== null) {
+      nextDelay = Math.min(nextDelay, Math.max(20, pinRevealDelay));
+    }
 
     const timer = setTimeout(() => {
       const current = this.rooms.get(room.code);

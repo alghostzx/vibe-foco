@@ -739,10 +739,15 @@ export function attachSocketGateway(
         const { room, deviceId } = requireBoundRoom();
         const parsed = PlaceVotePinPayloadSchema.safeParse(raw);
         if (!parsed.success) throw new EngineError('INVALID_PAYLOAD', 'Coordenadas inválidas.');
-        const res = placeVotingPin(room, deviceId, parsed.data);
+        const res = placeVotingPin(room, deviceId, parsed.data, Date.now(), {
+          minMs: config.votingLocateRevealMinMs,
+          maxMs: config.votingLocateRevealMaxMs,
+        });
         roomManager.notifyUpdate(room.code);
         if (res.shouldScheduleAntiSyncReveal) {
           roomManager.scheduleVotingAntiSyncReveal(room);
+        } else {
+          roomManager.scheduleVotingTick(room);
         }
         safeAck(ack, { ok: true, isAuthor: res.isAuthor });
       } catch (err) {

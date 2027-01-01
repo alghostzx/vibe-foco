@@ -1191,7 +1191,6 @@ describe('Mobile Host & Review Controls', () => {
       fireEvent.click(screen.getByTestId('admin-default-scoring-round_wins'));
       fireEvent.click(screen.getByTestId('admin-default-word-scoring-classic_5_1'));
       fireEvent.click(screen.getByTestId('admin-default-voting-mode'));
-      fireEvent.click(screen.getByTestId('admin-default-where-is-3'));
       // Exclude disliked letters Z and V in Admin defaults
       fireEvent.click(screen.getByTestId('admin-default-letter-Z'));
       fireEvent.click(screen.getByTestId('admin-default-letter-V'));
@@ -1207,7 +1206,7 @@ describe('Mobile Host & Review Controls', () => {
           scoringMode: 'round_wins',
           wordScoringMode: 'classic_5_1',
           votingModeEnabled: true,
-          whereIsThreshold: 3,
+          whereIsThreshold: 2,
           showTeamWordsInVotingMode: false,
           allowedLetters: expectedLettersWithoutZV,
         });
@@ -1404,8 +1403,7 @@ describe('Mobile Host & Review Controls', () => {
     );
     fireEvent.click(screen.getByTestId('btn-vote-approve'));
     await waitFor(() => expect(onCastVote).toHaveBeenCalledWith('w1', 'approve'));
-    fireEvent.click(screen.getByTestId('btn-vote-where-is'));
-    await waitFor(() => expect(onCastVote).toHaveBeenCalledWith('w1', 'where_is'));
+    expect(screen.getByTestId('voting-locate-image')).toBeInTheDocument();
     voterView.unmount();
 
     // 4. MobileVotingScreen for author -> vote buttons locked with disguise prompt
@@ -1527,7 +1525,7 @@ describe('Mobile Host & Review Controls', () => {
     });
     fireEvent.click(locateImg, { clientX: 180, clientY: 125 });
     await waitFor(() => expect(onPlacePin).toHaveBeenCalledWith('w2', 0.4, 0.5));
-    expect(screen.getByTestId('voting-local-pin')).toHaveTextContent('★');
+    expect(screen.getByTestId('voting-local-pin')).toHaveClass('border-brand-gold');
 
     // Live edit button MUST NOT be shown during LOCATING (prevents LOCATING timer conflict)
     expect(screen.queryByTestId('btn-voting-host-edit')).not.toBeInTheDocument();

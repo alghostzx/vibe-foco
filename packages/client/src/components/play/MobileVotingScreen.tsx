@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   X,
-  HelpCircle,
   MapPin,
   Pencil,
   FastForward,
@@ -75,12 +74,10 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
     setImageAspect(4 / 3);
   }, [round?.imageUrl]);
 
-  // Clear local pin marker once LOCATING ends, and close live edit when leaving VOTING
+  // Clear local pin marker and live edit when leaving VOTING
   useEffect(() => {
-    if (voting?.subPhase !== 'LOCATING') {
-      setMyLocalPin(null);
-    }
     if (voting?.subPhase !== 'VOTING') {
+      setMyLocalPin(null);
       setLocalEditing(false);
       setCorrectionInput('');
     }
@@ -97,10 +94,6 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
     0,
     Math.ceil((voting.hardTimeoutMs - effectiveElapsedMs) / 1000),
   );
-  const locateRemainingSec =
-    voting.subPhase === 'LOCATING' && voting.subPhaseEndsAt
-      ? Math.max(0, Math.ceil((voting.subPhaseEndsAt - estimatedServerNow) / 1000))
-      : 0;
 
   const handleVote = async (choice: VoteChoice) => {
     if (busy || !voting.canVote || voting.subPhase !== 'VOTING') return;
@@ -113,7 +106,7 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
   };
 
   const handleImageTap = async (e: React.MouseEvent<HTMLImageElement>) => {
-    if (voting.subPhase !== 'LOCATING' || !imgRef.current) return;
+    if ((voting.subPhase !== 'VOTING' && voting.subPhase !== 'LOCATING') || !imgRef.current) return;
     const rect = imgRef.current.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -208,11 +201,7 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="rounded-xl bg-plum-950/80 border border-white/15 px-2.5 py-1 text-xs font-extrabold text-brand-gold inline-flex items-center gap-1 tabular-nums">
             <Clock className="w-3.5 h-3.5" />
-            {voting.subPhase === 'LOCATING'
-              ? `${locateRemainingSec}s`
-              : voting.hostEditing
-                ? 'Pausa'
-                : `${votingRemainingSec}s`}
+            {voting.hostEditing ? 'Pausa' : `${votingRemainingSec}s`}
           </span>
           {isHost && onPause && (
             <button
@@ -337,79 +326,6 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
           )}
         </div>
 
-        {/* SUB-PHASE: LOCATING ("Onde você acha que está?") */}
-        {voting.subPhase === 'LOCATING' && (
-          <section
-            data-testid="mobile-voting-locating"
-            className="party-card rounded-2xl p-3 border-2 border-brand-gold space-y-2 flex-1 flex flex-col justify-center"
-          >
-            <div className="text-center space-y-0.5">
-              <div className="font-display text-lg font-bold text-brand-gold flex items-center justify-center gap-1.5">
-                <MapPin className="w-5 h-5 shrink-0" />
-                Onde você acha que está?
-              </div>
-              <p className="text-xs font-bold text-cream/85">
-                {voting.isAuthor
-                  ? '🎯 Você mandou essa! Toque exatamente onde está (disfarce o rosto!).'
-                  : '👀 Toque na imagem onde você acha que está!'}
-              </p>
-            </div>
-
-            {ecoImageUrl && (
-              <div
-                style={{ containerType: 'size' }}
-                className="w-full h-[36vh] min-h-[12rem] max-h-[24rem] flex items-center justify-center"
-              >
-                <div
-                  style={{
-                    width: `min(100cqw, calc(100cqh * ${imageAspect}))`,
-                    height: `min(100cqh, calc(100cqw / ${imageAspect}))`,
-                  }}
-                  className="relative rounded-2xl overflow-hidden border-2 border-white/25 bg-plum-950"
-                >
-                  <img
-                    ref={imgRef}
-                    src={ecoImageUrl}
-                    alt="Toque para apontar na imagem"
-                    data-testid="voting-locate-image"
-                    onLoad={(e) => {
-                      const { naturalWidth, naturalHeight } = e.currentTarget;
-                      if (naturalWidth > 0 && naturalHeight > 0) {
-                        setImageAspect(naturalWidth / naturalHeight);
-                      }
-                    }}
-                    onClick={(e) => void handleImageTap(e)}
-                    className="w-full h-full block cursor-crosshair select-none"
-                    draggable={false}
-                  />
-                  {myLocalPin && (
-                    <div
-                      data-testid="voting-local-pin"
-                      style={{
-                        left: `${(myLocalPin.x * 100).toFixed(2)}%`,
-                        top: `${(myLocalPin.y * 100).toFixed(2)}%`,
-                      }}
-                      className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full border-4 flex items-center justify-center font-black text-sm shadow-lg ${
-                        voting.isAuthor
-                          ? 'bg-brand-gold/40 border-brand-gold text-brand-gold'
-                          : 'bg-white/35 border-white text-white'
-                      }`}
-                    >
-                      {voting.isAuthor ? '★' : '●'}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className="text-center text-[11px] font-bold text-cream/75">
-              {voting.hasPlacedPin || myLocalPin
-                ? '✓ Ponto marcado! Toque novamente se quiser ajustar.'
-                : `Toque na cena acima (${locateRemainingSec}s restantes).`}
-            </div>
-          </section>
-        )}
-
         {/* SUB-PHASE: VERDICT */}
         {voting.subPhase === 'VERDICT' && voting.lastVerdict && (
           <section
@@ -440,89 +356,115 @@ export const MobileVotingScreen: React.FC<MobileVotingScreenProps> = ({
           </section>
         )}
 
-        {/* SUB-PHASE: VOTING */}
-        {voting.subPhase === 'VOTING' && (
-          <section className="flex-1 flex flex-col justify-center gap-2.5">
+        {/* SUB-PHASE: VOTING (live voting + always-on image pinning!) */}
+        {(voting.subPhase === 'VOTING' || voting.subPhase === 'LOCATING') && (
+          <section className="flex-1 min-h-0 flex flex-col justify-between gap-2">
             {voting.isAuthor ? (
               <div
                 data-testid="mobile-voting-author-locked"
-                className="party-card rounded-3xl p-5 border-2 border-brand-gold/50 text-center space-y-2"
+                className="party-card rounded-2xl px-3.5 py-2 border-2 border-brand-gold/55 text-center space-y-0.5 shrink-0"
               >
-                <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-brand-gold/20 text-brand-gold mx-auto">
-                  <Lock className="w-6 h-6" />
-                </div>
-                <div className="font-display text-xl font-bold text-brand-gold">
+                <div className="font-display text-sm font-bold text-brand-gold flex items-center justify-center gap-1.5">
+                  <Lock className="w-4 h-4 shrink-0" />
                   🤫 Palavra sua — disfarce!
                 </div>
-                <p className="text-xs font-semibold text-cream/80">
-                  Quem enviou esta palavra (original ou repetida na equipe) não pode votar nela.
-                  Fique ligado caso peçam “Onde está?” — e mande emojis abaixo!
+                <p className="text-[11px] font-semibold text-cream/80 leading-snug">
+                  Se perguntarem onde está, toque direto na imagem abaixo (sem apontar na TV!).
                 </p>
-                <div className="text-xs font-bold text-cream/65 pt-1">
-                  🗳️ {voting.votedCount} / {voting.eligibleCount} votaram
-                </div>
               </div>
             ) : (
-              <>
-                {/* 3 Big Voting Buttons: ✔️ Green, ❌ Red, ❔ Gray */}
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    disabled={busy || !voting.canVote}
-                    data-testid="btn-vote-approve"
-                    onClick={() => void handleVote('approve')}
-                    className={`cursor-pointer rounded-3xl py-6 px-3 font-display text-xl font-extrabold flex flex-col items-center justify-center gap-1.5 border-3 transition tile-shadow ${
-                      voting.myVote === 'approve'
-                        ? 'bg-emerald-500 border-white text-plum-950 scale-[1.02] ring-4 ring-emerald-300/50'
-                        : 'bg-emerald-600/85 hover:bg-emerald-500 border-emerald-300/60 text-white'
-                    }`}
-                  >
-                    <Check className="w-9 h-9 stroke-[3.5]" />
-                    <span>Aprovado</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={busy || !voting.canVote}
-                    data-testid="btn-vote-reject"
-                    onClick={() => void handleVote('reject')}
-                    className={`cursor-pointer rounded-3xl py-6 px-3 font-display text-xl font-extrabold flex flex-col items-center justify-center gap-1.5 border-3 transition tile-shadow ${
-                      voting.myVote === 'reject'
-                        ? 'bg-red-500 border-white text-white scale-[1.02] ring-4 ring-red-300/50'
-                        : 'bg-red-600/85 hover:bg-red-500 border-red-300/60 text-white'
-                    }`}
-                  >
-                    <X className="w-9 h-9 stroke-[3.5]" />
-                    <span>Reprovado</span>
-                  </button>
-                </div>
+              <div className="grid grid-cols-2 gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={busy || !voting.canVote}
+                  data-testid="btn-vote-approve"
+                  onClick={() => void handleVote('approve')}
+                  className={`cursor-pointer rounded-2xl py-3 px-3 font-display text-lg font-extrabold flex items-center justify-center gap-1.5 border-2 transition tile-shadow ${
+                    voting.myVote === 'approve'
+                      ? 'bg-emerald-500 border-white text-plum-950 scale-[1.01] ring-3 ring-emerald-300/50'
+                      : 'bg-emerald-600/85 hover:bg-emerald-500 border-emerald-300/60 text-white'
+                  }`}
+                >
+                  <Check className="w-6 h-6 stroke-[3.5]" />
+                  <span>Aprovado</span>
+                </button>
 
                 <button
                   type="button"
-                  disabled={busy || !voting.canVote || voting.whereIsUsed}
-                  data-testid="btn-vote-where-is"
-                  onClick={() => void handleVote('where_is')}
-                  className={`w-full cursor-pointer rounded-2xl py-3.5 px-4 font-display text-lg font-extrabold flex items-center justify-center gap-2 border-2 transition ${
-                    voting.whereIsUsed
-                      ? 'bg-zinc-800/60 border-white/10 text-cream/40 cursor-not-allowed'
-                      : voting.myVote === 'where_is'
-                        ? 'bg-zinc-500 border-brand-gold text-white ring-2 ring-brand-gold/50'
-                        : 'bg-zinc-600/85 hover:bg-zinc-500 border-zinc-300/40 text-cream'
+                  disabled={busy || !voting.canVote}
+                  data-testid="btn-vote-reject"
+                  onClick={() => void handleVote('reject')}
+                  className={`cursor-pointer rounded-2xl py-3 px-3 font-display text-lg font-extrabold flex items-center justify-center gap-1.5 border-2 transition tile-shadow ${
+                    voting.myVote === 'reject'
+                      ? 'bg-red-500 border-white text-white scale-[1.01] ring-3 ring-red-300/50'
+                      : 'bg-red-600/85 hover:bg-red-500 border-red-300/60 text-white'
                   }`}
                 >
-                  <HelpCircle className="w-6 h-6" />
-                  <span>
-                    {voting.whereIsUsed
-                      ? 'Já localizado na TV'
-                      : `Onde está? (${voting.whereIsCount}/${voting.whereIsThreshold})`}
-                  </span>
+                  <X className="w-6 h-6 stroke-[3.5]" />
+                  <span>Reprovado</span>
                 </button>
+              </div>
+            )}
 
-                <div className="text-center text-[11px] font-bold text-cream/70">
-                  🗳️ {voting.votedCount}/{voting.eligibleCount} votaram • Você pode trocar seu voto
-                  até encerrar
+            {/* Always-on tappable scene image for live pinning (author gold / guess black) */}
+            {ecoImageUrl && (
+              <div className="party-card rounded-2xl p-2 border border-white/15 flex-1 min-h-[10rem] flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2 px-1 text-[10px] font-bold text-cream/80 shrink-0">
+                  <span className="inline-flex items-center gap-1 truncate">
+                    <MapPin className="w-3.5 h-3.5 text-brand-gold shrink-0" />
+                    {voting.hasPlacedPin || myLocalPin
+                      ? '✓ Ponto marcado! Toque para ajustar'
+                      : voting.isAuthor
+                        ? 'Toque na cena para destacar com lupa'
+                        : 'Toque na cena para apontar onde acha que está'}
+                  </span>
+                  <span className="text-cream/60 shrink-0 tabular-nums">
+                    🗳️ {voting.votedCount}/{voting.eligibleCount}
+                  </span>
                 </div>
-              </>
+                <div
+                  style={{ containerType: 'size' }}
+                  className="flex-1 min-h-[8rem] w-full flex items-center justify-center"
+                >
+                  <div
+                    style={{
+                      width: `min(100cqw, calc(100cqh * ${imageAspect}))`,
+                      height: `min(100cqh, calc(100cqw / ${imageAspect}))`,
+                    }}
+                    className="relative rounded-xl overflow-hidden border-2 border-white/20 bg-plum-950"
+                  >
+                    <img
+                      ref={imgRef}
+                      src={ecoImageUrl}
+                      alt="Toque para apontar na imagem"
+                      data-testid="voting-locate-image"
+                      onLoad={(e) => {
+                        const { naturalWidth, naturalHeight } = e.currentTarget;
+                        if (naturalWidth > 0 && naturalHeight > 0) {
+                          setImageAspect(naturalWidth / naturalHeight);
+                        }
+                      }}
+                      onClick={(e) => void handleImageTap(e)}
+                      className="w-full h-full block cursor-crosshair select-none"
+                      draggable={false}
+                    />
+                    {myLocalPin && (
+                      <div
+                        data-testid="voting-local-pin"
+                        style={{
+                          left: `${(myLocalPin.x * 100).toFixed(2)}%`,
+                          top: `${(myLocalPin.y * 100).toFixed(2)}%`,
+                        }}
+                        className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full border-4 shadow-lg ${
+                          voting.isAuthor
+                            ? 'bg-transparent border-brand-gold shadow-[0_0_12px_rgba(255,209,102,0.9)]'
+                            : 'bg-transparent border-black ring-2 ring-white/80'
+                        }`}
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
             )}
           </section>
         )}

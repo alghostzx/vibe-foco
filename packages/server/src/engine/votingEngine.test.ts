@@ -28,12 +28,13 @@ import {
   advanceVotingWord,
   castWordVote,
   correctCurrentVotingWord,
-  finishVotingLocating,
   forceCloseCurrentVotingWord,
+  getEffectiveVotingHardTimeoutMs,
   placeVotingPin,
   resolveCurrentVotingWord,
   setVotingHostEditing,
   shouldAutoCloseVoting,
+  syncRevealedVotingPins,
   type VotingTimingConfig,
 } from './votingEngine.js';
 
@@ -299,7 +300,7 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
 
   it('triggers "Onde você acha que está?" on threshold votes, separates author vs guess pins, and allows live Host correction preserving votes', () => {
     const { room, hostId, deviceIds } = setupVotingRoom({ whereIsThreshold: 2 });
-    const [devA1, devA2, devB1, devB2, devB3] = deviceIds as [
+    const [devA1, , devB1, , devB3] = deviceIds as [
       string,
       string,
       string,
@@ -315,42 +316,42 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
     const voting = room.currentRound!.voting!;
     const w1 = voting.queueWordIds[0]!;
 
-    // B3 votes approve; B1 votes where_is (1/2 -> not triggered yet); B2 votes where_is (2/2 -> LOCATING!)
+    // B3 votes approve; where_is vote is rejected since live pinning is always-on during VOTING
     castWordVote(room, devB3, { wordId: w1, choice: 'approve' }, 16000, TIMING);
-    const firstWhere = castWordVote(room, devB1, { wordId: w1, choice: 'where_is' }, 17000, TIMING);
-    expect(firstWhere.triggeredLocating).toBe(false);
+    expect(() =>
+      castWordVote(room, devB1, { wordId: w1, choice: 'where_is' }, 17000, TIMING),
+    ).toThrow(/direto durante a votação/);
 
-    const secondWhere = castWordVote(room, devB2, { wordId: w1, choice: 'where_is' }, 18000, TIMING);
-    expect(secondWhere.triggeredLocating).toBe(true);
-    expect(voting.subPhase).toBe('LOCATING');
-    expect(voting.whereIsUsed).toBe(true);
-    // B3's approve vote is preserved; B1 & B2's where_is votes are cleared so they can vote approve/reject after
-    expect(voting.votes[devB3]).toBe('approve');
-    expect(voting.votes[devB1]).toBeUndefined();
-    expect(voting.votes[devB2]).toBeUndefined();
+    // Non-author & author place pins directly during VOTING with anti-sync jitter
+    const guessRes = placeVotingPin(
+      room,
+      devB1,
+      { wordId: w1, x: 0.25, y: 0.35 },
+      19000,
+      { minMs: 1200, maxMs: 1200 },
+    );
+    expect(guessRes.isAuthor).toBe(false);
+    expect(guessRes.revealAt).toBe(20200);
 
-    // Non-author places guess pin -> does NOT schedule reveal
-    const guessRes = placeVotingPin(room, devB1, { wordId: w1, x: 0.25, y: 0.35 }, 19000);
-    expect(guessRes).toEqual({ isAuthor: false, shouldScheduleAntiSyncReveal: false });
+    const authorRes = placeVotingPin(
+      room,
+      devA1,
+      { wordId: w1, x: 0.72, y: 0.64 },
+      20000,
+      { minMs: 1200, maxMs: 1200 },
+    );
+    expect(authorRes.isAuthor).toBe(true);
+    expect(authorRes.revealAt).toBe(21200);
 
-    // Author places real pin -> schedules anti-sync reveal
-    const authorRes = placeVotingPin(room, devA1, { wordId: w1, x: 0.72, y: 0.64 }, 20000);
-    expect(authorRes).toEqual({ isAuthor: true, shouldScheduleAntiSyncReveal: true });
-
-    // Finish LOCATING -> revealedPins anonymized (1 guess + 1 author), returns to VOTING
-    const fin = finishVotingLocating(room, 21200, () => 0.5);
-    expect(fin.hasAuthorPin).toBe(true);
+    // Before anti-sync delay elapses, pins are NOT yet revealed; after delay, authors appear first!
+    expect(syncRevealedVotingPins(room, 20000, TIMING)).toBe(false);
+    expect(voting.revealedPins).toEqual([]);
+    expect(syncRevealedVotingPins(room, 21200, TIMING)).toBe(true);
     expect(voting.subPhase).toBe('VOTING');
-    expect(voting.authorTimedOut).toBe(false);
     expect(voting.revealedPins).toEqual([
       { x: 0.72, y: 0.64, kind: 'author' },
       { x: 0.25, y: 0.35, kind: 'guess' },
     ]);
-
-    // Cannot trigger where_is a second time on the same word
-    expect(() =>
-      castWordVote(room, devA2, { wordId: w1, choice: 'where_is' }, 22000, TIMING),
-    ).toThrow(/já foi usado/);
 
     // Host edits word live -> pauses clock, updates text, PRESERVES B3's vote!
     setVotingHostEditing(room, hostId, true, 23000);
@@ -374,40 +375,40 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
     expect(room.currentRound!.wordsA[0]!.status).toBe('CORRECTED');
   });
 
-  it('handles LOCATING timeout without author pin (authorTimedOut=true) while still revealing anonymous guess pins', () => {
-    const { room, hostId, deviceIds } = setupVotingRoom({ whereIsThreshold: 1 });
+  it('clamps out-of-bounds guess pins and grants a one-time +10s bonus when author pin reveals in the last 5s', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom();
     const [devA1, , devB1, devB2] = deviceIds as [string, string, string, string];
     advanceToPlaying(room, hostId, 'A');
     submitWord(room, devA1, 'abacaxi', 800, 6000);
     enterGracePeriod(room, 5000, 10000);
-    endGracePeriod(room, 15000);
+    endGracePeriod(room, 15000); // hardTimeout = 30s -> ends at 45_000
 
     const voting = room.currentRound!.voting!;
     const w1 = voting.queueWordIds[0]!;
 
-    // Single where_is vote triggers LOCATING when whereIsThreshold=1
-    const trigger = castWordVote(room, devB1, { wordId: w1, choice: 'where_is' }, 16000, TIMING);
-    expect(trigger.triggeredLocating).toBe(true);
-    expect(voting.subPhase).toBe('LOCATING');
-
-    // Only non-authors place pins (out-of-bounds coordinates get clamped to [0, 1])
-    placeVotingPin(room, devB1, { wordId: w1, x: -0.5, y: 1.8 }, 17000);
-    placeVotingPin(room, devB2, { wordId: w1, x: 0.4, y: 0.5 }, 17500);
-
-    // Timeout expires with zero author pins
-    const fin = finishVotingLocating(room, 31000, () => 0.2);
-    expect(fin.hasAuthorPin).toBe(false);
-    expect(voting.authorTimedOut).toBe(true);
-    expect(voting.subPhase).toBe('VOTING');
-    expect(voting.votingResumedAt).toBe(31000);
+    // Out-of-bounds coordinates get clamped to [0, 1]
+    placeVotingPin(room, devB1, { wordId: w1, x: -0.5, y: 1.8 }, 17000, { minMs: 500, maxMs: 500 });
+    placeVotingPin(room, devB2, { wordId: w1, x: 0.4, y: 0.5 }, 17500, { minMs: 500, maxMs: 500 });
+    syncRevealedVotingPins(room, 18500, TIMING);
     expect(voting.revealedPins).toHaveLength(2);
     expect(voting.revealedPins.every((p) => p.kind === 'guess')).toBe(true);
     expect(voting.revealedPins.every((p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)).toBe(true);
+    expect(getEffectiveVotingHardTimeoutMs(voting, TIMING)).toBe(30_000);
+
+    // Author taps with 4s left (t=41_000, reveals at 42_000 -> 3s left <= 5s) -> +10s bonus once!
+    placeVotingPin(room, devA1, { wordId: w1, x: 0.6, y: 0.6 }, 41_000, { minMs: 1000, maxMs: 1000 });
+    expect(shouldAutoCloseVoting(room, voting, 41_500, TIMING)).toBe(false);
+    syncRevealedVotingPins(room, 42_000, TIMING);
+    expect(getEffectiveVotingHardTimeoutMs(voting, TIMING)).toBe(40_000);
+    // Adjusting author pin does NOT stack another +10s bonus
+    placeVotingPin(room, devA1, { wordId: w1, x: 0.62, y: 0.62 }, 43_000, { minMs: 1000, maxMs: 1000 });
+    syncRevealedVotingPins(room, 44_000, TIMING);
+    expect(getEffectiveVotingHardTimeoutMs(voting, TIMING)).toBe(40_000);
   });
 
-  it('supports multiple co-authors placing author pins in LOCATING and schedules anti-sync reveal only once', () => {
-    const { room, hostId, deviceIds } = setupVotingRoom({ whereIsThreshold: 1 });
-    const [devA1, devA2, devB1] = deviceIds as [string, string, string];
+  it('supports multiple co-authors placing author pins live during VOTING', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom();
+    const [devA1, devA2] = deviceIds as [string, string, string];
     advanceToPlaying(room, hostId, 'A');
     submitWord(room, devA1, 'abacaxi', 800, 6000);
     expect(() => submitWord(room, devA2, 'abacaxi', 700, 6200)).toThrow(/já foi enviada/);
@@ -417,15 +418,13 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
 
     const voting = room.currentRound!.voting!;
     const w1 = voting.queueWordIds[0]!;
-    castWordVote(room, devB1, { wordId: w1, choice: 'where_is' }, 16000, TIMING);
 
-    // First co-author schedules reveal; second co-author adds second author pin without re-scheduling
-    const p1 = placeVotingPin(room, devA2, { wordId: w1, x: 0.3, y: 0.4 }, 17000);
-    const p2 = placeVotingPin(room, devA1, { wordId: w1, x: 0.35, y: 0.42 }, 17200);
-    expect(p1).toEqual({ isAuthor: true, shouldScheduleAntiSyncReveal: true });
-    expect(p2).toEqual({ isAuthor: true, shouldScheduleAntiSyncReveal: false });
+    const p1 = placeVotingPin(room, devA2, { wordId: w1, x: 0.3, y: 0.4 }, 17000, { minMs: 1000, maxMs: 1000 });
+    const p2 = placeVotingPin(room, devA1, { wordId: w1, x: 0.35, y: 0.42 }, 17200, { minMs: 1000, maxMs: 1000 });
+    expect(p1.isAuthor).toBe(true);
+    expect(p2.isAuthor).toBe(true);
 
-    finishVotingLocating(room, 18500);
+    syncRevealedVotingPins(room, 19000, TIMING);
     expect(voting.revealedPins.filter((p) => p.kind === 'author')).toHaveLength(2);
   });
 
@@ -548,16 +547,11 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
     const snap = projectRoomSnapshot(room, 'PLAYER', devB1, IMAGES, 16000, TIMING);
     expect(snap.currentRound?.voting?.eligibleCount).toBe(1);
     expect(snap.currentRound?.voting?.whereIsThreshold).toBe(1);
-
-    // Single where_is vote from Carla immediately triggers LOCATING instead of getting stuck at 1/2!
-    const res = castWordVote(room, devB1, { wordId: voting.queueWordIds[0]!, choice: 'where_is' }, 16500, TIMING);
-    expect(res.triggeredLocating).toBe(true);
-    expect(voting.subPhase).toBe('LOCATING');
   });
 
-  it('rejects live Host editing during LOCATING, clears hostEditing on Host leave/transfer, and ignores BLOCKED words on duplicate check', () => {
-    const { room, hostId, deviceIds } = setupVotingRoom({ whereIsThreshold: 1 });
-    const [devA1, devA2, devB1] = deviceIds as [string, string, string];
+  it('clears hostEditing on Host leave/transfer and ignores BLOCKED words on duplicate check', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom();
+    const [devA1, devA2] = deviceIds as [string, string, string];
     advanceToPlaying(room, hostId, 'A');
     // Same-team pair "abacaxi" + "abacaxis" -> triage keeps "abacaxis" and marks "abacaxi" BLOCKED
     submitWord(room, devA1, 'abacaxi', 700, 6000);
@@ -586,16 +580,7 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
     expect(updatedLive.displayText).toBe('abacaxi');
     expect(updatedLive.wasCorrectedText).toBe(true);
 
-    // Trigger LOCATING -> Host live edit MUST be rejected during LOCATING
-    castWordVote(room, devB1, { wordId: liveWordId, choice: 'where_is' }, 17000, TIMING);
-    expect(voting.subPhase).toBe('LOCATING');
-    expect(() => setVotingHostEditing(room, hostId, true, 17500)).toThrow(/localização/);
-    expect(() =>
-      correctCurrentVotingWord(room, hostId, { wordId: liveWordId, correctedText: 'abacate' }, 17600),
-    ).toThrow(/localização/);
-
-    // Return to VOTING, Host starts editing, then transfers Host -> hostEditing clears & clock resumes!
-    finishVotingLocating(room, 18000);
+    // Host starts editing, then transfers Host -> hostEditing clears & clock resumes!
     setVotingHostEditing(room, hostId, true, 18500);
     expect(voting.hostEditing).toBe(true);
     expect(voting.votingResumedAt).toBeNull();
@@ -658,10 +643,9 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
     expect(viewB.isAuthor).toBe(true);
     expect(viewB.canVote).toBe(false);
 
-    castWordVote(room, pC1.id, { wordId: slotWordId, choice: 'where_is' }, 16_300, TIMING);
-    const pinB = placeVotingPin(room, pB.id, { wordId: slotWordId, x: 0.4, y: 0.5 }, 16_500);
+    const pinB = placeVotingPin(room, pB.id, { wordId: slotWordId, x: 0.4, y: 0.5 }, 16_500, { minMs: 500, maxMs: 500 });
     expect(pinB.isAuthor).toBe(true);
-    finishVotingLocating(room, 18_000);
+    syncRevealedVotingPins(room, 18_000, TIMING);
 
     // Carla & Davi both reject -> BOTH Team A's and Team B's 'elefante' become BLOCKED together!
     castWordVote(room, pC1.id, { wordId: slotWordId, choice: 'reject' }, 19_000, TIMING);
@@ -761,28 +745,27 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
 
     const voting = room.currentRound!.voting!;
     const w1 = voting.queueWordIds[0]!;
-    castWordVote(room, devB1, { wordId: w1, choice: 'where_is' }, 16_000, TIMING);
 
     // B2 taps first (17000), B1 taps second (18000), B3 taps third (19000), author taps last (20000)
-    placeVotingPin(room, devB2, { wordId: w1, x: 0.2, y: 0.2 }, 17_000);
-    placeVotingPin(room, devB1, { wordId: w1, x: 0.5, y: 0.2 }, 18_000);
-    placeVotingPin(room, devB3, { wordId: w1, x: 0.8, y: 0.2 }, 19_000);
+    placeVotingPin(room, devB2, { wordId: w1, x: 0.2, y: 0.2 }, 17_000, { minMs: 500, maxMs: 500 });
+    placeVotingPin(room, devB1, { wordId: w1, x: 0.5, y: 0.2 }, 18_000, { minMs: 500, maxMs: 500 });
+    placeVotingPin(room, devB3, { wordId: w1, x: 0.8, y: 0.2 }, 19_000, { minMs: 500, maxMs: 500 });
     // B2 adjusts position later -> must preserve original arrival timestamp (17000)!
-    placeVotingPin(room, devB2, { wordId: w1, x: 0.22, y: 0.22 }, 19_500);
-    placeVotingPin(room, devA1, { wordId: w1, x: 0.5, y: 0.7 }, 20_000);
+    placeVotingPin(room, devB2, { wordId: w1, x: 0.22, y: 0.22 }, 19_500, { minMs: 500, maxMs: 500 });
+    placeVotingPin(room, devA1, { wordId: w1, x: 0.5, y: 0.7 }, 20_000, { minMs: 500, maxMs: 500 });
 
-    finishVotingLocating(room, 21_000);
+    syncRevealedVotingPins(room, 21_000, TIMING);
     expect(voting.revealedPins).toEqual([
       { x: 0.5, y: 0.7, kind: 'author' },
       { x: 0.22, y: 0.22, kind: 'guess' },
       { x: 0.5, y: 0.2, kind: 'guess' },
       { x: 0.8, y: 0.2, kind: 'guess' },
     ]);
-    expect(voting.revealedPins.every((p) => p.placedAt === undefined)).toBe(true);
+    expect(voting.revealedPins.every((p) => p.placedAt === undefined && p.revealAt === undefined)).toBe(true);
   });
 
-  it('supports Host pause and resume across VOTING, LOCATING, and VERDICT subPhases while hiding image and voting state', () => {
-    const { room, hostId, deviceIds } = setupVotingRoom({ whereIsThreshold: 1 });
+  it('supports Host pause and resume across VOTING (shifting pending pin reveals) and VERDICT while hiding image and voting state', () => {
+    const { room, hostId, deviceIds } = setupVotingRoom();
     const [devA1, , devB1] = deviceIds as [string, string, string];
     advanceToPlaying(room, hostId, 'A');
     submitWord(room, devA1, 'abacaxi', 700, 6000);
@@ -796,7 +779,8 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
     // Non-host cannot pause
     expect(() => pauseRound(room, devB1, 16_000)).toThrow(/anfitrião/i);
 
-    // 1. Pause during VOTING -> hides image, words & voting view, freezes elapsedVotingMs
+    // 1. Place pin with pending revealAt=19_000, pause at 18_000 for 7s -> revealAt shifts to 26_000!
+    placeVotingPin(room, devA1, { wordId: w1, x: 0.5, y: 0.5 }, 17_000, { minMs: 2000, maxMs: 2000 });
     pauseRound(room, hostId, 18_000);
     expect(room.phase).toBe('PAUSED');
     expect(room.currentRound?.pausedFromPhase).toBe('REVIEW');
@@ -810,26 +794,13 @@ describe('Collective Voting Mode — Eligibility, Anonymity & Rules', () => {
     resumeRound(room, hostId, 25_000);
     expect(room.phase).toBe('REVIEW');
     expect(voting.votingResumedAt).toBe(25_000);
+    expect(voting.pinsByDevice[devA1]?.revealAt).toBe(26_000);
 
-    // 2. Pause during LOCATING -> freezes remaining subPhaseEndsAt
-    castWordVote(room, devB1, { wordId: w1, choice: 'where_is' }, 26_000, TIMING);
-    expect(voting.subPhase).toBe('LOCATING');
-    expect(voting.subPhaseEndsAt).toBe(41_000);
-    pauseRound(room, hostId, 30_000); // 11s left
-    expect(room.phase).toBe('PAUSED');
-    expect(voting.subPhaseEndsAt).toBeNull();
-    resumeRound(room, hostId, 50_000);
-    expect(room.phase).toBe('REVIEW');
-    expect(voting.subPhase).toBe('LOCATING');
-    expect(voting.subPhaseEndsAt).toBe(61_000);
-
-    // Finish locating and trigger VERDICT
-    finishVotingLocating(room, 62_000);
+    // Trigger VERDICT and pause during VERDICT -> freezes remaining verdict hold time
     forceCloseCurrentVotingWord(room, hostId, w1, 63_000, TIMING);
     expect(voting.subPhase).toBe('VERDICT');
     expect(voting.subPhaseEndsAt).toBe(64_600);
 
-    // 3. Pause during VERDICT -> freezes remaining verdict hold time
     pauseRound(room, hostId, 63_600); // 1s left
     expect(room.phase).toBe('PAUSED');
     resumeRound(room, hostId, 70_000);

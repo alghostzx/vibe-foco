@@ -27,7 +27,6 @@ import {
 import {
   buildImageVariantUrl,
   DEFAULT_HOUSE_RULES_TEXT,
-  DEFAULT_WHERE_IS_THRESHOLD,
   getActiveTeamIds,
   getDeviceIcon,
   getTeamColor,
@@ -37,10 +36,8 @@ import {
   MAX_ROUND_SECONDS,
   MAX_TEAM_NAME_LENGTH,
   MAX_TEAMS,
-  MAX_WHERE_IS_THRESHOLD,
   MIN_ROUND_SECONDS,
   MIN_TEAMS,
-  MIN_WHERE_IS_THRESHOLD,
   pickAdditionalTeamConfig,
   pickTeamNamePair,
   ROUND_DURATION_PRESETS,
@@ -754,35 +751,6 @@ export const HostLobbyControls: React.FC<HostLobbyControlsProps> = ({
                     <span>{votingEligibility.reason}</span>
                   </div>
                 )}
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] font-bold text-cream/85">
-                    <span>Votos em “Onde está?” para apontar na imagem</span>
-                    <span className="text-brand-gold tabular-nums">
-                      {snapshot.settings.whereIsThreshold ?? DEFAULT_WHERE_IS_THRESHOLD}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {Array.from(
-                      { length: MAX_WHERE_IS_THRESHOLD - MIN_WHERE_IS_THRESHOLD + 1 },
-                      (_, i) => MIN_WHERE_IS_THRESHOLD + i,
-                    ).map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        data-testid={`btn-where-is-threshold-${n}`}
-                        onClick={() => onUpdateSettings({ whereIsThreshold: n })}
-                        className={`cursor-pointer rounded-lg py-1.5 font-display font-bold text-xs transition ${
-                          (snapshot.settings.whereIsThreshold ?? DEFAULT_WHERE_IS_THRESHOLD) === n
-                            ? 'bg-brand-teal text-white'
-                            : 'bg-plum-950/80 text-cream/75 border border-white/10 hover:border-white/25'
-                        }`}
-                      >
-                        {n}
-                      </button>
-                    ))}
-                  </div>
-                </div>
 
                 <label className="flex items-center justify-between gap-3 cursor-pointer">
                   <span className="text-[11px] font-bold text-cream/85">

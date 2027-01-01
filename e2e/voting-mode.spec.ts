@@ -76,18 +76,12 @@ test.describe('Vibe-Foco Collective Voting Mode E2E', () => {
       await expect(tv.getByTestId('tv-voting-view')).toBeVisible({ timeout: 45_000 });
       await expect(tv.getByTestId('tv-voting-current-word')).toContainText('abacaxi');
 
-      // Author (Host) sees locked voting card with disguise message
+      // Author (Host) sees locked voting card with disguise message + always-on tappable scene image!
       await expect(host.getByTestId('mobile-voting-author-locked')).toBeVisible();
+      await expect(host.getByTestId('voting-locate-image')).toBeVisible();
+      await expect(pB1.getByTestId('voting-locate-image')).toBeVisible();
 
-      // Both eligible voters (A2 and B1) click "Onde está?" (2/2) -> triggers LOCATING for everyone!
-      await pA2.getByTestId('btn-vote-where-is').click();
-      await pB1.getByTestId('btn-vote-where-is').click();
-
-      await expect(tv.getByTestId('tv-voting-locating-banner')).toBeVisible();
-      await expect(host.getByTestId('mobile-voting-locating')).toBeVisible();
-      await expect(pB1.getByTestId('mobile-voting-locating')).toBeVisible();
-
-      // Non-author B1 taps a guess pin, then Author (Host) taps the real pin
+      // Non-author B1 taps a guess pin, then Author (Host) taps the real pin directly during VOTING
       await pB1.getByTestId('voting-locate-image').click({ position: { x: 60, y: 60 } });
       await host.getByTestId('voting-locate-image').click({ position: { x: 200, y: 120 } });
 

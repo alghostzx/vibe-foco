@@ -5,7 +5,7 @@
   'use strict';
 
   var TV_SESSION_KEY = 'vibe_foco_tv_session_v1';
-  var CLIENT_VERSION = '3.1.0';
+  var CLIENT_VERSION = '3.2.0';
 
   function getActiveTeams(snap) {
     if (snap && snap.activeTeamIds && snap.activeTeamIds.length >= 2) {
@@ -1423,9 +1423,6 @@
         statusBody =
           '<div style="margin-top:0.5rem;">' +
           '<span class="voting-stat-pill">🗳 ' + v.votedCount + ' / ' + v.eligibleCount + ' votaram</span>' +
-          (!v.whereIsUsed
-            ? '<span class="voting-stat-pill">❔ ' + v.whereIsCount + '/' + v.whereIsThreshold + '</span>'
-            : '') +
           '<span id="ancient-voting-sec" class="voting-stat-pill" style="color:#facc15;">⏱ ' +
           (v.hostEditing ? 'Pausado' : remSec + 's') +
           '</span>' +

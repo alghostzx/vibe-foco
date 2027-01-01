@@ -11,14 +11,11 @@ import {
   Vote,
 } from 'lucide-react';
 import {
-  DEFAULT_WHERE_IS_THRESHOLD,
   FACTORY_DEFAULT_ROOM_SETTINGS,
   MATCH_SCORING_MODE_OPTIONS,
   MAX_HOUSE_RULES_LENGTH,
   MAX_ROUND_SECONDS,
-  MAX_WHERE_IS_THRESHOLD,
   MIN_ROUND_SECONDS,
-  MIN_WHERE_IS_THRESHOLD,
   parseHouseRulesLines,
   ROUND_DURATION_PRESETS,
   sanitizeAllowedLetters,
@@ -375,35 +372,6 @@ export const DefaultRoomSettingsPanel: React.FC<DefaultRoomSettingsPanelProps> =
                   className="w-5 h-5 accent-brand-gold shrink-0"
                 />
               </label>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] font-bold text-cream/80">
-                  <span>Votos em “Onde está?” para apontar na imagem</span>
-                  <span className="text-brand-gold tabular-nums">
-                    {draft.whereIsThreshold ?? DEFAULT_WHERE_IS_THRESHOLD}
-                  </span>
-                </div>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {Array.from(
-                    { length: MAX_WHERE_IS_THRESHOLD - MIN_WHERE_IS_THRESHOLD + 1 },
-                    (_, i) => MIN_WHERE_IS_THRESHOLD + i,
-                  ).map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      data-testid={`admin-default-where-is-${n}`}
-                      onClick={() => setDraft((prev) => ({ ...prev, whereIsThreshold: n }))}
-                      className={`cursor-pointer rounded-lg py-1.5 font-display font-bold text-xs transition ${
-                        (draft.whereIsThreshold ?? DEFAULT_WHERE_IS_THRESHOLD) === n
-                          ? 'bg-brand-teal text-white'
-                          : 'bg-plum-950/80 text-cream/75 border border-white/10 hover:border-white/25'
-                      }`}
-                    >
-                      {n}
-                    </button>
-                  ))}
-                </div>
-              </div>
 
               <label className="flex items-center justify-between gap-3 cursor-pointer">
                 <span className="text-[11px] font-bold text-cream/80">
